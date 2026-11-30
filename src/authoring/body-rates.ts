@@ -1,5 +1,5 @@
-import type { EnergyIntent, ShapeIntent } from "../trajectory/policies";
-import { evaluateRide, type RideSource } from "../trajectory/ride";
+import type { ShapeIntent } from "../trajectory/policies";
+import { type ConstantSpan, type ConstantSpanSource, solveConstantSpan } from "./constant-span";
 
 interface BodyRateParameters {
     readonly pitchRadPerSecond: number;
@@ -19,24 +19,9 @@ export const bodyRates = {
     },
 } as const;
 
-/** The single-span headless case owns input ticks [0, end); energy is prescribed separately. */
-export interface BodyRateSpan {
-    readonly definition: typeof bodyRates.id;
-    readonly start: 0;
-    readonly end: number;
-    readonly parameters: BodyRateParameters;
-}
+export type BodyRateSpan = ConstantSpan<typeof bodyRates.id, BodyRateParameters>;
 
 /** Evaluate one constant body-rate span with an existing energy prescription. */
-export function solveBodyRates(
-    span: BodyRateSpan,
-    source: Omit<RideSource, "length" | "intents"> & { energy: EnergyIntent },
-) {
-    const { definition, start, end, parameters } = span;
-    if (definition !== bodyRates.id) throw new Error("body-rates span: unsupported definition");
-    if (start !== 0 || !Number.isSafeInteger(end) || end <= start)
-        throw new Error("body-rates span: expected [0, end) with a positive integer end tick");
-    const { energy, ...motion } = source;
-    const shape = bodyRates.resolve(parameters);
-    return evaluateRide({ ...motion, length: end, intents: Array.from({ length: end }, () => ({ shape, energy })) });
+export function solveBodyRates(span: BodyRateSpan, source: ConstantSpanSource) {
+    return solveConstantSpan(bodyRates, span, source);
 }
