@@ -37,6 +37,21 @@ test("constant felt forces own the angular response to each incoming state at 10
         if (!ride) throw new Error("expected the evaluated ride to publish");
         for (const output of [trajectory, ride.trajectory()]) {
             tickAt(output, 1).omega.forEach((component, i) => expect(component).toBeCloseTo(expected[i], 6));
+            for (let inputTick = 0; inputTick < span.end; inputTick++) {
+                const { speed, rotation: [x, y, z, w] } = tickAt(output, inputTick);
+                const [pitch, yaw, roll] = tickAt(output, inputTick + 1).omega;
+                // Project world-up into the body using the start attitude. Add the
+                // heart's transverse acceleration and the COM centripetal term
+                // from the offset along local +Y. Recover felt g without solving
+                // for rates or using the march's force resolver.
+                const liftX = 20 * (x * y + z * w);
+                const liftY = 10 * (1 - 2 * (x * x + z * z));
+                const normalG = (liftY + speed * pitch - 0.25 * (pitch ** 2 + roll ** 2)) / 10;
+                const lateralG = (liftX - speed * yaw + 0.25 * pitch * yaw) / 10;
+                expect(normalG, `normal g at input tick ${inputTick}`).toBeCloseTo(span.parameters.normalG, 5);
+                expect(lateralG, `lateral g at input tick ${inputTick}`).toBeCloseTo(span.parameters.lateralG, 5);
+                expect(roll, `roll rad/s at input tick ${inputTick}`).toBeCloseTo(span.parameters.rollRadPerSecond, 6);
+            }
         }
     }
 });
