@@ -33,16 +33,13 @@ export function evaluateLimit(limit: ResolvedLimit) {
     });
 }
 
-// bun src/trajectory/resource.example.ts [snapshot.json lowercase-sha256]
+// bun src/trajectory/resource.example.ts src/trajectory/resources/limited.json 564944bf2b736458fb4ddda089ce05192f9c7938ad94725cdf5b8918590653a0
 // These synthetic limits describe net acceleration, not hardware calibration.
 if (import.meta.main) {
     try {
         const args = process.argv.slice(2);
-        if (args.length !== 0 && args.length !== 2) throw new Error("expected a snapshot path and SHA-256 pin");
-        const [path, pin] = args.length === 2 ? args : [
-            `${import.meta.dir}/resources/limited.json`,
-            "564944bf2b736458fb4ddda089ce05192f9c7938ad94725cdf5b8918590653a0",
-        ];
+        if (args.length !== 2) throw new Error("expected a snapshot path and SHA-256 pin");
+        const [path, pin] = args;
         const { trajectory } = evaluateLimit(resolveLimit(path, pin));
         const { endTick, endReason } = trajectory.header;
         const { position, speed, distance } = tickAt(trajectory, endTick);

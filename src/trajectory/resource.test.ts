@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 import { evaluateLimit, resolveLimit } from "./resource.example";
 import { tickAt } from "./trajectory";
 
@@ -44,6 +45,17 @@ for (const [path, pin, distance, speed] of [[limited, limitedPin, 9, 8], [strong
         expect(end.position[2]).toBeCloseTo(0, 9);
     });
 }
+
+test("resource binding requires explicit CLI input from an empty working directory", () => withSnapshot(path => {
+    for (const args of [[], [limited]]) {
+        const result = Bun.spawnSync([process.execPath, `${import.meta.dir}/resource.example.ts`, ...args], {
+            cwd: dirname(path),
+        });
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr.toString()).toContain("expected a snapshot path and SHA-256 pin");
+        expect(result.stdout.toString()).toBe("");
+    }
+}));
 
 test("resource replay requires the pin to change when the snapshot is substituted", () => withSnapshot(path => {
     const run = (pin: string) => Bun.spawnSync([process.execPath, `${import.meta.dir}/resource.example.ts`, path, pin]);
