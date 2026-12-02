@@ -46,10 +46,18 @@ const levelSpan = {
     parameters: { pitchRadPerSecond: 0, yawRadPerSecond: 0, rollRadPerSecond: 0 },
 } as const satisfies BodyRateSpan;
 const levelSource = {
-    initial: { ...RIDE_START, speed: 6 },
+    initial: { ...RIDE_START, rotation: [0, 0, c, c], speed: 6 },
     rate: RIDE_RATE,
     constants: { ...RIDE_CONSTANTS, drag: 0 },
 } as const;
+
+function expectIncomingOrientation(rotation: typeof RIDE_START.rotation) {
+    const incoming = levelSource.initial.rotation;
+    // Compare the full quaternion (including bank), allowing either sign.
+    const same = Math.hypot(...rotation.map((component, i) => component - incoming[i]));
+    const opposite = Math.hypot(...rotation.map((component, i) => component + incoming[i]));
+    expect(Math.min(same, opposite)).toBeLessThan(1e-6);
+}
 
 test("driven body-rate span approaches an off-tick target without overshoot", () => {
     const target = 7.125;
@@ -57,7 +65,8 @@ test("driven body-rate span approaches an off-tick target without overshoot", ()
     const { trajectory } = solveBodyRates(levelSpan, { ...levelSource, energy: { kind: "driven", target, accel } });
     expect(trajectory.header).toMatchObject({ endTick: levelSpan.end, endReason: "complete" });
     for (let i = 0; i <= levelSpan.end; i++) {
-        const { speed } = tickAt(trajectory, i);
+        const { speed, rotation } = tickAt(trajectory, i);
+        expectIncomingOrientation(rotation);
         const ramp = levelSource.initial.speed + accel * i / RIDE_RATE;
         if (ramp < target) expect(speed).toBeCloseTo(ramp, 6);
         else expect(speed).toBe(target);
@@ -67,13 +76,14 @@ test("driven body-rate span approaches an off-tick target without overshoot", ()
 test("free body-rate span coasts level against rolling loss", () => {
     const { trajectory } = solveBodyRates(levelSpan, { ...levelSource, energy: { kind: "free" } });
     expect(trajectory.header).toMatchObject({ endTick: levelSpan.end, endReason: "complete" });
-    // On level track the normal load per unit mass is g, so rolling loss alone gives dv/dt = -µg.
+    // Gravity is entirely transverse to level travel, even with bank, so dv/dt = -µg.
     const loss = levelSource.constants.friction * levelSource.constants.g;
     const v0 = levelSource.initial.speed;
     for (let i = 0; i <= levelSpan.end; i++) {
         const t = i / RIDE_RATE;
         const distance = v0 * t - 0.5 * loss * t * t;
         const tick = tickAt(trajectory, i);
+        expectIncomingOrientation(tick.rotation);
         expect(tick.speed).toBeCloseTo(v0 - loss * t, 6);
         expect(tick.distance).toBeCloseTo(distance, 6);
         expect(tick.position[0]).toBe(0);
