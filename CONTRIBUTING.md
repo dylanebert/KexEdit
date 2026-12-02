@@ -38,18 +38,18 @@ The original completes at tick 100 at `(0, 0, −6)` m. The edited ride retains 
 
 `target create` upgrades v1 to v2 without changing its keys and sets the destination to the prescribed target at the start tick, not the solved speed. Resolution reads the start target anew, interpolates over `[start, end)`, and holds the destination from `end` until the next target key, transition, or span. Both bounds must be strictly inside one span, with no target key or other transition sharing a tick through the end. A legacy target interpolation may not cross the transition, including after a later key edit.
 
-Move a transition by giving its current start and its new start; its width stays fixed. Resize it by giving its current start, `start` or `end`, and the new tick for that edge. Both preserve the destination and leave other authored material alone. Placement is checked only at the final bounds: a move can enter another span and take its incoming target there, but cannot touch or straddle a seam.
+Moving or resizing a transition preserves its destination and leaves neighboring edits at their authored ticks. A move can land inside another span, where it inherits the incoming target; its final bounds cannot touch or straddle a seam.
 
-To undo a saved transition edit, ask the edit command to write an inverse to a new file with `--receipt`. The document still goes to stdout. Apply the receipt to the saved document with `undo`; it checks the post-edit bounds and destination and rejects a restore that conflicts with later edits. Receipts are caller-owned: the CLI neither tracks history nor consumes them.
+Keep the receipt if you need to undo an edit after reopening the ride. `undo` checks the transition’s bounds and destination, not the file’s identity. It rejects a restore that conflicts with later edits.
 
 ```bash
 dir=$(mktemp -d)
 original=src/authoring/straight.ride.json
-bun run kexedit target create "$original" 25 50 --receipt "$dir/create.json" > "$dir/created.ride.json"
-bun run kexedit target set "$dir/created.ride.json" 25 7 > "$dir/edited.ride.json"
+bun run kexedit target create "$original" 25 50 > "$dir/created.ride.json"
+bun run kexedit target set "$dir/created.ride.json" 25 7 --receipt "$dir/set.json" > "$dir/edited.ride.json"
 bun run kexedit solve "$dir/edited.ride.json"
-bun run kexedit undo "$dir/created.ride.json" "$dir/create.json" > "$dir/original.ride.json"
-cmp "$original" "$dir/original.ride.json"
+bun run kexedit undo "$dir/edited.ride.json" "$dir/set.json" > "$dir/restored.ride.json"
+cmp "$dir/created.ride.json" "$dir/restored.ride.json"
 ```
 
 `solve` prints JSON and exits 0 for completion or a physical refusal. File or argument errors exit 1; evaluation errors exit 2. Errors print a diagnostic to stderr instead of a solve result.
