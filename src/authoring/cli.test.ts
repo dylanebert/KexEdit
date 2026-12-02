@@ -6,11 +6,43 @@ import { fileURLToPath } from "node:url";
 import { openRide, saveRide } from "./document";
 
 const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
-const fixture = Bun.file(new URL("./straight.ride.json", import.meta.url));
+const straight = fileURLToPath(new URL("./straight.ride.json", import.meta.url));
+const fixture = Bun.file(straight);
 
 function run(...args: string[]) {
     return Bun.spawnSync([process.execPath, cli, ...args], { stdout: "pipe", stderr: "pipe" });
 }
+
+test("help prints the public commands to stdout", () => {
+    const result = run("--help");
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.toString()).toBe("");
+    const text = result.stdout.toString();
+    expect(text).toStartWith("usage:");
+    for (const command of ["solve", "key set", "target create", "target set", "target move", "target resize", "undo"]) {
+        expect(text).toContain(`\n  ${command} RIDE`);
+    }
+});
+
+test("unknown commands, unexpected actions and wrong arity print usage to stderr", () => {
+    for (const args of [
+        ["unknown"],
+        ["target", "delete", straight, "25"],
+        ["key", "toString", straight, "0", "normal", "25", "-1", "hold"],
+        ["target", "resize", straight, "25", "start"],
+        ["set-key", straight, "0", "normal", "25", "-1", "hold"],
+        ["create-target-transition", straight, "25", "50"],
+        ["set-target-destination", straight, "25", "7"],
+        ["move-target-transition", straight, "25", "40"],
+        ["resize-target-transition", straight, "25", "left", "40"],
+        ["undo-target-transition", straight, "receipt.json"],
+    ]) {
+        const result = run(...args);
+        expect(result.exitCode, args.join(" ")).toBe(1);
+        expect(result.stdout.toString()).toBe("");
+        expect(result.stderr.toString()).toStartWith("usage:");
+    }
+}, { timeout: 1000 });
 
 test("saved straight completes; saved edit refuses at tick 25 with the analytic prefix", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
@@ -27,7 +59,7 @@ test("saved straight completes; saved edit refuses at tick 25 with the analytic 
         expect(solved.endpoint.position[0]).toBeCloseTo(0, 5);
         expect(solved.endpoint.position[1]).toBeCloseTo(0, 5);
         expect(solved.endpoint.position[2]).toBeCloseTo(-6, 5);
-        const edit = run("set-key", original, "0", "normal", "25", "-1", "hold");
+        const edit = run("key", "set", original, "0", "normal", "25", "-1", "hold");
         expect(edit.exitCode, edit.stderr.toString()).toBe(0);
         const output = edit.stdout.toString();
         expect(output).toBe(saveRide(openRide(output)));
@@ -54,8 +86,8 @@ test("CLI saves a target transition, edits its destination, and re-solves after 
     try {
         const source = join(dir, "source.json");
         await Bun.write(source, await fixture.text());
-        async function edit(verb: string, input: string, output: string, ...args: string[]) {
-            const result = run(verb, input, ...args);
+        async function edit(output: string, ...args: string[]) {
+            const result = run(...args);
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             const bytes = result.stdout.toString();
             const document = openRide(bytes);
@@ -71,17 +103,17 @@ test("CLI saves a target transition, edits its destination, and re-solves after 
             expect(solved).toMatchObject({ endTick: 100, endReason: "complete", refusal: null });
             expect(solved.endpoint.distance).toBeCloseTo(distance, 4);
         }
-        const accel = await edit("set-key", source, "accel.json", "0", "accel", "0", "4", "hold");
-        const created = await edit("create-target-transition", accel.file, "created.json", "25", "50");
+        const accel = await edit("accel.json", "key", "set", source, "0", "accel", "0", "4", "hold");
+        const created = await edit("created.json", "target", "create", accel.file, "25", "50");
         expect(created.document).toMatchObject({ version: 2, targetTransitions: [{ start: 25, end: 50, destination: 6 }] });
         expect(created.document.spans).toEqual(accel.document.spans);
         solve(created.file, 6);
-        const changed = await edit("set-target-destination", created.file, "edited.json", "25", "7");
+        const changed = await edit("edited.json", "target", "set", created.file, "25", "7");
         solve(changed.file, 6.615);
-        const upstream = await edit("set-key", changed.file, "upstream.json", "0", "target", "0", "6.4", "hold");
+        const upstream = await edit("upstream.json", "key", "set", changed.file, "0", "target", "0", "6.4", "hold");
         expect(upstream.document).toMatchObject({ targetTransitions: [{ start: 25, end: 50, destination: 7 }] });
         solve(upstream.file, 6.749);
-        const conflict = run("set-key", upstream.file, "0", "target", "30", "8", "hold");
+        const conflict = run("key", "set", upstream.file, "0", "target", "30", "8", "hold");
         expect(conflict.exitCode).toBe(1);
         expect(conflict.stdout.toString()).toBe("");
         expect(conflict.stderr.toString()).toContain("conflicts with a target key");
@@ -114,17 +146,21 @@ test("saved transition receipts undo destination then creation back to canonical
             expect(result.stdout.toString()).toBe("");
             expect(result.stderr.toString()).toContain(diagnostic);
         }
-        const created = await saveOutput("created.json", "create-target-transition", source, "25", "50", "--receipt", create);
-        const edited = await saveOutput("edited.json", "set-target-destination", created, "25", "7", "--receipt", destination);
+        const created = await saveOutput("created.json", "target", "create", source, "25", "50", "--receipt", create);
+        const edited = await saveOutput("edited.json", "target", "set", created, "25", "7", "--receipt", destination);
         const savedReceipt = await Bun.file(destination).text();
-        rejected("EEXIST", "set-target-destination", created, "25", "8", "--receipt", destination);
+        expect(await Bun.file(create).json()).toEqual({ kind: "create-target-transition", start: 25, end: 50,
+            destination: 6, previousVersion: 1 });
+        expect(JSON.parse(savedReceipt)).toEqual({ kind: "set-target-destination", start: 25, end: 50,
+            destination: 7, previousDestination: 6 });
+        rejected("EEXIST", "target", "set", created, "25", "8", "--receipt", destination);
         expect(await Bun.file(destination).text()).toBe(savedReceipt);
-        rejected("do not match", "undo-target-transition", edited, create);
-        rejected("do not match", "undo-target-transition", created, destination);
-        rejected("existing transition", "undo-target-transition", source, create);
-        const afterDestination = await saveOutput("after-destination.json", "undo-target-transition", edited, destination);
+        rejected("do not match", "undo", edited, create);
+        rejected("do not match", "undo", created, destination);
+        rejected("existing transition", "undo", source, create);
+        const afterDestination = await saveOutput("after-destination.json", "undo", edited, destination);
         expect(await Bun.file(afterDestination).text()).toBe(await Bun.file(created).text());
-        const afterCreation = await saveOutput("after-creation.json", "undo-target-transition", afterDestination, create);
+        const afterCreation = await saveOutput("after-creation.json", "undo", afterDestination, create);
         expect(await Bun.file(afterCreation).text()).toBe(original);
         expect(await Bun.file(source).text()).toBe(original);
 
@@ -140,7 +176,7 @@ test("saved transition receipts undo destination then creation back to canonical
             [JSON.stringify({ ...receipt, end: 51 }), "do not match"],
         ]) {
             await Bun.write(bad, text);
-            rejected(diagnostic, "undo-target-transition", edited, bad);
+            rejected(diagnostic, "undo", edited, bad);
         }
     } finally {
         await rm(dir, { recursive: true, force: true });
@@ -169,27 +205,32 @@ test("CLI saves timing edits and their inverses; rejected edits produce no outpu
             expect(result.stdout.toString()).toBe("");
             expect(result.stderr.toString()).toContain(diagnostic);
         }
-        const straight = fileURLToPath(new URL("./straight.ride.json", import.meta.url));
-        const before = output("create-target-transition", straight, "25", "50");
+        const before = output("target", "create", straight, "25", "50");
         await Bun.write(original, before);
-        const movedBytes = output("move-target-transition", original, "25", "40", "--receipt", moveReceipt);
+        const movedBytes = output("target", "move", original, "25", "40", "--receipt", moveReceipt);
         expect(openRide(movedBytes)).toMatchObject({ targetTransitions: [{ start: 40, end: 65, destination: 6 }] });
         await Bun.write(moved, movedBytes);
-        const resizedBytes = output("resize-target-transition", moved, "40", "left", "45", "--receipt", resizeReceipt);
+        expect(await Bun.file(moveReceipt).json()).toEqual({ kind: "set-target-bounds", start: 40, end: 65,
+            destination: 6, previousStart: 25, previousEnd: 50 });
+        const resizedBytes = output("target", "resize", moved, "40", "start", "45", "--receipt", resizeReceipt);
         expect(openRide(resizedBytes)).toMatchObject({ targetTransitions: [{ start: 45, end: 65, destination: 6 }] });
         await Bun.write(resized, resizedBytes);
-        expect(output("undo-target-transition", resized, resizeReceipt)).toBe(movedBytes);
-        expect(output("undo-target-transition", moved, moveReceipt)).toBe(before);
-        reject("existing transition", "undo-target-transition", resized, moveReceipt);
-        reject("inside one span", "move-target-transition", original, "25", "75", "--receipt", failedReceipt);
-        reject("end after start", "resize-target-transition", moved, "40", "right", "40", "--receipt", failedReceipt);
-        reject("expected left or right", "resize-target-transition", moved, "40", "middle", "52", "--receipt", failedReceipt);
+        expect(output("undo", resized, resizeReceipt)).toBe(movedBytes);
+        expect(output("undo", moved, moveReceipt)).toBe(before);
+        const shortened = output("target", "resize", resized, "45", "end", "60");
+        expect(openRide(shortened)).toMatchObject({ targetTransitions: [{ start: 45, end: 60, destination: 6 }] });
+        reject("existing transition", "undo", resized, moveReceipt);
+        reject("inside one span", "target", "move", original, "25", "75", "--receipt", failedReceipt);
+        reject("end after start", "target", "resize", moved, "40", "end", "40", "--receipt", failedReceipt);
+        for (const edge of ["middle", "left", "right"]) {
+            reject("expected start or end", "target", "resize", moved, "40", edge, "52", "--receipt", failedReceipt);
+        }
         expect(await Bun.file(failedReceipt).exists()).toBe(false);
         expect(await Bun.file(original).text()).toBe(before);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
-});
+}, { timeout: 1000 });
 
 const overflowCases = [
     ["normal", "-1e308", "normal discriminant"],
@@ -202,7 +243,7 @@ test.each(overflowCases)("solve reports %s overflow as an evaluation error witho
         const source = join(dir, "source.json");
         const edited = join(dir, "edited.json");
         await Bun.write(source, await fixture.text());
-        const edit = run("set-key", source, "0", property, "25", value, "hold");
+        const edit = run("key", "set", source, "0", property, "25", value, "hold");
         expect(edit.exitCode, edit.stderr.toString()).toBe(0);
         await Bun.write(edited, edit.stdout.toString());
         const solve = run("solve", edited);
@@ -226,8 +267,8 @@ test("malformed or unreadable source and invalid arguments fail without a solve 
             [["solve", malformed], "malformed JSON"],
             [["solve", join(dir, "missing.json")], "missing.json"],
             [["solve", original, "extra"], "usage:"],
-            [["set-key", original, "0", "normal", "25", "", "hold"], "value"],
-            [["set-key", original, "0", "other", "25", "1", "hold"], "property"],
+            [["key", "set", original, "0", "normal", "25", "", "hold"], "value"],
+            [["key", "set", original, "0", "other", "25", "1", "hold"], "property"],
         ] as const) {
             const result = run(...args);
             expect(result.exitCode).toBe(1);

@@ -16,20 +16,10 @@ const help = `usage: bun run kexedit COMMAND\n\n  solve RIDE                    
 
 async function run(argv: string[]): Promise<Result> {
     if (argv.length === 1 && argv[0] === "--help") return { stdout: help };
-    let [verb, file, ...args] = argv;
-    if (verb === "target" || verb === "key") {
-        const actions: Record<string, string> = verb === "key" ? { set: "set-key" } : {
-            create: "create-target-transition", set: "set-target-destination",
-            move: "move-target-transition", resize: "resize-target-transition",
-        };
-        if (!Object.hasOwn(actions, file)) throw new Error(help);
-        verb = actions[file];
-        [file, ...args] = args;
-        if (verb === "resize-target-transition") {
-            if (args[1] !== "start" && args[1] !== "end") throw new Error("edge: expected start or end");
-            args[1] = args[1] === "start" ? "left" : "right";
-        }
-    } else if (verb === "undo") verb = "undo-target-transition";
+    const [verb, ...rest] = argv;
+    const grouped = verb === "target" || verb === "key";
+    const action = grouped ? rest[0] : undefined;
+    const [file, ...args] = grouped ? rest.slice(1) : rest;
     if (verb === "solve" && file && args.length === 0) {
         const source = openRide(await Bun.file(file).text());
         try {
@@ -45,7 +35,7 @@ async function run(argv: string[]): Promise<Result> {
             return { evaluationError: errorMessage(error) };
         }
     }
-    if (verb === "set-key" && file && args.length === 5) {
+    if (verb === "key" && action === "set" && file && args.length === 5) {
         const [span, property, tick, value, ease] = args;
         if (!isParameter(property)) throw new Error("property: expected normal, lateral, roll, target or accel");
         if (ease !== "hold" && ease !== "linear") throw new Error("ease: expected hold or linear");
@@ -54,26 +44,28 @@ async function run(argv: string[]): Promise<Result> {
         const source = openRide(await Bun.file(file).text());
         return { stdout: saveRide(setKey(source, command).document) };
     }
-    if (file && (verb === "create-target-transition" || verb === "set-target-destination" ||
-        verb === "move-target-transition" || verb === "resize-target-transition")) {
-        const count = verb === "resize-target-transition" ? 3 : 2;
+    if (verb === "target" && file &&
+        (action === "create" || action === "set" || action === "move" || action === "resize")) {
+        const count = action === "resize" ? 3 : 2;
         const receipt = args[count] === "--receipt" && args.length === count + 2 ? args[count + 1] : undefined;
         if (args.length === count || receipt) {
+            const edge = args[1];
+            if (action === "resize" && edge !== "start" && edge !== "end") {
+                throw new Error("edge: expected start or end");
+            }
             const start = numberArg(args[0], "start tick");
             const source = openRide(await Bun.file(file).text());
             const edit = () => {
-                switch (verb) {
-                    case "create-target-transition":
+                switch (action) {
+                    case "create":
                         return createTargetTransition(source, { start, end: numberArg(args[1], "end tick") });
-                    case "set-target-destination":
+                    case "set":
                         return setTargetDestination(source, { start, destination: numberArg(args[1], "destination") });
-                    case "move-target-transition":
+                    case "move":
                         return moveTargetTransition(source, { start, newStart: numberArg(args[1], "new start tick") });
-                    case "resize-target-transition": {
-                        const edge = args[1];
-                        if (edge !== "left" && edge !== "right") throw new Error("edge: expected left or right");
-                        return resizeTargetTransition(source, { start, edge, tick: numberArg(args[2], "edge tick") });
-                    }
+                    case "resize":
+                        return resizeTargetTransition(source, { start, edge: edge === "start" ? "left" : "right",
+                            tick: numberArg(args[2], "edge tick") });
                 }
             };
             const { document, undo } = edit();
@@ -82,7 +74,7 @@ async function run(argv: string[]): Promise<Result> {
             return { stdout };
         }
     }
-    if (verb === "undo-target-transition" && file && args.length === 1) {
+    if (verb === "undo" && file && args.length === 1) {
         const source = openRide(await Bun.file(file).text());
         const text = await Bun.file(args[0]).text();
         let receipt: unknown;
