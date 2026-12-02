@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
-    setTargetDestination, undoCreateTargetTransition, undoSetKey, undoSetTargetDestination, undoTargetTransition } from "./commands";
+    setTargetDestination, setTargetShape, undoCreateTargetTransition, undoSetKey, undoSetTargetDestination,
+    undoTargetTransition } from "./commands";
 import { openRide, resolveRide, saveRide, solveRide, targetAt, validateRide } from "./document";
 
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
@@ -66,8 +67,10 @@ function distanceAtEnd(document: ReturnType<typeof openRide>) {
 test("target transition keeps its destination and bounds when the incoming target changes", () => {
     const source = straightWithAcceleration();
     const original = saveRide(source);
-    const created = createTargetTransition(source, { start: 25, end: 50 });
-    expect(created.document).toMatchObject({ version: 2, targetTransitions: [{ start: 25, end: 50, destination: 6 }] });
+    const cubic = createTargetTransition(source, { start: 25, end: 50 });
+    const created = setTargetShape(cubic.document, { start: 25, shape: "linear" });
+    expect(created.document).toMatchObject({ version: 2,
+        targetTransitions: [{ start: 25, end: 50, destination: 6, shape: "linear" }] });
     expect(created.document.spans).toEqual(source.spans);
     expect(saveRide(source)).toBe(original);
     expect(distanceAtEnd(created.document)).toBeCloseTo(6, 4);
@@ -90,11 +93,11 @@ test("target transition keeps its destination and bounds when the incoming targe
     expect(targetAt(restored, 25)).toBe(6.4);
     expect(targetAt(restored, 50)).toBe(6);
     expect(targetAt(restored, 65)).toBe(8);
-    const removed = undoCreateTargetTransition(restored, created.undo);
+    const removed = undoCreateTargetTransition(undoTargetTransition(restored, created.undo), cubic.undo);
     expect(removed.version).toBe(1);
     expect(removed.spans).toEqual(nextKey.spans);
     expect(targetAt(removed, 50)).toBe(6.4);
-    expect(saveRide(undoCreateTargetTransition(created.document, created.undo))).toBe(original);
+    expect(saveRide(undoCreateTargetTransition(cubic.document, cubic.undo))).toBe(original);
 });
 
 test("creation samples prescribed target rather than solved speed or a physical refusal", () => {

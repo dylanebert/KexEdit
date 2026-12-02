@@ -110,7 +110,8 @@ test("CLI saves a target transition, edits its destination, and re-solves after 
         expect(created.document).toMatchObject({ version: 2, targetTransitions: [{ start: 25, end: 50, destination: 6 }] });
         expect(created.document.spans).toEqual(accel.document.spans);
         solve(created.file, 6);
-        const changed = await edit("edited.json", "target", "set", created.file, "25", "7");
+        const linear = await edit("linear.json", "target", "shape", created.file, "25", "linear");
+        const changed = await edit("edited.json", "target", "set", linear.file, "25", "7");
         solve(changed.file, 6.615);
         const upstream = await edit("upstream.json", "key", "set", changed.file, "0", "target", "0", "6.4", "hold");
         expect(upstream.document).toMatchObject({ targetTransitions: [{ start: 25, end: 50, destination: 7 }] });
@@ -123,7 +124,7 @@ test("CLI saves a target transition, edits its destination, and re-solves after 
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
-});
+}, { timeout: 1000 });
 
 test("saved transition receipts undo destination then creation back to canonical v1 bytes", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
@@ -152,9 +153,9 @@ test("saved transition receipts undo destination then creation back to canonical
         const edited = await saveOutput("edited.json", "target", "set", created, "25", "7", "--receipt", destination);
         const savedReceipt = await Bun.file(destination).text();
         expect(await Bun.file(create).json()).toEqual({ kind: "create-target-transition", start: 25, end: 50,
-            destination: 6, previousVersion: 1 });
+            destination: 6, shape: "cubic", previousVersion: 1 });
         expect(JSON.parse(savedReceipt)).toEqual({ kind: "set-target-destination", start: 25, end: 50,
-            destination: 7, previousDestination: 6 });
+            destination: 7, shape: "cubic", previousDestination: 6 });
         rejected("EEXIST", "target", "set", created, "25", "8", "--receipt", destination);
         expect(await Bun.file(destination).text()).toBe(savedReceipt);
         rejected("do not match", "undo", edited, create);
@@ -213,7 +214,7 @@ test("CLI saves timing edits and their inverses; rejected edits produce no outpu
         expect(openRide(movedBytes)).toMatchObject({ targetTransitions: [{ start: 40, end: 65, destination: 6 }] });
         await Bun.write(moved, movedBytes);
         expect(await Bun.file(moveReceipt).json()).toEqual({ kind: "set-target-bounds", start: 40, end: 65,
-            destination: 6, previousStart: 25, previousEnd: 50 });
+            destination: 6, shape: "cubic", previousStart: 25, previousEnd: 50 });
         const resizedBytes = output("target", "resize", moved, "40", "start", "45", "--receipt", resizeReceipt);
         expect(openRide(resizedBytes)).toMatchObject({ targetTransitions: [{ start: 45, end: 65, destination: 6 }] });
         await Bun.write(resized, resizedBytes);
@@ -261,7 +262,8 @@ test("CLI deletes a saved transition, keeps v2, and restores canonical bytes onl
         expect(output("target", "delete", source, "25")).toBe(after);
         reject("EEXIST", "target", "delete", source, "25", "--receipt", receipt);
         await Bun.write(deleted, after);
-        expect(await Bun.file(receipt).json()).toEqual({ kind: "delete-target-transition", start: 25, end: 50, destination: 6 });
+        expect(await Bun.file(receipt).json()).toEqual({ kind: "delete-target-transition", start: 25, end: 50,
+            destination: 6, shape: "cubic" });
         expect(output("undo", deleted, receipt)).toBe(before);
         reject("cannot share ticks", "undo", source, receipt);
         await Bun.write(blocked, output("key", "set", deleted, "0", "target", "35", "8", "hold"));
@@ -277,6 +279,71 @@ test("CLI deletes a saved transition, keeps v2, and restores canonical bytes onl
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test("saved shapes solve analytically, and undo distinguishes shaped and legacy entries", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        function output(...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            return result.stdout.toString();
+        }
+        async function save(name: string, bytes: string) {
+            const file = join(dir, name);
+            await Bun.write(file, bytes);
+            return file;
+        }
+        function solve(file: string, distance: number) {
+            const solved = JSON.parse(output("solve", file));
+            expect(solved).toMatchObject({ endTick: 100, endReason: "complete", refusal: null, endpoint: { speed: 5 } });
+            expect(solved.endpoint.distance).toBeCloseTo(distance, 5);
+        }
+        function reject(diagnostic: string, ...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout.toString()).toBe("");
+            expect(result.stderr.toString()).toContain(diagnostic);
+        }
+        const source = await save("source.json", output("key", "set", straight, "0", "accel", "0", "25", "hold"));
+        const created = await save("created.json", output("target", "create", source, "20", "24"));
+        const cubicBytes = output("target", "set", created, "20", "5");
+        const cubic = await save("cubic.json", cubicBytes);
+        const base = JSON.parse(await Bun.file(source).text());
+        const bytes = (destination: number, shape?: "cubic" | "linear") => `${JSON.stringify({ ...base, version: 2,
+            targetTransitions: [{ start: 20, end: 24, destination, shape }],
+        }, null, 2)}\n`;
+        expect(cubicBytes).toBe(bytes(5, "cubic"));
+        // Straight at 6 m/s for 21 steps, then decelerating by at most 1/4 m/s per step.
+        // Cubic exit-speed deficits at input ticks 21–25 sum to 3.125; the last 74 exits have deficit 1.
+        // Integrating each constant-acceleration step averages its entry and exit speeds,
+        // so the final deficit counts only half and the initial deficit is zero.
+        solve(cubic, (600 - 3.125 - 74 + 0.5) / 100);
+        const shapeReceipt = join(dir, "shape.receipt.json");
+        const linearBytes = output("target", "shape", cubic, "20", "linear", "--receipt", shapeReceipt);
+        expect(linearBytes).toBe(bytes(5, "linear"));
+        const linear = await save("linear.json", linearBytes);
+        solve(linear, (600 - 3.5 - 74 + 0.5) / 100);
+        expect(output("undo", linear, shapeReceipt)).toBe(cubicBytes);
+        reject("do not match", "undo", cubic, shapeReceipt);
+
+        const legacy = await save("legacy.json", bytes(5));
+        solve(legacy, (600 - 3.5 - 74 + 0.5) / 100);
+        const oldReceipt = await save("old.receipt.json", JSON.stringify({ kind: "set-target-destination",
+            start: 20, end: 24, destination: 5, previousDestination: 6 }));
+        expect(output("undo", legacy, oldReceipt)).toBe(bytes(6));
+        reject("do not match", "undo", cubic, oldReceipt);
+        reject("do not match", "undo", linear, oldReceipt);
+        const legacyShapeReceipt = join(dir, "legacy-shape.receipt.json");
+        const shaped = await save("shaped.json", output("target", "shape", legacy, "20", "cubic", "--receipt", legacyShapeReceipt));
+        expect(await Bun.file(shaped).text()).toBe(cubicBytes);
+        expect(output("undo", shaped, legacyShapeReceipt)).toBe(bytes(5));
+        const failed = join(dir, "failed.receipt.json");
+        reject("expected linear or cubic", "target", "shape", cubic, "20", "hold", "--receipt", failed);
+        expect(await Bun.file(failed).exists()).toBe(false);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, { timeout: 1000 });
 
 const overflowCases = [
     ["normal", "-1e308", "normal discriminant"],

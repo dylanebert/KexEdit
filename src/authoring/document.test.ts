@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { evaluateRide } from "../trajectory/ride";
 import { tickAt } from "../trajectory/trajectory";
-import { openRide, resolveRide, saveRide, solveRide } from "./document";
+import { openRide, resolveRide, saveRide, solveRide, targetAt } from "./document";
 
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
 
@@ -45,7 +45,7 @@ test("opening rejects malformed authored data, not physical refusals", () => {
     expect(refused.refusal).toMatchObject({ tick: 0, reason: "unsatisfiable", quantity: "speed magnitude" });
 });
 
-test("v2 round-trips only bounds and destination alongside unchanged legacy content", () => {
+test("unshaped v2 round-trips only bounds and destination alongside unchanged legacy content", () => {
     const base = { ...JSON.parse(text), version: 2 };
     const entry = { start: 25, end: 50, destination: 7 };
     const authored = { ...base, targetTransitions: [entry] };
@@ -56,12 +56,40 @@ test("v2 round-trips only bounds and destination alongside unchanged legacy cont
         expect(() => openRide(JSON.stringify({ ...base, targetTransitions: [{ ...entry, ...extra }] })))
             .toThrow("unknown member");
     }
-    for (const bad of [{ start: 25.5 }, { end: 25 }, { destination: null }]) {
+    for (const bad of [{ start: 25.5 }, { end: 25 }, { destination: null }, { shape: null }, { shape: "hold" }]) {
         expect(() => openRide(JSON.stringify({ ...base, targetTransitions: [{ ...entry, ...bad }] })))
             .toThrow("targetTransitions[0]");
     }
     authored.spans[0].target.push({ tick: 30, value: 8, ease: "hold" });
     expect(() => openRide(JSON.stringify(authored))).toThrow("conflicts with a target key");
+});
+
+test("saved cubic, explicit linear, and unshaped v2 sample decreasing targets without changing endpoints or hold", () => {
+    const base = { ...JSON.parse(text), version: 2 };
+    for (const [shape, interior] of [
+        ["cubic", [5.84375, 5.5, 5.15625]],
+        ["linear", [5.75, 5.5, 5.25]],
+        [undefined, [5.75, 5.5, 5.25]],
+    ] as const) {
+        const authored = { ...base, targetTransitions: [{ start: 20, end: 24, destination: 5, shape }] };
+        const bytes = `${JSON.stringify(authored, null, 2)}\n`;
+        const doc = openRide(bytes);
+        expect(saveRide(doc)).toBe(bytes);
+        const ticks = [19, 20, 21, 22, 23, 24, 25, 99];
+        const values = [6, 6, ...interior, 5, 5, 5];
+        expect(ticks.map(tick => targetAt(doc, tick))).toEqual(values);
+        const { intents } = resolveRide(doc);
+        expect(ticks.map(tick => intents[tick].energy)).toEqual(values.map(target => ({ kind: "driven", target, accel: 1 })));
+    }
+});
+
+test("saved v1 target keys still interpolate and hold as authored", () => {
+    const source = openRide(text);
+    source.spans[0].target = [{ tick: 0, value: 6, ease: "linear" }, { tick: 4, value: 5, ease: "hold" }];
+    const bytes = `${JSON.stringify(source, null, 2)}\n`;
+    const doc = openRide(bytes);
+    expect(saveRide(doc)).toBe(bytes);
+    expect([0, 1, 2, 3, 4, 5].map(tick => targetAt(doc, tick))).toEqual([6, 5.75, 5.5, 5.25, 5, 5]);
 });
 
 test("open rejects initial states that cannot publish at tick zero without changing valid source values", () => {

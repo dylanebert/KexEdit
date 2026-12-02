@@ -1,8 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
-    setTargetDestination, undoTargetTransition } from "./commands";
-import { isParameter, openRide, saveRide, solveRide } from "./document";
+    setTargetDestination, setTargetShape, undoTargetTransition } from "./commands";
+import { isParameter, isTargetShape, openRide, saveRide, solveRide } from "./document";
 
 function numberArg(text: string, name: string): number {
     const value = Number(text);
@@ -45,7 +45,8 @@ async function run(argv: string[]): Promise<Result> {
         return { stdout: saveRide(setKey(source, command).document) };
     }
     if (verb === "target" && file &&
-        (action === "create" || action === "set" || action === "move" || action === "resize" || action === "delete")) {
+        (action === "create" || action === "set" || action === "shape" || action === "move" ||
+            action === "resize" || action === "delete")) {
         const count = action === "delete" ? 1 : action === "resize" ? 3 : 2;
         const receipt = args[count] === "--receipt" && args.length === count + 2 ? args[count + 1] : undefined;
         if (args.length === count || receipt) {
@@ -63,6 +64,9 @@ async function run(argv: string[]): Promise<Result> {
                         return createTargetTransition(source, { start, end: numberArg(args[1], "end tick") });
                     case "set":
                         return setTargetDestination(source, { start, destination: numberArg(args[1], "destination") });
+                    case "shape":
+                        if (!isTargetShape(args[1])) throw new Error("shape: expected linear or cubic");
+                        return setTargetShape(source, { start, shape: args[1] });
                     case "move":
                         return moveTargetTransition(source, { start, newStart: numberArg(args[1], "new start tick") });
                     case "resize":

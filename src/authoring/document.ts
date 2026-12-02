@@ -21,10 +21,18 @@ export interface RideKey {
 
 export type RideSpan = { start: number; end: number } & Record<Parameter, RideKey[]>;
 
+export type TargetShape = "linear" | "cubic";
+
+export function isTargetShape(value: unknown): value is TargetShape {
+    return value === "linear" || value === "cubic";
+}
+
 export interface TargetTransition {
     start: number;
     end: number;
     destination: number;
+    /** Absent only for unshaped legacy entries, which sample linearly. */
+    shape?: TargetShape;
 }
 
 type RideBase = {
@@ -139,7 +147,11 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
     let previousEnd = -1;
     return Array.from(value, (item, i) => {
         const at = `targetTransitions[${i}]`;
-        const entry = fields(item, at, ["start", "end", "destination"]);
+        const names = ["start", "end", "destination"];
+        if (Object.hasOwn(object(item, at), "shape")) names.push("shape");
+        const entry = fields(item, at, names);
+        const { shape } = entry;
+        if (names.length === 4 && !isTargetShape(shape)) invalid(`${at}.shape`, "expected linear or cubic");
         const start = tick(entry.start, `${at}.start`);
         const end = tick(entry.end, `${at}.end`);
         if (end <= start) invalid(at, "expected end after start");
@@ -152,7 +164,8 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
             if (span.target[next].tick <= end) invalid(at, "conflicts with a target key");
             if (span.target[next - 1].ease === "linear") invalid(at, "conflicts with target interpolation");
         }
-        return { start, end, destination: finite(entry.destination, `${at}.destination`) };
+        return { start, end, destination: finite(entry.destination, `${at}.destination`),
+            ...(isTargetShape(shape) ? { shape } : {}) };
     });
 }
 
@@ -186,32 +199,35 @@ export function saveRide(document: RideDocument): string {
     return `${JSON.stringify(validateRide(document), null, 2)}\n`;
 }
 
+type SamplingKey = Omit<RideKey, "ease"> & { ease: "hold" | TargetShape };
+
 // Called at increasing ticks inside one span. A key at end can be the right endpoint only.
-function sampler(keys: readonly RideKey[]) {
+function sampler(keys: readonly SamplingKey[]) {
     let i = 0;
     return (tick: number) => {
         while (keys[i + 1]?.tick <= tick) i++;
         const a = keys[i];
         const b = keys[i + 1];
         if (a.ease === "hold" || !b || tick === a.tick) return a.value;
-        const t = (tick - a.tick) / (b.tick - a.tick);
+        const u = (tick - a.tick) / (b.tick - a.tick);
+        const t = a.ease === "cubic" ? u * u * (3 - 2 * u) : u;
         return (1 - t) * a.value + t * b.value;
     };
 }
 
 // Derive sampling keys without modifying or serializing the legacy keys.
-function targetKeys(document: RideDocument, span: RideSpan): readonly RideKey[] {
+function targetKeys(document: RideDocument, span: RideSpan): readonly SamplingKey[] {
     if (document.version === 1) return span.target;
-    const keys: RideKey[] = [];
+    const keys: SamplingKey[] = [];
     let i = 0;
-    for (const { start, end, destination } of document.targetTransitions) {
+    for (const { start, end, destination, shape } of document.targetTransitions) {
         if (start < span.start) continue;
         if (start >= span.end) break;
         while (i < span.target.length && span.target[i].tick < start) keys.push(span.target[i++]);
         // A legacy last key with linear ease had no endpoint; keep it holding.
         const incoming = keys[keys.length - 1];
         if (incoming.ease === "linear") keys[keys.length - 1] = { ...incoming, ease: "hold" };
-        keys.push({ tick: start, value: incoming.value, ease: "linear" },
+        keys.push({ tick: start, value: incoming.value, ease: shape ?? "linear" },
             { tick: end, value: destination, ease: "hold" });
     }
     return keys.concat(span.target.slice(i));
