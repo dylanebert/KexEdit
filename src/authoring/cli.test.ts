@@ -49,6 +49,48 @@ test("saved straight completes; saved edit refuses at tick 25 with the analytic 
     }
 });
 
+test("CLI saves a target transition, edits its destination, and re-solves after an upstream edit", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        const source = join(dir, "source.json");
+        await Bun.write(source, await fixture.text());
+        async function edit(verb: string, input: string, output: string, ...args: string[]) {
+            const result = run(verb, input, ...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            const bytes = result.stdout.toString();
+            const document = openRide(bytes);
+            expect(bytes).toBe(saveRide(document));
+            const file = join(dir, output);
+            await Bun.write(file, bytes);
+            return { file, document };
+        }
+        function solve(file: string, distance: number) {
+            const result = run("solve", file);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            const solved = JSON.parse(result.stdout.toString());
+            expect(solved).toMatchObject({ endTick: 100, endReason: "complete", refusal: null });
+            expect(solved.endpoint.distance).toBeCloseTo(distance, 4);
+        }
+        const accel = await edit("set-key", source, "accel.json", "0", "accel", "0", "4", "hold");
+        const created = await edit("create-target-transition", accel.file, "created.json", "25", "50");
+        expect(created.document).toMatchObject({ version: 2, targetTransitions: [{ start: 25, end: 50, destination: 6 }] });
+        expect(created.document.spans).toEqual(accel.document.spans);
+        solve(created.file, 6);
+        const changed = await edit("set-target-destination", created.file, "edited.json", "25", "7");
+        solve(changed.file, 6.615);
+        const upstream = await edit("set-key", changed.file, "upstream.json", "0", "target", "0", "6.4", "hold");
+        expect(upstream.document).toMatchObject({ targetTransitions: [{ start: 25, end: 50, destination: 7 }] });
+        solve(upstream.file, 6.749);
+        const conflict = run("set-key", upstream.file, "0", "target", "30", "8", "hold");
+        expect(conflict.exitCode).toBe(1);
+        expect(conflict.stdout.toString()).toBe("");
+        expect(conflict.stderr.toString()).toContain("conflicts with a target key");
+        expect(await Bun.file(created.file).text()).toBe(saveRide(created.document));
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
 const overflowCases = [
     ["normal", "-1e308", "normal discriminant"],
     ["lateral", "1e308", "trajectory position: tick 26 float 0 is NaN"],

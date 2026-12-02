@@ -19,7 +19,8 @@ test("the saved straight opens and saves to canonical bytes regardless of member
 
 test("opening rejects malformed authored data, not physical refusals", () => {
     const invalid: [string, (doc: ReturnType<typeof openRide>) => void][] = [
-        ["version", doc => Object.assign(doc, { version: 2 })],
+        ["version", doc => Object.assign(doc, { version: 3 })],
+        ["targetTransitions", doc => Object.assign(doc, { targetTransitions: [] })],
         ["initial", doc => Object.assign(doc.initial, { distance: 0 })],
         ["rotation", doc => { doc.initial.rotation = [0, 0, 0, 2]; }],
         ["mass", doc => { doc.constants.mass = 0; }],
@@ -42,6 +43,25 @@ test("opening rejects malformed authored data, not physical refusals", () => {
     }
     const refused = solveRide(openRide(text.replace('"speed": 6', '"speed": 4')));
     expect(refused.refusal).toMatchObject({ tick: 0, reason: "unsatisfiable", quantity: "speed magnitude" });
+});
+
+test("v2 round-trips only bounds and destination alongside unchanged legacy content", () => {
+    const base = { ...JSON.parse(text), version: 2 };
+    const entry = { start: 25, end: 50, destination: 7 };
+    const authored = { ...base, targetTransitions: [entry] };
+    const canonical = `${JSON.stringify(authored, null, 2)}\n`;
+    expect(saveRide(openRide(JSON.stringify(reverseMembers(authored))))).toBe(canonical);
+    expect(() => openRide(JSON.stringify(base))).toThrow("targetTransitions");
+    for (const extra of [{ incoming: 6 }, { property: "normal" }, { ease: "hold" }]) {
+        expect(() => openRide(JSON.stringify({ ...base, targetTransitions: [{ ...entry, ...extra }] })))
+            .toThrow("unknown member");
+    }
+    for (const bad of [{ start: 25.5 }, { end: 25 }, { destination: null }]) {
+        expect(() => openRide(JSON.stringify({ ...base, targetTransitions: [{ ...entry, ...bad }] })))
+            .toThrow("targetTransitions[0]");
+    }
+    authored.spans[0].target.push({ tick: 30, value: 8, ease: "hold" });
+    expect(() => openRide(JSON.stringify(authored))).toThrow("conflicts with a target key");
 });
 
 test("open rejects initial states that cannot publish at tick zero without changing valid source values", () => {

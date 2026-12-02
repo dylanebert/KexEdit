@@ -1,5 +1,5 @@
 import { tickAt } from "../trajectory/trajectory";
-import { setKey } from "./commands";
+import { createTargetTransition, setKey, setTargetDestination } from "./commands";
 import { isParameter, openRide, saveRide, solveRide } from "./document";
 
 function numberArg(text: string, name: string): number {
@@ -35,9 +35,23 @@ async function run([verb, file, ...args]: string[]): Promise<Result> {
         const source = openRide(await Bun.file(file).text());
         return { stdout: saveRide(setKey(source, command).document) };
     }
+    if (verb === "create-target-transition" && file && args.length === 2) {
+        const [start, end] = args;
+        const command = { start: numberArg(start, "start tick"), end: numberArg(end, "end tick") };
+        const source = openRide(await Bun.file(file).text());
+        return { stdout: saveRide(createTargetTransition(source, command).document) };
+    }
+    if (verb === "set-target-destination" && file && args.length === 2) {
+        const [start, destination] = args;
+        const command = { start: numberArg(start, "start tick"), destination: numberArg(destination, "destination") };
+        const source = openRide(await Bun.file(file).text());
+        return { stdout: saveRide(setTargetDestination(source, command).document) };
+    }
     throw new Error(`usage:
   bun src/authoring/cli.ts solve FILE
-  bun src/authoring/cli.ts set-key FILE SPAN_INDEX PROPERTY TICK VALUE EASE`);
+  bun src/authoring/cli.ts set-key FILE SPAN_INDEX PROPERTY TICK VALUE EASE
+  bun src/authoring/cli.ts create-target-transition FILE START_TICK END_TICK
+  bun src/authoring/cli.ts set-target-destination FILE START_TICK DESTINATION`);
 }
 
 function errorMessage(error: unknown): string {

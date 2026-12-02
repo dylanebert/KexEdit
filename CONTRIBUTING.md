@@ -36,6 +36,8 @@ bun src/authoring/cli.ts solve "$edited"
 
 The original completes at tick 100 at `(0, 0, −6)` m. The edited ride retains its 100-tick authored length. Its solve result ends at tick 25 at `(0, 0, −1.5)` m and reports a refusal with a normal discriminant of −34.632.
 
+To author a driven-target transition, run `create-target-transition FILE START_TICK END_TICK`, then `set-target-destination FILE START_TICK DESTINATION`, through the same CLI. Both write a saved ride to stdout. Creation upgrades v1 to v2 without changing its keys and sets the destination to the prescribed target at the start tick, not the solved speed. Resolution reads the start target anew, interpolates over `[start, end)`, and holds the destination from `end` until the next target key, transition, or span. Both bounds must be strictly inside one span, with no target key or other transition sharing a tick through the end. A legacy target interpolation may not cross the transition, including after a later key edit.
+
 `solve` prints JSON and exits 0 for completion or a physical refusal. File or argument errors exit 1; evaluation errors exit 2. Errors print a diagnostic to stderr instead of a solve result.
 
 ## Tests

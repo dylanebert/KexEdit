@@ -4,7 +4,7 @@ import { evaluateRide, type RideSource } from "../trajectory/ride";
 import type { RideConstants } from "../trajectory/trajectory";
 
 const RATE = 100;
-// Only the parameters of the v1 force/driven witness, not a motion channel registry.
+// Only the parameters of the force/driven witness, not a motion channel registry.
 const parameters = ["normal", "lateral", "roll", "target", "accel"] as const;
 export type Parameter = typeof parameters[number];
 
@@ -21,13 +21,22 @@ export interface RideKey {
 
 export type RideSpan = { start: number; end: number } & Record<Parameter, RideKey[]>;
 
-/** v1 authors force/driven motion at 100 Hz. Spans own [start, end) input ticks. */
-export interface RideDocument {
-    version: 1;
+export interface TargetTransition {
+    start: number;
+    end: number;
+    destination: number;
+}
+
+type RideBase = {
     initial: { position: Vec3; rotation: Quat; speed: number };
     constants: RideConstants;
     spans: RideSpan[];
-}
+};
+
+/** Force/driven motion at 100 Hz. Spans own [start, end) input ticks. */
+export type RideDocument = RideBase & (
+    { version: 1 } | { version: 2; targetTransitions: TargetTransition[] }
+);
 
 function invalid(field: string, message: string): never {
     throw new Error(`ride document ${field}: ${message}`);
@@ -83,8 +92,7 @@ function keys(value: unknown, field: string, start: number, end: number, paramet
     });
 }
 
-function readV1(value: unknown): RideDocument {
-    const doc = fields(value, "root", ["version", "initial", "constants", "spans"]);
+function readBase(doc: Record<string, unknown>): RideBase {
     const init = fields(doc.initial, "initial", ["position", "rotation", "speed"]);
     const position = tuple(init.position, 3, "initial.position") as unknown as Vec3;
     const rotation = tuple(init.rotation, 4, "initial.rotation") as unknown as Quat;
@@ -123,14 +131,42 @@ function readV1(value: unknown): RideDocument {
         return { start, end, normal: read("normal"), lateral: read("lateral"), roll: read("roll"),
             target: read("target"), accel: read("accel") };
     });
-    return { version: 1, initial: { position, rotation, speed }, constants, spans };
+    return { initial: { position, rotation, speed }, constants, spans };
+}
+
+function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): TargetTransition[] {
+    if (!Array.isArray(value)) invalid("targetTransitions", "expected an array");
+    let previousEnd = -1;
+    return Array.from(value, (item, i) => {
+        const at = `targetTransitions[${i}]`;
+        const entry = fields(item, at, ["start", "end", "destination"]);
+        const start = tick(entry.start, `${at}.start`);
+        const end = tick(entry.end, `${at}.end`);
+        if (end <= start) invalid(at, "expected end after start");
+        const span = spans.find(span => span.start < start && end < span.end);
+        if (!span) invalid(at, "start and end must be inside one span");
+        if (start <= previousEnd) invalid(at, "transitions must be ordered and cannot share ticks");
+        previousEnd = end;
+        const next = span.target.findIndex(key => key.tick >= start);
+        if (next !== -1) {
+            if (span.target[next].tick <= end) invalid(at, "conflicts with a target key");
+            if (span.target[next - 1].ease === "linear") invalid(at, "conflicts with target interpolation");
+        }
+        return { start, end, destination: finite(entry.destination, `${at}.destination`) };
+    });
 }
 
 /** Validate authored data and return a document in canonical member order. */
 export function validateRide(value: unknown): RideDocument {
+    const names = ["version", "initial", "constants", "spans"];
     switch (object(value, "root").version) {
-        case 1: return readV1(value);
-        default: return invalid("version", "unsupported version; expected 1");
+        case 1: return { version: 1, ...readBase(fields(value, "root", names)) };
+        case 2: {
+            const doc = fields(value, "root", [...names, "targetTransitions"]);
+            const base = readBase(doc);
+            return { version: 2, ...base, targetTransitions: readTargetTransitions(doc.targetTransitions, base.spans) };
+        }
+        default: return invalid("version", "unsupported version; expected 1 or 2");
     }
 }
 
@@ -163,11 +199,37 @@ function sampler(keys: readonly RideKey[]) {
     };
 }
 
+// Derive sampling keys without modifying or serializing the legacy keys.
+function targetKeys(document: RideDocument, span: RideSpan): readonly RideKey[] {
+    if (document.version === 1) return span.target;
+    const keys: RideKey[] = [];
+    let i = 0;
+    for (const { start, end, destination } of document.targetTransitions) {
+        if (start < span.start) continue;
+        if (start >= span.end) break;
+        while (i < span.target.length && span.target[i].tick < start) keys.push(span.target[i++]);
+        // A legacy last key with linear ease had no endpoint; keep it holding.
+        const incoming = keys[keys.length - 1];
+        if (incoming.ease === "linear") keys[keys.length - 1] = { ...incoming, ease: "hold" };
+        keys.push({ tick: start, value: incoming.value, ease: "linear" },
+            { tick: end, value: destination, ease: "hold" });
+    }
+    return keys.concat(span.target.slice(i));
+}
+
+/** Sample the prescribed target at an owned tick of a validated document. */
+export function targetAt(document: RideDocument, time: number): number {
+    const span = document.spans.find(span => span.start <= time && time < span.end);
+    if (!span || !Number.isSafeInteger(time)) throw new Error("target tick: expected an owned integer tick");
+    return sampler(targetKeys(document, span))(time);
+}
+
 /** Resolve a validated document to one existing policy intent per owned tick. */
 export function resolveRide(document: RideDocument): RideSource {
     const intents: Intent[] = [];
     for (const span of document.spans) {
-        const [normal, lateral, roll, target, accel] = parameters.map(name => sampler(span[name]));
+        const [normal, lateral, roll, target, accel] = parameters.map(name =>
+            sampler(name === "target" ? targetKeys(document, span) : span[name]));
         for (let tick = span.start; tick < span.end; tick++) {
             intents.push({
                 shape: { kind: "forces", normal: normal(tick), lateral: lateral(tick), roll: roll(tick) },
