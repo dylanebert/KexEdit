@@ -40,7 +40,7 @@ The original completes at tick 100 at `(0, 0, −6)` m. The edited ride retains 
 
 Moving or resizing a transition preserves its destination and leaves neighboring edits at their authored ticks. A move can land inside another span, where it inherits the incoming target; its final bounds cannot touch or straddle a seam.
 
-Keep the receipt if you need to undo an edit after reopening the ride. `undo` checks the transition’s bounds and destination, not the file’s identity. It rejects a restore that conflicts with later edits.
+Keep the receipt if you need to undo an edit after reopening the ride. `undo` matches an existing transition by its bounds and destination, not by file identity. For a deletion, it instead checks that the original transition still fits. Deleting the last transition leaves the ride at v2.
 
 ```bash
 dir=$(mktemp -d)
