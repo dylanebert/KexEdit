@@ -12,7 +12,24 @@ function numberArg(text: string, name: string): number {
 
 type Result = { stdout: string } | { evaluationError: string };
 
-async function run([verb, file, ...args]: string[]): Promise<Result> {
+const help = `usage: bun run kexedit COMMAND\n\n  solve RIDE                              Evaluate motion through completion or refusal\n  key set RIDE SPAN PROPERTY TICK VALUE hold|linear\n  target create RIDE START END            Start a linear speed-target transition\n  target set RIDE START M/S               Change its destination speed\n  target move RIDE START NEW_START        Move it without changing its duration\n  target resize RIDE START start|end TICK Move one edge; keep the destination\n  undo RIDE RECEIPT                       Reverse a recorded target edit\n\nSTART selects a transition by its first tick (100 ticks/s). SPAN is a zero-based index.\nKey properties: normal and lateral (g), roll (rad/s), target (m/s), accel (m/s²).\nEdits print the new ride; they do not overwrite RIDE. Never redirect onto the input.\nAppend --receipt NEW_FILE to a target edit to record its undo.\n`;
+
+async function run(argv: string[]): Promise<Result> {
+    if (argv.length === 1 && argv[0] === "--help") return { stdout: help };
+    let [verb, file, ...args] = argv;
+    if (verb === "target" || verb === "key") {
+        const actions: Record<string, string> = verb === "key" ? { set: "set-key" } : {
+            create: "create-target-transition", set: "set-target-destination",
+            move: "move-target-transition", resize: "resize-target-transition",
+        };
+        if (!Object.hasOwn(actions, file)) throw new Error(help);
+        verb = actions[file];
+        [file, ...args] = args;
+        if (verb === "resize-target-transition") {
+            if (args[1] !== "start" && args[1] !== "end") throw new Error("edge: expected start or end");
+            args[1] = args[1] === "start" ? "left" : "right";
+        }
+    } else if (verb === "undo") verb = "undo-target-transition";
     if (verb === "solve" && file && args.length === 0) {
         const source = openRide(await Bun.file(file).text());
         try {
@@ -76,14 +93,7 @@ async function run([verb, file, ...args]: string[]): Promise<Result> {
         }
         return { stdout: saveRide(undoTargetTransition(source, receipt)) };
     }
-    throw new Error(`usage:
-  bun src/authoring/cli.ts solve FILE
-  bun src/authoring/cli.ts set-key FILE SPAN_INDEX PROPERTY TICK VALUE EASE
-  bun src/authoring/cli.ts create-target-transition FILE START_TICK END_TICK [--receipt NEW_FILE]
-  bun src/authoring/cli.ts set-target-destination FILE START_TICK DESTINATION [--receipt NEW_FILE]
-  bun src/authoring/cli.ts move-target-transition FILE START_TICK NEW_START_TICK [--receipt NEW_FILE]
-  bun src/authoring/cli.ts resize-target-transition FILE START_TICK left|right NEW_EDGE_TICK [--receipt NEW_FILE]
-  bun src/authoring/cli.ts undo-target-transition FILE RECEIPT`);
+    throw new Error(help);
 }
 
 function errorMessage(error: unknown): string {

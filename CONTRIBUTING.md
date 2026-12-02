@@ -25,34 +25,30 @@ bun run typecheck       # Svelte diagnostics
 bun src/trajectory/headless.example.ts # scene-free motion
 ```
 
-Solve the saved straight, then solve a copy with a −1 g normal-force key at tick 25. `set-key` takes a zero-based span index and writes the edited ride to stdout.
+Run `bun run kexedit --help` for commands and units. To compare a straight ride with a copy that requests −1 g of normal force at tick 25:
 
 ```bash
-bun src/authoring/cli.ts solve src/authoring/straight.ride.json
+bun run kexedit solve src/authoring/straight.ride.json
 edited=$(mktemp)
-bun src/authoring/cli.ts set-key src/authoring/straight.ride.json 0 normal 25 -1 hold > "$edited"
-bun src/authoring/cli.ts solve "$edited"
+bun run kexedit key set src/authoring/straight.ride.json 0 normal 25 -1 hold > "$edited"
+bun run kexedit solve "$edited"
 ```
 
 The original completes at tick 100 at `(0, 0, −6)` m. The edited ride retains its 100-tick authored length. Its solve result ends at tick 25 at `(0, 0, −1.5)` m and reports a refusal with a normal discriminant of −34.632.
 
-To author a driven-target transition, run `create-target-transition FILE START_TICK END_TICK`, then `set-target-destination FILE START_TICK DESTINATION`, through the same CLI. Both write a saved ride to stdout. Creation upgrades v1 to v2 without changing its keys and sets the destination to the prescribed target at the start tick, not the solved speed. Resolution reads the start target anew, interpolates over `[start, end)`, and holds the destination from `end` until the next target key, transition, or span. Both bounds must be strictly inside one span, with no target key or other transition sharing a tick through the end. A legacy target interpolation may not cross the transition, including after a later key edit.
+`target create` upgrades v1 to v2 without changing its keys and sets the destination to the prescribed target at the start tick, not the solved speed. Resolution reads the start target anew, interpolates over `[start, end)`, and holds the destination from `end` until the next target key, transition, or span. Both bounds must be strictly inside one span, with no target key or other transition sharing a tick through the end. A legacy target interpolation may not cross the transition, including after a later key edit.
 
-Move a transition by giving its current start and its new start; its width stays fixed. Resize it by giving its current start, `left` or `right`, and the new tick for that edge. Both preserve the destination and leave other authored material alone. Placement is checked only at the final bounds: a move can enter another span and take its incoming target there, but cannot touch or straddle a seam.
+Move a transition by giving its current start and its new start; its width stays fixed. Resize it by giving its current start, `start` or `end`, and the new tick for that edge. Both preserve the destination and leave other authored material alone. Placement is checked only at the final bounds: a move can enter another span and take its incoming target there, but cannot touch or straddle a seam.
 
-To undo a saved transition edit, ask the edit command to write an inverse to a new file with `--receipt`. The document still goes to stdout. Apply the receipt to the saved document with `undo-target-transition`; it checks the post-edit bounds and destination and rejects a restore that conflicts with later edits. Receipts are caller-owned: the CLI neither tracks history nor consumes them.
+To undo a saved transition edit, ask the edit command to write an inverse to a new file with `--receipt`. The document still goes to stdout. Apply the receipt to the saved document with `undo`; it checks the post-edit bounds and destination and rejects a restore that conflicts with later edits. Receipts are caller-owned: the CLI neither tracks history nor consumes them.
 
 ```bash
 dir=$(mktemp -d)
 original=src/authoring/straight.ride.json
-bun src/authoring/cli.ts create-target-transition "$original" 25 50 --receipt "$dir/create.json" > "$dir/created.ride.json"
-bun src/authoring/cli.ts set-target-destination "$dir/created.ride.json" 25 7 --receipt "$dir/destination.json" > "$dir/edited.ride.json"
-bun src/authoring/cli.ts move-target-transition "$dir/edited.ride.json" 25 40 --receipt "$dir/move.json" > "$dir/moved.ride.json"
-bun src/authoring/cli.ts resize-target-transition "$dir/moved.ride.json" 40 left 45 --receipt "$dir/resize.json" > "$dir/resized.ride.json"
-bun src/authoring/cli.ts undo-target-transition "$dir/resized.ride.json" "$dir/resize.json" > "$dir/unresized.ride.json"
-bun src/authoring/cli.ts undo-target-transition "$dir/unresized.ride.json" "$dir/move.json" > "$dir/unmoved.ride.json"
-bun src/authoring/cli.ts undo-target-transition "$dir/unmoved.ride.json" "$dir/destination.json" > "$dir/restored.ride.json"
-bun src/authoring/cli.ts undo-target-transition "$dir/restored.ride.json" "$dir/create.json" > "$dir/original.ride.json"
+bun run kexedit target create "$original" 25 50 --receipt "$dir/create.json" > "$dir/created.ride.json"
+bun run kexedit target set "$dir/created.ride.json" 25 7 > "$dir/edited.ride.json"
+bun run kexedit solve "$dir/edited.ride.json"
+bun run kexedit undo "$dir/created.ride.json" "$dir/create.json" > "$dir/original.ride.json"
 cmp "$original" "$dir/original.ride.json"
 ```
 

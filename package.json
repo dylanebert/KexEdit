@@ -7,6 +7,7 @@
         "bun": ">=1.4.3"
     },
     "scripts": {
+        "kexedit": "bun src/authoring/cli.ts",
         "dev": "vite",
         "build": "vite build",
         "preview": "vite preview",
