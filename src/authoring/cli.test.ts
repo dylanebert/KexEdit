@@ -27,7 +27,9 @@ test("help prints the public commands to stdout", () => {
 test("unknown commands, unexpected actions and wrong arity print usage to stderr", () => {
     for (const args of [
         ["unknown"],
-        ["target", "delete", straight, "25"],
+        ["target", "delete", straight],
+        ["target", "delete", straight, "25", "--receipt"],
+        ["delete-target-transition", straight, "25"],
         ["key", "toString", straight, "0", "normal", "25", "-1", "hold"],
         ["target", "resize", straight, "25", "start"],
         ["set-key", straight, "0", "normal", "25", "-1", "hold"],
@@ -231,6 +233,50 @@ test("CLI saves timing edits and their inverses; rejected edits produce no outpu
         await rm(dir, { recursive: true, force: true });
     }
 }, { timeout: 1000 });
+
+test("CLI deletes a saved transition, keeps v2, and restores canonical bytes only at a legal placement", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        const straight = fileURLToPath(new URL("./straight.ride.json", import.meta.url));
+        const source = join(dir, "source.json");
+        const deleted = join(dir, "deleted.json");
+        const blocked = join(dir, "blocked.json");
+        const receipt = join(dir, "delete.receipt.json");
+        const failedReceipt = join(dir, "failed.receipt.json");
+        function output(...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            return result.stdout.toString();
+        }
+        function reject(diagnostic: string, ...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout.toString()).toBe("");
+            expect(result.stderr.toString()).toContain(diagnostic);
+        }
+        const before = output("target", "create", straight, "25", "50");
+        await Bun.write(source, before);
+        const after = output("target", "delete", source, "25", "--receipt", receipt);
+        expect(after).toBe(saveRide({ ...openRide(await Bun.file(straight).text()), version: 2, targetTransitions: [] }));
+        expect(output("target", "delete", source, "25")).toBe(after);
+        reject("EEXIST", "target", "delete", source, "25", "--receipt", receipt);
+        await Bun.write(deleted, after);
+        expect(await Bun.file(receipt).json()).toEqual({ kind: "delete-target-transition", start: 25, end: 50, destination: 6 });
+        expect(output("undo", deleted, receipt)).toBe(before);
+        reject("cannot share ticks", "undo", source, receipt);
+        await Bun.write(blocked, output("key", "set", deleted, "0", "target", "35", "8", "hold"));
+        reject("target key", "undo", blocked, receipt);
+        const malformed = join(dir, "malformed.receipt.json");
+        await Bun.write(malformed, JSON.stringify({ ...await Bun.file(receipt).json(), end: 25 }));
+        reject("malformed inverse", "undo", deleted, malformed);
+        reject("existing transition", "target", "delete", deleted, "25", "--receipt", failedReceipt);
+        reject("expected a finite number", "target", "delete", source, "bad", "--receipt", failedReceipt);
+        expect(await Bun.file(failedReceipt).exists()).toBe(false);
+        expect(await Bun.file(source).text()).toBe(before);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
 
 const overflowCases = [
     ["normal", "-1e308", "normal discriminant"],

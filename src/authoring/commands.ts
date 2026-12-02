@@ -70,7 +70,10 @@ type TargetBoundsUndo = TargetTransition & {
     previousStart: number;
     previousEnd: number;
 };
-type TargetTransitionUndo = CreateTargetTransitionUndo | SetTargetDestinationUndo | TargetBoundsUndo;
+export type DeleteTargetTransition = Pick<TargetTransition, "start">;
+export type DeleteTargetTransitionUndo = TargetTransition & { kind: "delete-target-transition" };
+type TargetTransitionUndo = CreateTargetTransitionUndo | SetTargetDestinationUndo | TargetBoundsUndo |
+    DeleteTargetTransitionUndo;
 
 /** Create a linear target transition with its destination set once to the incoming prescribed target. */
 export function createTargetTransition(source: RideDocument, { start, end }: CreateTargetTransition) {
@@ -151,6 +154,22 @@ export function resizeTargetTransition(source: RideDocument, { start, edge, tick
     throw new Error("edge: expected left or right");
 }
 
+/** Remove one transition by its start tick without changing the document version. */
+export function deleteTargetTransition(source: RideDocument, { start }: DeleteTargetTransition) {
+    const { document, index } = selectTransition(source, start);
+    const targetTransitions = document.targetTransitions.slice();
+    const [removed] = targetTransitions.splice(index, 1);
+    const undo: DeleteTargetTransitionUndo = { kind: "delete-target-transition", ...removed };
+    return { document: validateRide({ ...document, targetTransitions }), undo };
+}
+
+function restoreDeletedTransition(source: RideDocument, { start, end, destination }: DeleteTargetTransitionUndo) {
+    if (source.version !== 2) throw new Error("target transition receipt: deletion undo requires a v2 ride");
+    const targetTransitions = [...source.targetTransitions, { start, end, destination }];
+    targetTransitions.sort((a, b) => a.start - b.start);
+    return validateRide({ ...source, targetTransitions });
+}
+
 function matchTransition(source: RideDocument, { start, end, destination }: TargetTransition) {
     const selected = selectTransition(source, start);
     const current = selected.document.targetTransitions[selected.index];
@@ -168,7 +187,7 @@ function readTargetTransitionUndo(value: unknown): TargetTransitionUndo {
     if (kind === "create-target-transition") fields.push("previousVersion");
     else if (kind === "set-target-destination") fields.push("previousDestination");
     else if (kind === "set-target-bounds") fields.push("previousStart", "previousEnd");
-    else throw malformed();
+    else if (kind !== "delete-target-transition") throw malformed();
     if (Object.keys(receipt).length !== fields.length || !fields.every(field => Object.hasOwn(receipt, field)) ||
         typeof start !== "number" || !Number.isSafeInteger(start) || start < 0 ||
         typeof end !== "number" || !Number.isSafeInteger(end) || end <= start ||
@@ -183,15 +202,17 @@ function readTargetTransitionUndo(value: unknown): TargetTransitionUndo {
             throw malformed();
         return { kind, start, end, destination, previousStart, previousEnd };
     }
+    if (kind === "delete-target-transition") return { kind, start, end, destination };
     if (typeof previousDestination !== "number" || !Number.isFinite(previousDestination)) throw malformed();
     return { kind, start, end, destination, previousDestination };
 }
 
-/** Validate a caller-owned inverse and apply it only to a matching transition. */
+/** Validate a caller-owned inverse and apply it only when the transition matches or its deleted placement is still free. */
 export function undoTargetTransition(source: RideDocument, receipt: unknown): RideDocument {
     const undo = readTargetTransitionUndo(receipt);
     switch (undo.kind) {
         case "create-target-transition": return undoCreateTargetTransition(source, undo);
+        case "delete-target-transition": return restoreDeletedTransition(source, undo);
         case "set-target-destination": return undoSetTargetDestination(source, undo);
         case "set-target-bounds": return replaceTransition(matchTransition(source, undo), {
             start: undo.previousStart, end: undo.previousEnd, destination: undo.destination,

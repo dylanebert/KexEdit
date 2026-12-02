@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, moveTargetTransition, resizeTargetTransition, setKey, setTargetDestination,
-    undoCreateTargetTransition, undoSetKey, undoSetTargetDestination, undoTargetTransition } from "./commands";
+import { createTargetTransition, deleteTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
+    setTargetDestination, undoCreateTargetTransition, undoSetKey, undoSetTargetDestination, undoTargetTransition } from "./commands";
 import { openRide, resolveRide, saveRide, solveRide, targetAt, validateRide } from "./document";
 
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
@@ -251,6 +251,47 @@ test("move can enter a receiving span but may not touch or straddle its seam", (
         expect(() => moveTargetTransition(source, { start: 40, newStart })).toThrow("inside one span");
     }
     expect(() => resizeTargetTransition(source, { start: 40, edge: "right", tick: 66 })).toThrow("inside one span");
+});
+
+test("deleting an interior transition extends the upstream hold and changes the next incoming target", () => {
+    const timing = timingRide();
+    const [span] = timing.spans;
+    const source = validateRide({ ...timing, spans: [{ ...span, target: span.target.slice(0, 2) }] });
+    const { document, undo } = deleteTargetTransition(source, { start: 40 });
+    expect(document).toEqual({ ...source, version: 2, targetTransitions: [
+        { start: 20, end: 30, destination: 7 }, { start: 80, end: 90, destination: 10 },
+    ] });
+    expect(undo).toEqual({ kind: "delete-target-transition", start: 40, end: 50, destination: 9 });
+    const ticks = [35, 40, 45, 50, 65, 80, 85, 90, 95];
+    const targets = [7, 7, 7, 7, 7, 7, 8.5, 10, 10];
+    expect(ticks.map(tick => targetAt(document, tick))).toEqual(targets);
+    expect(targetAt(source, 45)).toBe(8);
+    expect(targetAt(source, 85)).toBe(9.5);
+    const { intents } = resolveRide(document);
+    expect(ticks.map(tick => intents[tick].energy)).toMatchObject(targets.map(target => ({ kind: "driven", target })));
+    expect(undoTargetTransition(document, undo)).toEqual(source);
+    const edit = (ride: typeof source) => setKey(setTargetDestination(ride, { start: 80, destination: 11 }).document,
+        keyAt("normal", 45, 2)).document;
+    expect(undoTargetTransition(edit(document), undo)).toEqual(edit(source));
+    expect(() => undoTargetTransition(source, undo)).toThrow("cannot share ticks");
+    const occupied = createTargetTransition(document, { start: 42, end: 47 }).document;
+    expect(() => undoTargetTransition(occupied, undo)).toThrow("cannot share ticks");
+    const keyed = setKey(document, keyAt("target", 45, 8)).document;
+    expect(() => undoTargetTransition(keyed, undo)).toThrow("target key");
+    expect(() => undoTargetTransition(document, { ...undo, previousVersion: 1 })).toThrow("malformed inverse");
+});
+
+test("deleting the sole transition keeps v2 and requires an existing start tick", () => {
+    const legacy = openRide(text);
+    const source = createTargetTransition(legacy, { start: 25, end: 50 }).document;
+    const { document, undo } = deleteTargetTransition(source, { start: 25 });
+    expect(document).toEqual({ ...legacy, version: 2, targetTransitions: [] });
+    expect(targetAt(document, 50)).toBe(6);
+    expect(undoTargetTransition(document, undo)).toEqual(source);
+    for (const [ride, start] of [[source, 26], [document, 25], [legacy, 25]] as const) {
+        expect(() => deleteTargetTransition(ride, { start })).toThrow("existing transition");
+    }
+    expect(() => undoTargetTransition(legacy, undo)).toThrow("requires a v2 ride");
 });
 
 test("timing undo requires the post-edit tuple and revalidates the former interval", () => {

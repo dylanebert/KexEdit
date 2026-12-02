@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, moveTargetTransition, resizeTargetTransition, setKey, setTargetDestination,
-    undoTargetTransition } from "./commands";
+import { createTargetTransition, deleteTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
+    setTargetDestination, undoTargetTransition } from "./commands";
 import { isParameter, openRide, saveRide, solveRide } from "./document";
 
 function numberArg(text: string, name: string): number {
@@ -45,8 +45,8 @@ async function run(argv: string[]): Promise<Result> {
         return { stdout: saveRide(setKey(source, command).document) };
     }
     if (verb === "target" && file &&
-        (action === "create" || action === "set" || action === "move" || action === "resize")) {
-        const count = action === "resize" ? 3 : 2;
+        (action === "create" || action === "set" || action === "move" || action === "resize" || action === "delete")) {
+        const count = action === "delete" ? 1 : action === "resize" ? 3 : 2;
         const receipt = args[count] === "--receipt" && args.length === count + 2 ? args[count + 1] : undefined;
         if (args.length === count || receipt) {
             const edge = args[1];
@@ -57,6 +57,8 @@ async function run(argv: string[]): Promise<Result> {
             const source = openRide(await Bun.file(file).text());
             const edit = () => {
                 switch (action) {
+                    case "delete":
+                        return deleteTargetTransition(source, { start });
                     case "create":
                         return createTargetTransition(source, { start, end: numberArg(args[1], "end tick") });
                     case "set":
