@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, setKey, setTargetDestination, undoTargetTransition } from "./commands";
+import { createTargetTransition, moveTargetTransition, resizeTargetTransition, setKey, setTargetDestination,
+    undoTargetTransition } from "./commands";
 import { isParameter, openRide, saveRide, solveRide } from "./document";
 
 function numberArg(text: string, name: string): number {
@@ -36,16 +37,33 @@ async function run([verb, file, ...args]: string[]): Promise<Result> {
         const source = openRide(await Bun.file(file).text());
         return { stdout: saveRide(setKey(source, command).document) };
     }
-    if ((verb === "create-target-transition" || verb === "set-target-destination") && file &&
-        (args.length === 2 || (args.length === 4 && args[2] === "--receipt" && args[3]))) {
-        const start = numberArg(args[0], "start tick");
-        const source = openRide(await Bun.file(file).text());
-        const { document, undo } = verb === "create-target-transition"
-            ? createTargetTransition(source, { start, end: numberArg(args[1], "end tick") })
-            : setTargetDestination(source, { start, destination: numberArg(args[1], "destination") });
-        const stdout = saveRide(document);
-        if (args[3]) await writeFile(args[3], `${JSON.stringify(undo)}\n`, { flag: "wx" });
-        return { stdout };
+    if (file && (verb === "create-target-transition" || verb === "set-target-destination" ||
+        verb === "move-target-transition" || verb === "resize-target-transition")) {
+        const count = verb === "resize-target-transition" ? 3 : 2;
+        const receipt = args[count] === "--receipt" && args.length === count + 2 ? args[count + 1] : undefined;
+        if (args.length === count || receipt) {
+            const start = numberArg(args[0], "start tick");
+            const source = openRide(await Bun.file(file).text());
+            const edit = () => {
+                switch (verb) {
+                    case "create-target-transition":
+                        return createTargetTransition(source, { start, end: numberArg(args[1], "end tick") });
+                    case "set-target-destination":
+                        return setTargetDestination(source, { start, destination: numberArg(args[1], "destination") });
+                    case "move-target-transition":
+                        return moveTargetTransition(source, { start, newStart: numberArg(args[1], "new start tick") });
+                    case "resize-target-transition": {
+                        const edge = args[1];
+                        if (edge !== "left" && edge !== "right") throw new Error("edge: expected left or right");
+                        return resizeTargetTransition(source, { start, edge, tick: numberArg(args[2], "edge tick") });
+                    }
+                }
+            };
+            const { document, undo } = edit();
+            const stdout = saveRide(document);
+            if (receipt) await writeFile(receipt, `${JSON.stringify(undo)}\n`, { flag: "wx" });
+            return { stdout };
+        }
     }
     if (verb === "undo-target-transition" && file && args.length === 1) {
         const source = openRide(await Bun.file(file).text());
@@ -63,6 +81,8 @@ async function run([verb, file, ...args]: string[]): Promise<Result> {
   bun src/authoring/cli.ts set-key FILE SPAN_INDEX PROPERTY TICK VALUE EASE
   bun src/authoring/cli.ts create-target-transition FILE START_TICK END_TICK [--receipt NEW_FILE]
   bun src/authoring/cli.ts set-target-destination FILE START_TICK DESTINATION [--receipt NEW_FILE]
+  bun src/authoring/cli.ts move-target-transition FILE START_TICK NEW_START_TICK [--receipt NEW_FILE]
+  bun src/authoring/cli.ts resize-target-transition FILE START_TICK left|right NEW_EDGE_TICK [--receipt NEW_FILE]
   bun src/authoring/cli.ts undo-target-transition FILE RECEIPT`);
 }
 

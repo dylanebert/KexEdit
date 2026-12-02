@@ -147,6 +147,50 @@ test("saved transition receipts undo destination then creation back to canonical
     }
 }, { timeout: 1000 });
 
+test("CLI saves timing edits and their inverses; rejected edits produce no output or receipt", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        const original = join(dir, "original.json");
+        const moved = join(dir, "moved.json");
+        const resized = join(dir, "resized.json");
+        const moveReceipt = join(dir, "move.receipt.json");
+        const resizeReceipt = join(dir, "resize.receipt.json");
+        const failedReceipt = join(dir, "failed.receipt.json");
+        function output(...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            const bytes = result.stdout.toString();
+            expect(saveRide(openRide(bytes))).toBe(bytes);
+            return bytes;
+        }
+        function reject(diagnostic: string, ...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout.toString()).toBe("");
+            expect(result.stderr.toString()).toContain(diagnostic);
+        }
+        const straight = fileURLToPath(new URL("./straight.ride.json", import.meta.url));
+        const before = output("create-target-transition", straight, "25", "50");
+        await Bun.write(original, before);
+        const movedBytes = output("move-target-transition", original, "25", "40", "--receipt", moveReceipt);
+        expect(openRide(movedBytes)).toMatchObject({ targetTransitions: [{ start: 40, end: 65, destination: 6 }] });
+        await Bun.write(moved, movedBytes);
+        const resizedBytes = output("resize-target-transition", moved, "40", "left", "45", "--receipt", resizeReceipt);
+        expect(openRide(resizedBytes)).toMatchObject({ targetTransitions: [{ start: 45, end: 65, destination: 6 }] });
+        await Bun.write(resized, resizedBytes);
+        expect(output("undo-target-transition", resized, resizeReceipt)).toBe(movedBytes);
+        expect(output("undo-target-transition", moved, moveReceipt)).toBe(before);
+        reject("existing transition", "undo-target-transition", resized, moveReceipt);
+        reject("inside one span", "move-target-transition", original, "25", "75", "--receipt", failedReceipt);
+        reject("end after start", "resize-target-transition", moved, "40", "right", "40", "--receipt", failedReceipt);
+        reject("expected left or right", "resize-target-transition", moved, "40", "middle", "52", "--receipt", failedReceipt);
+        expect(await Bun.file(failedReceipt).exists()).toBe(false);
+        expect(await Bun.file(original).text()).toBe(before);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
 const overflowCases = [
     ["normal", "-1e308", "normal discriminant"],
     ["lateral", "1e308", "trajectory position: tick 26 float 0 is NaN"],

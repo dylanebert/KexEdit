@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, setKey, setTargetDestination, undoCreateTargetTransition, undoSetKey,
-    undoSetTargetDestination } from "./commands";
-import { openRide, resolveRide, saveRide, solveRide, targetAt } from "./document";
+import { createTargetTransition, moveTargetTransition, resizeTargetTransition, setKey, setTargetDestination,
+    undoCreateTargetTransition, undoSetKey, undoSetTargetDestination, undoTargetTransition } from "./commands";
+import { openRide, resolveRide, saveRide, solveRide, targetAt, validateRide } from "./document";
 
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
 
@@ -161,4 +161,115 @@ test("a later transition takes its incoming target from the previous hold, which
     expect(removed).toMatchObject({ version: 2, targetTransitions: [{ start: 75, end: 90, destination: 7 }] });
     expect(targetAt(removed, 75)).toBe(6);
     expect(targetAt(removed, 90)).toBe(7);
+});
+
+function timingRide() {
+    let source = openRide(text);
+    for (const key of [keyAt("target", 0, 6, "linear"), keyAt("target", 15, 6.5),
+        keyAt("target", 65, 8), keyAt("normal", 72, 1.25)]) {
+        source = setKey(source, key).document;
+    }
+    return validateRide({ ...source, version: 2, targetTransitions: [
+        { start: 20, end: 30, destination: 7 },
+        { start: 40, end: 50, destination: 9 },
+        { start: 80, end: 90, destination: 10 },
+    ] });
+}
+
+test("move and edge resize reinterpolate from the final incoming target, not the old curve", () => {
+    const source = timingRide();
+    const bytes = saveRide(source);
+    const moved = moveTargetTransition(source, { start: 40, newStart: 67 });
+    expect(moved.document).toEqual({ ...source, version: 2, targetTransitions: [
+        { start: 20, end: 30, destination: 7 }, { start: 67, end: 77, destination: 9 },
+        { start: 80, end: 90, destination: 10 },
+    ] });
+    expect([40, 64, 67, 72, 77, 80].map(tick => targetAt(moved.document, tick))).toEqual([7, 7, 8, 8.5, 9, 9]);
+    const left = resizeTargetTransition(source, { start: 40, edge: "left", tick: 45 });
+    expect(left.document).toMatchObject({ targetTransitions: [
+        { start: 20, end: 30, destination: 7 }, { start: 45, end: 50, destination: 9 },
+        { start: 80, end: 90, destination: 10 },
+    ] });
+    expect([45, 47, 50].map(tick => targetAt(left.document, tick))).toEqual([7, expect.closeTo(7.8, 10), 9]);
+    const right = resizeTargetTransition(source, { start: 40, edge: "right", tick: 45 });
+    expect(right.document).toMatchObject({ targetTransitions: [
+        { start: 20, end: 30, destination: 7 }, { start: 40, end: 45, destination: 9 },
+        { start: 80, end: 90, destination: 10 },
+    ] });
+    expect([40, 45, 50].map(tick => targetAt(right.document, tick))).toEqual([7, 9, 9]);
+    for (const edit of [moved, left, right]) {
+        expect(edit.document.spans).toEqual(source.spans);
+        expect(saveRide(undoTargetTransition(edit.document, edit.undo))).toBe(bytes);
+    }
+    expect(saveRide(source)).toBe(bytes);
+});
+
+test("move crosses authored material and reorders; conflicts are checked at the final bounds", () => {
+    const source = timingRide();
+    const moved = moveTargetTransition(source, { start: 20, newStart: 51 });
+    expect(moved.document).toMatchObject({ targetTransitions: [
+        { start: 40, end: 50, destination: 9 }, { start: 51, end: 61, destination: 7 },
+        { start: 80, end: 90, destination: 10 },
+    ] });
+    expect(targetAt(moved.document, 51)).toBe(9);
+    expect(undoTargetTransition(moved.document, moved.undo)).toEqual(source);
+    for (const [newStart, diagnostic] of [
+        [2, "target interpolation"], [55, "target key"], [65, "target key"],
+        [30, "cannot share ticks"], [75, "cannot share ticks"], [0, "inside one span"],
+        [90, "inside one span"], [-1, "safe integer"], [51.5, "safe integer"],
+        [Number.MAX_SAFE_INTEGER, "safe integer"],
+    ] as const) {
+        expect(() => moveTargetTransition(source, { start: 40, newStart })).toThrow(diagnostic);
+    }
+    for (const [edge, tick, diagnostic] of [
+        ["left", 50, "end after start"], ["right", 39, "end after start"],
+        ["left", 30, "cannot share ticks"], ["right", 65, "target key"],
+        ["right", 50.5, "safe integer"], ["right", 100, "inside one span"],
+    ] as const) {
+        expect(() => resizeTargetTransition(source, { start: 40, edge, tick })).toThrow(diagnostic);
+    }
+    expect(() => moveTargetTransition(openRide(text), { start: 40, newStart: 50 })).toThrow("existing transition");
+    expect(() => resizeTargetTransition(source, { start: 41, edge: "right", tick: 55 })).toThrow("existing transition");
+});
+
+test("move can enter a receiving span but may not touch or straddle its seam", () => {
+    const original = timingRide();
+    const [first] = original.spans;
+    const next = openRide(text).spans[0];
+    next.start = 65;
+    for (const keys of [next.normal, next.lateral, next.roll, next.target, next.accel]) keys[0].tick = 65;
+    next.target[0].value = 8;
+    const source = validateRide({ ...original, spans: [
+        { ...first, end: 65, target: first.target.slice(0, 2), normal: first.normal.slice(0, 1) }, next,
+    ] });
+    const moved = moveTargetTransition(source, { start: 40, newStart: 67 });
+    expect([64, 67, 72, 77, 80].map(tick => targetAt(moved.document, tick))).toEqual([7, 8, 8.5, 9, 9]);
+    expect(moved.document.spans).toEqual(source.spans);
+    expect(undoTargetTransition(moved.document, moved.undo)).toEqual(source);
+    for (const newStart of [55, 60, 65]) {
+        expect(() => moveTargetTransition(source, { start: 40, newStart })).toThrow("inside one span");
+    }
+    expect(() => resizeTargetTransition(source, { start: 40, edge: "right", tick: 66 })).toThrow("inside one span");
+});
+
+test("timing undo requires the post-edit tuple and revalidates the former interval", () => {
+    const source = timingRide();
+    const { document, undo } = moveTargetTransition(source, { start: 40, newStart: 67 });
+    const other = setTargetDestination(document, { start: 80, destination: 11 }).document;
+    const upstream = setKey(other, keyAt("normal", 45, 2)).document;
+    expect(undoTargetTransition(upstream, undo)).toEqual(setKey(
+        setTargetDestination(source, { start: 80, destination: 11 }).document, keyAt("normal", 45, 2),
+    ).document);
+    const stale = [
+        moveTargetTransition(document, { start: 67, newStart: 68 }).document,
+        resizeTargetTransition(document, { start: 67, edge: "right", tick: 78 }).document,
+        setTargetDestination(document, { start: 67, destination: 10 }).document,
+    ];
+    expect(() => undoTargetTransition(stale[0], undo)).toThrow("existing transition");
+    for (const edited of stale.slice(1)) expect(() => undoTargetTransition(edited, undo)).toThrow("do not match");
+    const occupied = createTargetTransition(document, { start: 42, end: 47 }).document;
+    expect(() => undoTargetTransition(occupied, undo)).toThrow("cannot share ticks");
+    const keyed = setKey(document, keyAt("target", 45, 8)).document;
+    expect(() => undoTargetTransition(keyed, undo)).toThrow("target key");
+    expect(() => undoTargetTransition(document, { ...undo, previousEnd: 39 })).toThrow("malformed inverse");
 });
