@@ -196,7 +196,8 @@ test("move and edge resize reinterpolate from the final incoming target, not the
         { start: 20, end: 30, destination: 7 }, { start: 40, end: 45, destination: 9 },
         { start: 80, end: 90, destination: 10 },
     ] });
-    expect([40, 45, 50].map(tick => targetAt(right.document, tick))).toEqual([7, 9, 9]);
+    expect([40, 42, 45, 50].map(tick => targetAt(right.document, tick)))
+        .toEqual([7, expect.closeTo(7.8, 10), 9, 9]);
     for (const edit of [moved, left, right]) {
         expect(edit.document.spans).toEqual(source.spans);
         expect(saveRide(undoTargetTransition(edit.document, edit.undo))).toBe(bytes);
