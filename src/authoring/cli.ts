@@ -1,5 +1,6 @@
+import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, setKey, setTargetDestination } from "./commands";
+import { createTargetTransition, setKey, setTargetDestination, undoTargetTransition } from "./commands";
 import { isParameter, openRide, saveRide, solveRide } from "./document";
 
 function numberArg(text: string, name: string): number {
@@ -35,23 +36,34 @@ async function run([verb, file, ...args]: string[]): Promise<Result> {
         const source = openRide(await Bun.file(file).text());
         return { stdout: saveRide(setKey(source, command).document) };
     }
-    if (verb === "create-target-transition" && file && args.length === 2) {
-        const [start, end] = args;
-        const command = { start: numberArg(start, "start tick"), end: numberArg(end, "end tick") };
+    if ((verb === "create-target-transition" || verb === "set-target-destination") && file &&
+        (args.length === 2 || (args.length === 4 && args[2] === "--receipt" && args[3]))) {
+        const start = numberArg(args[0], "start tick");
         const source = openRide(await Bun.file(file).text());
-        return { stdout: saveRide(createTargetTransition(source, command).document) };
+        const { document, undo } = verb === "create-target-transition"
+            ? createTargetTransition(source, { start, end: numberArg(args[1], "end tick") })
+            : setTargetDestination(source, { start, destination: numberArg(args[1], "destination") });
+        const stdout = saveRide(document);
+        if (args[3]) await writeFile(args[3], `${JSON.stringify(undo)}\n`, { flag: "wx" });
+        return { stdout };
     }
-    if (verb === "set-target-destination" && file && args.length === 2) {
-        const [start, destination] = args;
-        const command = { start: numberArg(start, "start tick"), destination: numberArg(destination, "destination") };
+    if (verb === "undo-target-transition" && file && args.length === 1) {
         const source = openRide(await Bun.file(file).text());
-        return { stdout: saveRide(setTargetDestination(source, command).document) };
+        const text = await Bun.file(args[0]).text();
+        let receipt: unknown;
+        try {
+            receipt = JSON.parse(text);
+        } catch {
+            throw new Error("target transition receipt: malformed JSON");
+        }
+        return { stdout: saveRide(undoTargetTransition(source, receipt)) };
     }
     throw new Error(`usage:
   bun src/authoring/cli.ts solve FILE
   bun src/authoring/cli.ts set-key FILE SPAN_INDEX PROPERTY TICK VALUE EASE
-  bun src/authoring/cli.ts create-target-transition FILE START_TICK END_TICK
-  bun src/authoring/cli.ts set-target-destination FILE START_TICK DESTINATION`);
+  bun src/authoring/cli.ts create-target-transition FILE START_TICK END_TICK [--receipt NEW_FILE]
+  bun src/authoring/cli.ts set-target-destination FILE START_TICK DESTINATION [--receipt NEW_FILE]
+  bun src/authoring/cli.ts undo-target-transition FILE RECEIPT`);
 }
 
 function errorMessage(error: unknown): string {

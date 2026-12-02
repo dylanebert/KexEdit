@@ -151,12 +151,13 @@ test("a span start ends the preceding destination hold", () => {
 test("a later transition takes its incoming target from the previous hold, which undo may change", () => {
     const source = openRide(text);
     const first = createTargetTransition(source, { start: 25, end: 50 });
-    const edited = setTargetDestination(first.document, { start: 25, destination: 7 }).document;
-    const second = createTargetTransition(edited, { start: 75, end: 90 }).document;
+    const edited = setTargetDestination(first.document, { start: 25, destination: 7 });
+    const second = createTargetTransition(edited.document, { start: 75, end: 90 }).document;
     expect(second).toMatchObject({ targetTransitions: [
         { start: 25, end: 50, destination: 7 }, { start: 75, end: 90, destination: 7 },
     ] });
-    const removed = undoCreateTargetTransition(second, first.undo);
+    expect(() => undoCreateTargetTransition(second, first.undo)).toThrow("do not match");
+    const removed = undoCreateTargetTransition(undoSetTargetDestination(second, edited.undo), first.undo);
     expect(removed).toMatchObject({ version: 2, targetTransitions: [{ start: 75, end: 90, destination: 7 }] });
     expect(targetAt(removed, 75)).toBe(6);
     expect(targetAt(removed, 90)).toBe(7);

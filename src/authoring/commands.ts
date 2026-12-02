@@ -47,25 +47,32 @@ export function undoSetKey(source: RideDocument, undo: SetKeyUndo): RideDocument
 }
 
 export type CreateTargetTransition = Pick<TargetTransition, "start" | "end">;
-export type CreateTargetTransitionUndo = CreateTargetTransition & { previousVersion: RideDocument["version"] };
+export type CreateTargetTransitionUndo = TargetTransition & {
+    kind: "create-target-transition";
+    previousVersion: RideDocument["version"];
+};
 export type SetTargetDestination = Pick<TargetTransition, "start" | "destination">;
-export type SetTargetDestinationUndo = SetTargetDestination;
+export type SetTargetDestinationUndo = TargetTransition & {
+    kind: "set-target-destination";
+    previousDestination: number;
+};
+type TargetTransitionUndo = CreateTargetTransitionUndo | SetTargetDestinationUndo;
 
 /** Create a linear target transition with its destination set once to the incoming prescribed target. */
 export function createTargetTransition(source: RideDocument, { start, end }: CreateTargetTransition) {
     const targetTransitions = source.version === 2 ? source.targetTransitions.slice() : [];
-    targetTransitions.push({ start, end, destination: targetAt(source, start) });
+    const transition = { start, end, destination: targetAt(source, start) };
+    targetTransitions.push(transition);
     targetTransitions.sort((a, b) => a.start - b.start);
     const document = validateRide({ ...source, version: 2, targetTransitions });
-    const undo: CreateTargetTransitionUndo = { start, end, previousVersion: source.version };
+    const undo: CreateTargetTransitionUndo = { kind: "create-target-transition", ...transition,
+        previousVersion: source.version };
     return { document, undo };
 }
 
 /** Remove just the created transition, restoring v1 if it was the only new v2 content. */
 export function undoCreateTargetTransition(source: RideDocument, undo: CreateTargetTransitionUndo): RideDocument {
-    const { document, index } = selectTransition(source, undo.start);
-    if (document.targetTransitions[index].end !== undo.end)
-        throw new Error("target transition end: does not match creation");
+    const { document, index } = matchTransition(source, undo);
     const targetTransitions = document.targetTransitions.filter((_, i) => i !== index);
     if (undo.previousVersion === 1 && targetTransitions.length === 0) {
         const { initial, constants, spans } = document;
@@ -88,11 +95,49 @@ export function setTargetDestination(source: RideDocument, { start, destination 
     const targetTransitions = document.targetTransitions.slice();
     const previous = targetTransitions[index];
     targetTransitions[index] = { ...previous, destination };
-    const undo: SetTargetDestinationUndo = { start, destination: previous.destination };
+    const undo: SetTargetDestinationUndo = { kind: "set-target-destination", start, end: previous.end,
+        destination, previousDestination: previous.destination };
     return { document: validateRide({ ...document, targetTransitions }), undo };
 }
 
 /** Restore just the addressed transition's destination. */
 export function undoSetTargetDestination(source: RideDocument, undo: SetTargetDestinationUndo): RideDocument {
-    return setTargetDestination(source, undo).document;
+    matchTransition(source, undo);
+    return setTargetDestination(source, { start: undo.start, destination: undo.previousDestination }).document;
+}
+
+function matchTransition(source: RideDocument, { start, end, destination }: TargetTransition) {
+    const selected = selectTransition(source, start);
+    const current = selected.document.targetTransitions[selected.index];
+    if (current.end !== end || current.destination !== destination)
+        throw new Error("target transition receipt: current bounds or destination do not match");
+    return selected;
+}
+
+function readTargetTransitionUndo(value: unknown): TargetTransitionUndo {
+    const malformed = () => new Error("target transition receipt: malformed inverse");
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw malformed();
+    const receipt = value as Record<string, unknown>;
+    const { kind, start, end, destination, previousVersion, previousDestination } = receipt;
+    const fields = ["kind", "start", "end", "destination"];
+    if (kind === "create-target-transition") fields.push("previousVersion");
+    else if (kind === "set-target-destination") fields.push("previousDestination");
+    else throw malformed();
+    if (Object.keys(receipt).length !== fields.length || !fields.every(field => Object.hasOwn(receipt, field)) ||
+        typeof start !== "number" || !Number.isSafeInteger(start) || start < 0 ||
+        typeof end !== "number" || !Number.isSafeInteger(end) || end <= start ||
+        typeof destination !== "number" || !Number.isFinite(destination)) throw malformed();
+    if (kind === "create-target-transition") {
+        if (previousVersion !== 1 && previousVersion !== 2) throw malformed();
+        return { kind, start, end, destination, previousVersion };
+    }
+    if (typeof previousDestination !== "number" || !Number.isFinite(previousDestination)) throw malformed();
+    return { kind, start, end, destination, previousDestination };
+}
+
+/** Validate a caller-owned inverse and apply it only to a matching transition. */
+export function undoTargetTransition(source: RideDocument, receipt: unknown): RideDocument {
+    const undo = readTargetTransitionUndo(receipt);
+    return undo.kind === "create-target-transition" ? undoCreateTargetTransition(source, undo) :
+        undoSetTargetDestination(source, undo);
 }

@@ -38,6 +38,18 @@ The original completes at tick 100 at `(0, 0, −6)` m. The edited ride retains 
 
 To author a driven-target transition, run `create-target-transition FILE START_TICK END_TICK`, then `set-target-destination FILE START_TICK DESTINATION`, through the same CLI. Both write a saved ride to stdout. Creation upgrades v1 to v2 without changing its keys and sets the destination to the prescribed target at the start tick, not the solved speed. Resolution reads the start target anew, interpolates over `[start, end)`, and holds the destination from `end` until the next target key, transition, or span. Both bounds must be strictly inside one span, with no target key or other transition sharing a tick through the end. A legacy target interpolation may not cross the transition, including after a later key edit.
 
+To undo a saved transition edit, ask the edit command to write an inverse to a new file with `--receipt`. The document still goes to stdout. Apply the receipt to the saved document with `undo-target-transition`; it checks the current bounds and destination before undoing. Receipts are caller-owned: the CLI neither tracks history nor consumes them.
+
+```bash
+dir=$(mktemp -d)
+original=src/authoring/straight.ride.json
+bun src/authoring/cli.ts create-target-transition "$original" 25 50 --receipt "$dir/create.json" > "$dir/created.ride.json"
+bun src/authoring/cli.ts set-target-destination "$dir/created.ride.json" 25 7 --receipt "$dir/destination.json" > "$dir/edited.ride.json"
+bun src/authoring/cli.ts undo-target-transition "$dir/edited.ride.json" "$dir/destination.json" > "$dir/restored.ride.json"
+bun src/authoring/cli.ts undo-target-transition "$dir/restored.ride.json" "$dir/create.json" > "$dir/original.ride.json"
+cmp "$original" "$dir/original.ride.json"
+```
+
 `solve` prints JSON and exits 0 for completion or a physical refusal. File or argument errors exit 1; evaluation errors exit 2. Errors print a diagnostic to stderr instead of a solve result.
 
 ## Tests
