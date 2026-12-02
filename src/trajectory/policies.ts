@@ -5,7 +5,8 @@
 // policies read only the last tick. Shape and energy compose: the shape policy picks ω from the tick-start
 // state, then the energy policy picks a knowing ω.
 //
-// Shape. Rates pass ω through and have no floor. Forces solve the felt specific force at the center of
+// Shape. Rates pass ω through and have no floor. Geometry converts rad/m to rad/s at driven forward
+// cruise only. Forces solve the felt specific force at the center of
 // mass, which sits `heartToCom` along local +Y. With body velocity (0, 0, -v) and body rate
 // ω = (ωx, ωy, ωz) where ωz = -roll, the heart accelerates (-v ωy, v ωx, -a) in the body and the COM adds
 // ω × (ω × r) = h (ωx ωy, -(ωx² + ωz²), ωy ωz); ω̇ × r is dropped because input is constant over a tick.
@@ -56,6 +57,8 @@ export interface History {
 
 export type ShapeIntent =
     | { kind: "rates"; omega: Vec3 }
+    /** Angular components per meter about local +X, +Y and -Z; driven forward cruise only. */
+    | { kind: "geometry"; radiansPerMeter: Vec3 }
     /** Felt g at the COM along local +Y and +X, and the roll lane in rad/s. */
     | { kind: "forces"; normal: number; lateral: number; roll: number };
 
@@ -171,6 +174,13 @@ export function freeRoll(history: History, omega: Vec3, losses: readonly Loss[])
 export function policyWith(losses: readonly Loss[] = LOSSES, floor = FORCE_FLOOR): Policy {
     return (history, intent) => {
         const { shape, energy } = intent;
+        if (shape.kind === "geometry") {
+            const { speed } = last(history);
+            if (energy.kind !== "driven" || !Number.isFinite(speed) || speed <= 0 || energy.target !== speed)
+                throw new Error("geometry: only driven forward cruise is supported");
+            const [pitch, yaw, roll] = shape.radiansPerMeter;
+            return { omega: [pitch * speed, yaw * speed, roll * speed], a: 0 };
+        }
         const omega = shape.kind === "rates" ? shape.omega : forces(history, shape, floor);
         if (typeof omega !== "object") return omega;
         if ("reason" in omega) return omega;
