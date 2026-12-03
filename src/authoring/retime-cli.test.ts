@@ -55,8 +55,12 @@ test("public retime previews, commits and undoes one saved batch", async () => {
                 refuse(`duplicate JSON member "${key}"`, ...args);
             }
         }
-        const sibling = ok("key", "set", "committed", "0", "normal", "55", "0.9", "hold");
+        const sibling = ok("key", "set", "committed", "0", "normal", "55", "0.9", "hold", "--receipt", "key-receipt");
         await Bun.write(file("sibling"), sibling);
+        expect(ok("undo", "sibling", "key-receipt")).toBe(committed);
+        const keyReceipt = await file("key-receipt").text();
+        await Bun.write(file("ambiguous-kind"), keyReceipt.replace("{", '{"k\\u0069nd":"retime-batch",'));
+        refuse('duplicate JSON member "kind"', "undo", "sibling", "ambiguous-kind");
         expect(ok("undo", "sibling", "receipt")).toBe(ok("key", "set", "source", "0", "normal", "55", "0.9", "hold"));
         refuse("stale plan", "retime", "commit", "committed", "plan", "--receipt", "rejected");
         plan.changes[1].after.transition.shape = "linear";

@@ -151,7 +151,7 @@ async function readEditJson(path: string, label: "retime plan" | "receipt"): Pro
     } catch {
         throw new Error(`${label}: malformed JSON`);
     }
-    if (label === "retime plan" || receiptKind(value) === "retime-batch") checkEditMembers(text, label);
+    checkEditMembers(text, label);
     return value;
 }
 
