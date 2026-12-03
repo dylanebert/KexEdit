@@ -46,6 +46,8 @@ Moving or resizing a transition preserves its destination and leaves neighboring
 
 In a v3 ride, pitch, yaw, and roll are angular rates about local +X, +Y, and −Z, not changes to world angles. For example, `bun run kexedit rates set src/authoring/body-rates.ride.json 0 roll -3` prints a ride with roll set to −3 rad/s about the train’s forward axis.
 
+`energy replace` changes the v3 speed prescription for the whole ride, not at a handoff tick. For example, `bun run kexedit energy replace src/authoring/body-rates.ride.json driven 6.5 1` keeps the starting speed and body rates and sets a target of 6.5 m/s with a 1 m/s² acceleration limit.
+
 Keep the receipt if you need to undo an edit after reopening the ride. Receipts match authored data, not file identity. For `key set`, the addressed key must still have the recorded value and ease in the same span. For a transition edit, `undo` checks the bounds, destination, and saved shape. For a deletion, it instead checks that the original transition still fits. Deleting the last transition leaves the ride at v2.
 
 ```bash
