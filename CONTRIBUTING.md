@@ -44,7 +44,7 @@ An upstream edit changes the transition’s incoming target, not the speed store
 
 Moving or resizing a transition preserves its destination and leaves neighboring edits at their authored ticks. A move can land inside another span, where it inherits the incoming target; its final bounds cannot touch or straddle a seam.
 
-For a v3 body-rate ride, `bun run kexedit rates set src/authoring/body-rates.ride.json 0 roll -3` sets roll to −3 rad/s about the train’s forward axis (local −Z), without changing pitch, yaw, or the speed prescription.
+In a v3 ride, pitch, yaw, and roll are angular rates about local +X, +Y, and −Z, not changes to world angles. For example, `bun run kexedit rates set src/authoring/body-rates.ride.json 0 roll -3` prints a ride with roll set to −3 rad/s about the train’s forward axis.
 
 Keep the receipt if you need to undo an edit after reopening the ride. Receipts match authored data, not file identity. For `key set`, the addressed key must still have the recorded value and ease in the same span. For a transition edit, `undo` checks the bounds, destination, and saved shape. For a deletion, it instead checks that the original transition still fits. Deleting the last transition leaves the ride at v2.
 
