@@ -38,6 +38,8 @@ The original completes at tick 100 at `(0, 0, −6)` m. The edited ride retains 
 
 `target create` upgrades v1 to v2 without changing its keys and sets the destination to the prescribed target at the start tick, not the solved speed. New transitions use cubic ease-in-out; saved v2 transitions with no shape still evaluate linearly. Resolution reads the start target anew, interpolates over `[start, end)`, and holds the destination from `end` until the next target key, transition, or span. Both bounds must be strictly inside one span, with no target key or other transition sharing a tick through the end. A legacy target interpolation may not cross the transition, including after a later key edit.
 
+Cubic bias changes when the target approaches its destination, not when it arrives. Positive bias brings a braking target lower sooner; omit the bias or set it to zero for symmetric easing. `target inspect` samples the prescription without solving the ride.
+
 Moving or resizing a transition preserves its destination and leaves neighboring edits at their authored ticks. A move can land inside another span, where it inherits the incoming target; its final bounds cannot touch or straddle a seam.
 
 Keep the receipt if you need to undo an edit after reopening the ride. `undo` matches an existing transition by its bounds, destination, and saved shape, not by file identity. For a deletion, it instead checks that the original transition still fits. Deleting the last transition leaves the ride at v2.
