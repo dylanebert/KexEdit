@@ -1,4 +1,4 @@
-import { isParameter, isTargetShape, type Parameter, type RideDocument, type RideKey, targetAt,
+import { isParameter, isTargetBias, isTargetShape, type Parameter, type RideDocument, type RideKey, targetAt,
     type TargetShape, type TargetTransition, validateRide } from "./document";
 
 interface KeyLane {
@@ -76,6 +76,7 @@ type SetTargetShapeUndo = TargetTransition & {
     kind: "set-target-shape";
     shape: TargetShape;
     previousShape: TargetShape | null;
+    previousBias?: number;
 };
 type TargetTransitionUndo = CreateTargetTransitionUndo | SetTargetDestinationUndo | TargetBoundsUndo |
     DeleteTargetTransitionUndo | SetTargetShapeUndo;
@@ -135,13 +136,24 @@ function replaceTransition({ document, index }: ReturnType<typeof selectTransiti
     return validateRide({ ...document, targetTransitions });
 }
 
-/** Set the explicit shape; the inverse can restore an unshaped legacy entry. */
-export function setTargetShape(source: RideDocument, { start, shape }: { start: number; shape: TargetShape }) {
+/** Read the saved transition and prescribed target at an owned tick, defaulting to its start. */
+export function inspectTargetTransition(source: RideDocument, start: number, tick = start) {
+    const { document, index } = selectTransition(source, start);
+    return { transition: document.targetTransitions[index], tick, targetMps: targetAt(document, tick) };
+}
+
+/** Set an explicit shape, resetting bias when omitted; the inverse restores the saved easing. */
+export function setTargetShape(source: RideDocument,
+    { start, shape, bias }: { start: number; shape: TargetShape; bias?: number }) {
     const selected = selectTransition(source, start);
-    const previous = selected.document.targetTransitions[selected.index];
-    const transition = { ...previous, shape };
-    const undo: SetTargetShapeUndo = { kind: "set-target-shape", ...transition, previousShape: previous.shape ?? null };
-    return { document: replaceTransition(selected, transition), undo };
+    const { end, destination, shape: previousShape, bias: previousBias } =
+        selected.document.targetTransitions[selected.index];
+    const document = replaceTransition(selected, { start, end, destination, shape,
+        ...(bias !== undefined ? { bias } : {}) });
+    const undo: SetTargetShapeUndo = { kind: "set-target-shape", start, end, destination, shape,
+        ...(bias ? { bias } : {}), previousShape: previousShape ?? null,
+        ...(previousBias ? { previousBias } : {}) };
+    return { document, undo };
 }
 
 function setTargetBounds(selected: ReturnType<typeof selectTransition>, start: number, end: number) {
@@ -184,11 +196,11 @@ function restoreDeletedTransition(source: RideDocument, { kind: _, ...transition
     return validateRide({ ...source, targetTransitions });
 }
 
-function matchTransition(source: RideDocument, { start, end, destination, shape }: TargetTransition) {
+function matchTransition(source: RideDocument, { start, end, destination, shape, bias }: TargetTransition) {
     const selected = selectTransition(source, start);
     const current = selected.document.targetTransitions[selected.index];
-    if (current.end !== end || current.destination !== destination || current.shape !== shape)
-        throw new Error("target transition receipt: current bounds, destination or shape do not match");
+    if (current.end !== end || current.destination !== destination || current.shape !== shape || current.bias !== bias)
+        throw new Error("target transition receipt: current bounds, destination, shape or bias do not match");
     return selected;
 }
 
@@ -196,26 +208,38 @@ function readTargetTransitionUndo(value: unknown): TargetTransitionUndo {
     const malformed = () => new Error("target transition receipt: malformed inverse");
     if (!value || typeof value !== "object" || Array.isArray(value)) throw malformed();
     const receipt = value as Record<string, unknown>;
-    const { kind, start, end, destination, shape, previousShape, previousVersion, previousDestination,
+    const { kind, start, end, destination, shape, bias, previousShape, previousBias, previousVersion, previousDestination,
         previousStart, previousEnd } = receipt;
     const fields = ["kind", "start", "end", "destination"];
     if (Object.hasOwn(receipt, "shape")) {
         if (!isTargetShape(shape)) throw malformed();
         fields.push("shape");
     }
+    if (Object.hasOwn(receipt, "bias")) {
+        if (shape !== "cubic" || !isTargetBias(bias)) throw malformed();
+        fields.push("bias");
+    }
     if (kind === "create-target-transition") fields.push("previousVersion");
     else if (kind === "set-target-destination") fields.push("previousDestination");
     else if (kind === "set-target-bounds") fields.push("previousStart", "previousEnd");
-    else if (kind === "set-target-shape") fields.push("previousShape");
+    else if (kind === "set-target-shape") {
+        fields.push("previousShape");
+        if (Object.hasOwn(receipt, "previousBias")) {
+            if (previousShape !== "cubic" || !isTargetBias(previousBias)) throw malformed();
+            fields.push("previousBias");
+        }
+    }
     else if (kind !== "delete-target-transition") throw malformed();
     if (Object.keys(receipt).length !== fields.length || !fields.every(field => Object.hasOwn(receipt, field)) ||
         typeof start !== "number" || !Number.isSafeInteger(start) || start < 0 ||
         typeof end !== "number" || !Number.isSafeInteger(end) || end <= start ||
         typeof destination !== "number" || !Number.isFinite(destination)) throw malformed();
-    const transition = { start, end, destination, ...(isTargetShape(shape) ? { shape } : {}) };
+    const transition = { start, end, destination, ...(isTargetShape(shape) ? { shape } : {}),
+        ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}) };
     if (kind === "set-target-shape") {
         if (!isTargetShape(shape) || (previousShape !== null && !isTargetShape(previousShape))) throw malformed();
-        return { kind, ...transition, shape, previousShape };
+        return { kind, ...transition, shape, previousShape,
+            ...(isTargetBias(previousBias) && previousBias !== 0 ? { previousBias } : {}) };
     }
     if (kind === "create-target-transition") {
         if (previousVersion !== 1 && previousVersion !== 2) throw malformed();
@@ -241,11 +265,12 @@ export function undoTargetTransition(source: RideDocument, receipt: unknown): Ri
         case "set-target-destination": return undoSetTargetDestination(source, undo);
         case "set-target-bounds": return replaceTransition(matchTransition(source, undo), {
             start: undo.previousStart, end: undo.previousEnd, destination: undo.destination,
-            ...(undo.shape ? { shape: undo.shape } : {}),
+            ...(undo.shape ? { shape: undo.shape } : {}), ...(undo.bias ? { bias: undo.bias } : {}),
         });
         case "set-target-shape": return replaceTransition(matchTransition(source, undo), {
             start: undo.start, end: undo.end, destination: undo.destination,
             ...(undo.previousShape ? { shape: undo.previousShape } : {}),
+            ...(undo.previousBias ? { bias: undo.previousBias } : {}),
         });
     }
 }

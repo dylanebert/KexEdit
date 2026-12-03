@@ -27,12 +27,18 @@ export function isTargetShape(value: unknown): value is TargetShape {
     return value === "linear" || value === "cubic";
 }
 
+export function isTargetBias(value: unknown): value is number {
+    return typeof value === "number" && value >= -1 && value <= 1;
+}
+
 export interface TargetTransition {
     start: number;
     end: number;
     destination: number;
     /** Absent only for unshaped legacy entries, which sample linearly. */
     shape?: TargetShape;
+    /** Nonzero cubic bias; positive advances progress toward the destination. */
+    bias?: number;
 }
 
 type RideBase = {
@@ -148,10 +154,16 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
     return Array.from(value, (item, i) => {
         const at = `targetTransitions[${i}]`;
         const names = ["start", "end", "destination"];
-        if (Object.hasOwn(object(item, at), "shape")) names.push("shape");
-        const entry = fields(item, at, names);
-        const { shape } = entry;
-        if (names.length === 4 && !isTargetShape(shape)) invalid(`${at}.shape`, "expected linear or cubic");
+        const record = object(item, at);
+        if (Object.hasOwn(record, "shape")) names.push("shape");
+        if (Object.hasOwn(record, "bias")) names.push("bias");
+        const entry = fields(record, at, names);
+        const { shape, bias } = entry;
+        if (Object.hasOwn(entry, "shape") && !isTargetShape(shape)) invalid(`${at}.shape`, "expected linear or cubic");
+        if (Object.hasOwn(entry, "bias")) {
+            if (shape !== "cubic") invalid(`${at}.bias`, "requires explicit cubic shape");
+            if (!isTargetBias(bias)) invalid(`${at}.bias`, "expected a finite number in [-1, 1]");
+        }
         const start = tick(entry.start, `${at}.start`);
         const end = tick(entry.end, `${at}.end`);
         if (end <= start) invalid(at, "expected end after start");
@@ -165,7 +177,7 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
             if (span.target[next - 1].ease === "linear") invalid(at, "conflicts with target interpolation");
         }
         return { start, end, destination: finite(entry.destination, `${at}.destination`),
-            ...(isTargetShape(shape) ? { shape } : {}) };
+            ...(isTargetShape(shape) ? { shape } : {}), ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}) };
     });
 }
 
@@ -199,7 +211,7 @@ export function saveRide(document: RideDocument): string {
     return `${JSON.stringify(validateRide(document), null, 2)}\n`;
 }
 
-type SamplingKey = Omit<RideKey, "ease"> & { ease: "hold" | TargetShape };
+type SamplingKey = Omit<RideKey, "ease"> & { ease: "hold" | TargetShape; bias?: number };
 
 // Called at increasing ticks inside one span. A key at end can be the right endpoint only.
 function sampler(keys: readonly SamplingKey[]) {
@@ -210,7 +222,8 @@ function sampler(keys: readonly SamplingKey[]) {
         const b = keys[i + 1];
         if (a.ease === "hold" || !b || tick === a.tick) return a.value;
         const u = (tick - a.tick) / (b.tick - a.tick);
-        const t = a.ease === "cubic" ? u * u * (3 - 2 * u) : u;
+        let t = a.ease === "cubic" ? u * u * (3 - 2 * u) : u;
+        if (a.bias) t += 3 * a.bias * (u * (1 - u)) ** 2;
         return (1 - t) * a.value + t * b.value;
     };
 }
@@ -220,14 +233,14 @@ function targetKeys(document: RideDocument, span: RideSpan): readonly SamplingKe
     if (document.version === 1) return span.target;
     const keys: SamplingKey[] = [];
     let i = 0;
-    for (const { start, end, destination, shape } of document.targetTransitions) {
+    for (const { start, end, destination, shape, bias } of document.targetTransitions) {
         if (start < span.start) continue;
         if (start >= span.end) break;
         while (i < span.target.length && span.target[i].tick < start) keys.push(span.target[i++]);
         // A legacy last key with linear ease had no endpoint; keep it holding.
         const incoming = keys[keys.length - 1];
         if (incoming.ease === "linear") keys[keys.length - 1] = { ...incoming, ease: "hold" };
-        keys.push({ tick: start, value: incoming.value, ease: shape ?? "linear" },
+        keys.push({ tick: start, value: incoming.value, ease: shape ?? "linear", bias },
             { tick: end, value: destination, ease: "hold" });
     }
     return keys.concat(span.target.slice(i));

@@ -309,8 +309,8 @@ test("saved shapes solve analytically, and undo distinguishes shaped and legacy 
         const cubicBytes = output("target", "set", created, "20", "5");
         const cubic = await save("cubic.json", cubicBytes);
         const base = JSON.parse(await Bun.file(source).text());
-        const bytes = (destination: number, shape?: "cubic" | "linear") => `${JSON.stringify({ ...base, version: 2,
-            targetTransitions: [{ start: 20, end: 24, destination, shape }],
+        const bytes = (destination: number, shape?: "cubic" | "linear", bias?: number) => `${JSON.stringify({ ...base, version: 2,
+            targetTransitions: [{ start: 20, end: 24, destination, shape, bias }],
         }, null, 2)}\n`;
         expect(cubicBytes).toBe(bytes(5, "cubic"));
         // Straight at 6 m/s for 21 steps, then decelerating by at most 1/4 m/s per step.
@@ -337,8 +337,29 @@ test("saved shapes solve analytically, and undo distinguishes shaped and legacy 
         const shaped = await save("shaped.json", output("target", "shape", legacy, "20", "cubic", "--receipt", legacyShapeReceipt));
         expect(await Bun.file(shaped).text()).toBe(cubicBytes);
         expect(output("undo", shaped, legacyShapeReceipt)).toBe(bytes(5));
+        expect(JSON.parse(output("target", "inspect", legacy, "20"))).toEqual({
+            transition: { start: 20, end: 24, destination: 5 }, tick: 20, targetMps: 6,
+        });
+        const biasReceipt = join(dir, "bias.receipt.json");
+        const biasedBytes = output("target", "shape", cubic, "20", "cubic", "0.5", "--receipt", biasReceipt);
+        expect(biasedBytes).toBe(bytes(5, "cubic", 0.5));
+        const biased = await save("biased.json", biasedBytes);
+        expect(JSON.parse(output("target", "inspect", biased, "20", "22"))).toEqual({
+            transition: { start: 20, end: 24, destination: 5, shape: "cubic", bias: 0.5 }, tick: 22, targetMps: 5.40625,
+        });
+        expect(await Bun.file(biased).text()).toBe(biasedBytes);
+        expect(output("undo", biased, biasReceipt)).toBe(cubicBytes);
+        reject("do not match", "undo", biased, legacyShapeReceipt);
+        expect(output("target", "shape", biased, "20", "cubic")).toBe(cubicBytes);
+        expect(output("target", "shape", biased, "20", "cubic", "0")).toBe(cubicBytes);
+        expect(output("target", "shape", biased, "20", "linear")).toBe(linearBytes);
         const failed = join(dir, "failed.receipt.json");
         reject("expected linear or cubic", "target", "shape", cubic, "20", "hold", "--receipt", failed);
+        for (const [shape, bias] of [["linear", "0"], ["cubic", "1.01"], ["cubic", "NaN"]]) {
+            reject("bias", "target", "shape", cubic, "20", shape, bias, "--receipt", failed);
+        }
+        reject("owned integer tick", "target", "inspect", biased, "20", "100");
+        reject("existing transition", "target", "inspect", biased, "21");
         expect(await Bun.file(failed).exists()).toBe(false);
     } finally {
         await rm(dir, { recursive: true, force: true });

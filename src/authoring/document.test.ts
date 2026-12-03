@@ -83,6 +83,47 @@ test("saved cubic, explicit linear, and unshaped v2 sample decreasing targets wi
     }
 });
 
+test("cubic bias advances progress in either direction and integrates the reachable straight", () => {
+    const base = { ...JSON.parse(text), version: 2 };
+    base.spans[0].accel[0].value = 100;
+    for (const [bias, interior] of [
+        [1, [5.73828125, 5.3125, 5.05078125]],
+        [-1, [5.94921875, 5.6875, 5.26171875]],
+        [0.5, [5.791015625, 5.40625, 5.103515625]],
+        [0, [5.84375, 5.5, 5.15625]],
+    ] as const) {
+        const entry = { start: 20, end: 24, destination: 5, shape: "cubic", bias };
+        const authored = { ...base, targetTransitions: [entry] };
+        const doc = openRide(JSON.stringify(authored));
+        const ticks = [19, 20, 21, 22, 23, 24, 25, 99];
+        expect(ticks.map(tick => targetAt(doc, tick))).toEqual([6, 6, ...interior, 5, 5, 5]);
+        const canonical = { ...authored, targetTransitions: [{ ...entry, bias: bias || undefined }] };
+        expect(saveRide(doc)).toBe(`${JSON.stringify(canonical, null, 2)}\n`);
+        const solved = solveRide(doc);
+        expect(solved.trajectory.header).toMatchObject({ endReason: "complete", endTick: 100 });
+        // Sum tick intervals at prescribed speeds (trapezoids, 0.01 s each).
+        expect(tickAt(solved.trajectory, 100).distance).toBeCloseTo(5.23 - 0.003984375 * bias, 6);
+        const rising = openRide(JSON.stringify({ ...authored, targetTransitions: [{ ...entry, destination: 7 }] }));
+        expect(ticks.map(tick => targetAt(rising, tick))).toEqual([6, 6, ...interior.map(v => 12 - v), 7, 7, 7]);
+
+        // At both joins the adjacent interior sample is within O(u²), not O(u).
+        const gentle = openRide(JSON.stringify({ ...authored, targetTransitions: [{ ...entry, end: 80 }] }));
+        expect(Math.abs(6 - targetAt(gentle, 21))).toBeLessThan(6 / 60 ** 2);
+        expect(Math.abs(5 - targetAt(gentle, 79))).toBeLessThan(6 / 60 ** 2);
+    }
+});
+
+test("bias requires explicit cubic and a finite value within the closed interval", () => {
+    const base = { ...JSON.parse(text), version: 2 };
+    const entry = { start: 20, end: 24, destination: 5, shape: "cubic" };
+    for (const extra of [{ bias: 1.01 }, { bias: -1.01 }, { bias: "0.5" }, { bias: null },
+        { bias: 0, shape: "linear" }, { bias: 1, shape: undefined }]) {
+        expect(() => openRide(JSON.stringify({ ...base, targetTransitions: [{ ...entry, ...extra }] }))).toThrow(".bias");
+    }
+    const overflow = JSON.stringify({ ...base, targetTransitions: [{ ...entry, bias: 100 }] }).replace('"bias":100', '"bias":1e400');
+    expect(() => openRide(overflow)).toThrow(".bias");
+});
+
 test("saved v1 target keys still interpolate and hold as authored", () => {
     const source = openRide(text);
     source.spans[0].target = [{ tick: 0, value: 6, ease: "linear" }, { tick: 4, value: 5, ease: "hold" }];

@@ -5,6 +5,39 @@ import { createTargetTransition, deleteTargetTransition, moveTargetTransition, r
     undoTargetTransition } from "./commands";
 import { openRide, resolveRide, saveRide, solveRide, targetAt, validateRide } from "./document";
 
+test("biased easing survives local edits and their serialized inverses", () => {
+    const created = createTargetTransition(openRide(text), { start: 20, end: 24 });
+    const biased = setTargetShape(created.document, { start: 20, shape: "cubic", bias: 0.375 });
+    const bytes = saveRide(biased.document);
+    const source = openRide(bytes);
+    expect(() => undoTargetTransition(source, created.undo)).toThrow("do not match");
+    for (const edit of [
+        setTargetDestination(source, { start: 20, destination: 5 }),
+        moveTargetTransition(source, { start: 20, newStart: 30 }),
+        resizeTargetTransition(source, { start: 20, edge: "left", tick: 18 }),
+        resizeTargetTransition(source, { start: 20, edge: "right", tick: 26 }),
+        deleteTargetTransition(source, { start: 20 }),
+    ]) {
+        expect(edit.undo.bias).toBe(0.375);
+        const saved = openRide(saveRide(edit.document));
+        expect(saveRide(undoTargetTransition(saved, JSON.parse(JSON.stringify(edit.undo))))).toBe(bytes);
+        if (edit.undo.kind === "delete-target-transition") continue;
+        expect(saved).toMatchObject({ targetTransitions: [{ bias: 0.375 }] });
+        const stale = setTargetShape(saved, { start: edit.undo.start, shape: "cubic", bias: 0.5 });
+        expect(() => undoTargetTransition(stale.document, edit.undo)).toThrow("do not match");
+    }
+    for (const shape of [{ shape: "linear" }, { shape: "cubic" }, { shape: "cubic", bias: 0 }] as const) {
+        const edit = setTargetShape(source, { start: 20, ...shape });
+        expect(edit.undo).not.toHaveProperty("bias");
+        expect(saveRide(edit.document)).not.toContain('"bias"');
+        expect(saveRide(undoTargetTransition(edit.document, edit.undo))).toBe(bytes);
+        expect(() => undoTargetTransition(edit.document, { ...edit.undo, previousBias: 2 })).toThrow("malformed inverse");
+    }
+    expect(() => undoTargetTransition(source, { ...biased.undo, bias: null })).toThrow("malformed inverse");
+    expect(() => undoTargetTransition(source, { ...biased.undo, previousShape: null, previousBias: 1 }))
+        .toThrow("malformed inverse");
+});
+
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
 
 test("set-key inserts in tick order and undo removes only the insertion", () => {

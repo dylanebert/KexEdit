@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, deleteTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
+import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
     setTargetDestination, setTargetShape, undoTargetTransition } from "./commands";
 import { isParameter, isTargetShape, openRide, saveRide, solveRide } from "./document";
 
@@ -44,10 +44,17 @@ async function run(argv: string[]): Promise<Result> {
         const source = openRide(await Bun.file(file).text());
         return { stdout: saveRide(setKey(source, command).document) };
     }
+    if (verb === "target" && action === "inspect" && file && (args.length === 1 || args.length === 2)) {
+        const source = openRide(await Bun.file(file).text());
+        const start = numberArg(args[0], "start tick");
+        const tick = args.length === 2 ? numberArg(args[1], "tick") : start;
+        return { stdout: `${JSON.stringify(inspectTargetTransition(source, start, tick))}\n` };
+    }
     if (verb === "target" && file &&
         (action === "create" || action === "set" || action === "shape" || action === "move" ||
             action === "resize" || action === "delete")) {
-        const count = action === "delete" ? 1 : action === "resize" ? 3 : 2;
+        const hasBias = action === "shape" && args[2] !== undefined && args[2] !== "--receipt";
+        const count = action === "delete" ? 1 : action === "resize" || hasBias ? 3 : 2;
         const receipt = args[count] === "--receipt" && args.length === count + 2 ? args[count + 1] : undefined;
         if (args.length === count || receipt) {
             const edge = args[1];
@@ -66,7 +73,8 @@ async function run(argv: string[]): Promise<Result> {
                         return setTargetDestination(source, { start, destination: numberArg(args[1], "destination") });
                     case "shape":
                         if (!isTargetShape(args[1])) throw new Error("shape: expected linear or cubic");
-                        return setTargetShape(source, { start, shape: args[1] });
+                        return setTargetShape(source, { start, shape: args[1],
+                            bias: hasBias ? numberArg(args[2], "bias") : undefined });
                     case "move":
                         return moveTargetTransition(source, { start, newStart: numberArg(args[1], "new start tick") });
                     case "resize":
