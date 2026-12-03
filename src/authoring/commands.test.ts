@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
-    setTargetDestination, setTargetKey, setTargetShape, undoCreateTargetTransition, undoSetKey, undoSetTargetDestination,
+    setSavedKey, setTargetDestination, setTargetKey, setTargetShape, undoCreateTargetTransition, undoSavedKey, undoSetKey,
+    undoSetTargetDestination,
     undoTargetTransition } from "./commands";
 import { openRide, resolveRide, saveRide, solveRide, targetAt, validateRide } from "./document";
 
@@ -300,14 +301,25 @@ test("replacement and undo address distinct end and start keys at a shared bound
     source.spans[0].normal.push({ tick: 50, value: 3, ease: "linear" });
     source.spans.push(next);
     const before = saveRide(source);
-    const edit = setKey(source, { span: 0, property: "normal", key: { tick: 50, value: 4, ease: "hold" } });
-    const across = setKey(edit.document, { span: 1, property: "normal", key: { tick: 50, value: 5, ease: "hold" } });
+    const left = { span: 0, property: "normal", key: { tick: 50, value: 4, ease: "hold" } } as const;
+    const right = { span: 1, property: "normal", key: { tick: 50, value: 4, ease: "hold" } } as const;
+    const edit = setSavedKey(source, left);
+    const across = setSavedKey(edit.document, right);
     expect(saveRide(source)).toBe(before);
-    expect(across.document.spans.map(span => span.normal.at(-1)?.value)).toEqual([4, 5]);
-    const restored = undoSetKey(across.document, edit.undo);
+    expect(across.document.spans.map(span => span.normal.at(-1)?.value)).toEqual([4, 4]);
+    const reopened = openRide(saveRide(across.document));
+    const restored = undoSavedKey(reopened, JSON.parse(JSON.stringify(edit.undo)));
     expect(restored.spans[0]).toEqual(source.spans[0]);
     expect(restored.spans[1]).toEqual(across.document.spans[1]);
-    expect(saveRide(undoSetKey(restored, across.undo))).toBe(before);
+    expect(saveRide(undoSavedKey(restored, JSON.parse(JSON.stringify(across.undo))))).toBe(before);
+});
+
+test("saved key undo refuses to restore an interpolation across a later transition", () => {
+    const ramp = setKey(openRide(text), keyAt("target", 75, 8)).document;
+    const source = setKey(ramp, keyAt("target", 0, 6, "linear")).document;
+    const edit = setSavedKey(source, keyAt("target", 0, 6, "hold"));
+    const later = createTargetTransition(edit.document, { start: 25, end: 50 }).document;
+    expect(() => undoSavedKey(later, edit.undo)).toThrow("target interpolation");
 });
 
 test("set-key rejects a nonexistent span, a tick outside the span, and an invalid property value", () => {

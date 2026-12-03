@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
-    setTargetDestination, setTargetKey, setTargetShape, undoTargetTransition } from "./commands";
+import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setSavedKey,
+    setTargetDestination, setTargetKey, setTargetShape, undoSavedKey, undoTargetTransition } from "./commands";
 import { isParameter, isTargetShape, openRide, type RideDocument, saveRide, solveRide } from "./document";
 import { isRevision, liveMutation, liveSnapshot } from "./live-client";
 
@@ -14,6 +14,16 @@ function numberArg(text: string, name: string): number {
 type Result = { stdout: string } | { evaluationError: string };
 
 const help = `usage: bun run kexedit COMMAND\n\n  solve RIDE                              Evaluate motion through completion or refusal\n  key set RIDE SPAN PROPERTY TICK VALUE hold|linear\n  target create RIDE START END            Create a speed target with cubic ease-in-out\n  target set RIDE START M/S               Change its destination speed\n  target shape RIDE START linear          Use a constant rate of target change\n  target shape RIDE START cubic [BIAS]    Ease in and out; bias ranges from -1 (later) to +1 (earlier)\n  target shape RIDE START custom          Convert to a custom curve without changing its values\n  target key RIDE START TICK M/S          Set the prescribed speed between the two edges of a custom transition\n  target inspect RIDE START [TICK]        Show settings and prescribed speed (m/s) at TICK\n                                          TICK defaults to START; both endpoints are valid\n  target move RIDE START NEW_START        Move it without changing its duration\n  target resize RIDE START start|end TICK Move one edge; keep the destination\n  target delete RIDE START                Remove one transition without shifting others\n  undo RIDE RECEIPT                       Reverse a recorded target edit\n  live serve RIDE --handle NEW_FILE       Serve an in-memory copy on loopback (requires a build)\n  live snapshot HANDLE                    Read the document and its revision\n  live solve HANDLE                       Solve the current revision\n  live key set HANDLE --rev N SPAN PROPERTY TICK VALUE hold|linear\n  live target set HANDLE --rev N START M/S\n  live undo HANDLE --rev N                Undo the last shared edit\n\nKeep the session handle private: it grants read and edit access.\nFor a live edit or undo, use the revision you read. If stale, read the document again.\nTimes are ticks (100/s). Address an existing transition by its start tick. SPAN is a zero-based index.\nKey properties: normal and lateral (g), roll (rad/s), target (m/s), accel (m/s²).\nSaved-file edits write the new ride to stdout. Redirect to a different file, never the input.\nAppend --receipt NEW_FILE to a saved target edit to record its undo.\n`;
+
+function receiptArg(args: string[], count: number): string | undefined {
+    return args.length === count + 2 && args[count] === "--receipt" ? args[count + 1] : undefined;
+}
+
+async function savedEdit({ document, undo }: { document: RideDocument; undo: unknown }, receipt?: string): Promise<Result> {
+    const stdout = saveRide(document);
+    if (receipt) await writeFile(receipt, `${JSON.stringify(undo)}\n`, { flag: "wx" });
+    return { stdout };
+}
 
 async function run(argv: string[]): Promise<Result> {
     if (argv.length === 1 && argv[0] === "--help") return { stdout: help };
@@ -32,10 +42,13 @@ async function run(argv: string[]): Promise<Result> {
         const source = openRide(await Bun.file(file).text());
         return solve(source);
     }
-    if (verb === "key" && action === "set" && file && args.length === 5) {
-        const command = keyArgs(args);
-        const source = openRide(await Bun.file(file).text());
-        return { stdout: saveRide(setKey(source, command).document) };
+    if (verb === "key" && action === "set" && file) {
+        const receipt = receiptArg(args, 5);
+        if (args.length === 5 || receipt) {
+            const command = keyArgs(args);
+            const source = openRide(await Bun.file(file).text());
+            return savedEdit(setSavedKey(source, command), receipt);
+        }
     }
     if (verb === "target" && action === "inspect" && file && (args.length === 1 || args.length === 2)) {
         const source = openRide(await Bun.file(file).text());
@@ -48,7 +61,7 @@ async function run(argv: string[]): Promise<Result> {
             action === "resize" || action === "delete" || action === "key")) {
         const hasBias = action === "shape" && args[2] !== undefined && args[2] !== "--receipt";
         const count = action === "delete" ? 1 : action === "resize" || action === "key" || hasBias ? 3 : 2;
-        const receipt = args[count] === "--receipt" && args.length === count + 2 ? args[count + 1] : undefined;
+        const receipt = receiptArg(args, count);
         if (args.length === count || receipt) {
             const edge = args[1];
             if (action === "resize" && edge !== "start" && edge !== "end") {
@@ -78,10 +91,7 @@ async function run(argv: string[]): Promise<Result> {
                             tick: numberArg(args[2], "edge tick") });
                 }
             };
-            const { document, undo } = edit();
-            const stdout = saveRide(document);
-            if (receipt) await writeFile(receipt, `${JSON.stringify(undo)}\n`, { flag: "wx" });
-            return { stdout };
+            return savedEdit(edit(), receipt);
         }
     }
     if (verb === "undo" && file && args.length === 1) {
@@ -91,9 +101,10 @@ async function run(argv: string[]): Promise<Result> {
         try {
             receipt = JSON.parse(text);
         } catch {
-            throw new Error("target transition receipt: malformed JSON");
+            throw new Error("receipt: malformed JSON");
         }
-        return { stdout: saveRide(undoTargetTransition(source, receipt)) };
+        const isKeyReceipt = receipt !== null && typeof receipt === "object" && "kind" in receipt && receipt.kind === "set-key";
+        return { stdout: saveRide(isKeyReceipt ? undoSavedKey(source, receipt) : undoTargetTransition(source, receipt)) };
     }
     throw new Error(help);
 }

@@ -49,11 +49,13 @@ test("unknown commands, unexpected actions and wrong arity print usage to stderr
     }
 }, { timeout: 1000 });
 
-test("saved straight completes; saved edit refuses at tick 25 with the analytic prefix", async () => {
+test("saved key edit refuses at tick 25 with the analytic prefix; saved undo restores the straight", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
     try {
         const original = join(dir, "original.json");
         const edited = join(dir, "edited.json");
+        const receipt = join(dir, "key.receipt.json");
+        const restored = join(dir, "restored.json");
         const text = await fixture.text();
         await Bun.write(original, saveRide(openRide(text)));
         const complete = run("solve", original);
@@ -64,9 +66,11 @@ test("saved straight completes; saved edit refuses at tick 25 with the analytic 
         expect(solved.endpoint.position[0]).toBeCloseTo(0, 5);
         expect(solved.endpoint.position[1]).toBeCloseTo(0, 5);
         expect(solved.endpoint.position[2]).toBeCloseTo(-6, 5);
-        const edit = run("key", "set", original, "0", "normal", "25", "-1", "hold");
+        const args = ["key", "set", original, "0", "normal", "25", "-1", "hold"];
+        const edit = run(...args, "--receipt", receipt);
         expect(edit.exitCode, edit.stderr.toString()).toBe(0);
         const output = edit.stdout.toString();
+        expect(output).toBe(run(...args).stdout.toString());
         expect(output).toBe(saveRide(openRide(output)));
         expect(openRide(output).spans[0].normal.at(-1)).toEqual({ tick: 25, value: -1, ease: "hold" });
         expect(await Bun.file(original).text()).toBe(text);
@@ -81,10 +85,66 @@ test("saved straight completes; saved edit refuses at tick 25 with the analytic 
         expect(refused.endpoint.position[1]).toBeCloseTo(0, 5);
         expect(refused.endpoint.position[2]).toBeCloseTo(-1.5, 5);
         expect(refused.refusal.have).toBeCloseTo(-34.632, 5);
+        const undo = run("undo", edited, receipt);
+        expect(undo.exitCode, undo.stderr.toString()).toBe(0);
+        expect(undo.stdout.toString()).toBe(text);
+        await Bun.write(restored, undo.stdout);
+        const solvedAgain = run("solve", restored);
+        expect(solvedAgain.exitCode, solvedAgain.stderr.toString()).toBe(0);
+        expect(solvedAgain.stdout.toString()).toBe(complete.stdout.toString());
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test("saved key receipts reject stale keys and invalid restores without printing or overwriting", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        const receipt = join(dir, "key.receipt.json");
+        const edited = join(dir, "edited.json");
+        const args = ["key", "set", straight, "0", "accel", "0", "3", "linear", "--receipt", receipt];
+        const edit = run(...args);
+        expect(edit.exitCode, edit.stderr.toString()).toBe(0);
+        const savedReceipt = await Bun.file(receipt).text();
+        function reject(diagnostic: string, ...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout.toString()).toBe("");
+            expect(result.stderr.toString()).toContain(diagnostic);
+        }
+        reject("EEXIST", ...args);
+        const missing = join(dir, "missing.json");
+        reject("nonnegative", "key", "set", straight, "0", "accel", "0", "-1", "hold", "--receipt", missing);
+        expect(await Bun.file(missing).exists()).toBe(false);
+        for (const change of [
+            { bounds: 101 }, { value: 4 }, { ease: "hold" as const },
+        ]) {
+            const ride = openRide(edit.stdout.toString());
+            const span = ride.spans[0];
+            if (change.bounds) span.end = change.bounds;
+            else Object.assign(span.accel[0], change);
+            await Bun.write(edited, saveRide(ride));
+            reject("do not match", "undo", edited, receipt);
+        }
+        await Bun.write(edited, edit.stdout);
+        const inverse = JSON.parse(savedReceipt);
+        const invalid = join(dir, "invalid.json");
+        for (const [changes, diagnostic] of [
+            [{ previous: { value: -1, ease: "hold" } }, "nonnegative"],
+            [{ previous: null }, "expected at least one key"],
+            [{ previous: { ...inverse.previous, extra: true } }, "malformed inverse"],
+            [{ extra: true }, "malformed inverse"],
+        ] as const) {
+            const bytes = JSON.stringify({ ...inverse, ...changes });
+            await Bun.write(invalid, bytes);
+            reject(diagnostic, "undo", edited, invalid);
+            expect(await Bun.file(invalid).text()).toBe(bytes);
+        }
+        expect(await Bun.file(receipt).text()).toBe(savedReceipt);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, { timeout: 2000 });
 
 test("CLI saves a target transition, edits its destination, and re-solves after an upstream edit", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));

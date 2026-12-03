@@ -70,6 +70,46 @@ export function undoSetKey(source: RideDocument, undo: SetKeyUndo): RideDocument
     return changeKey(source, undo, undo.tick, undo.previous && { ...undo.previous, tick: undo.tick });
 }
 
+type KeyValue = Omit<RideKey, "tick">;
+
+/** Set a saved key and record the original span bounds and the authored post-edit key. */
+export function setSavedKey(source: RideDocument, command: SetKey) {
+    const { document, undo } = setKey(source, command);
+    const { start, end } = document.spans[undo.span];
+    const { value, ease } = document.spans[undo.span][undo.property].find(key => key.tick === undo.tick)!;
+    return { document, undo: { kind: "set-key", ...undo, start, end, value, ease } };
+}
+
+function exactFields(value: unknown, fields: string[]): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value) &&
+        Reflect.ownKeys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
+}
+
+function isKeyValue(value: unknown): value is KeyValue {
+    return exactFields(value, ["value", "ease"]) && Number.isFinite(value.value) &&
+        (value.ease === "hold" || value.ease === "linear");
+}
+
+/** Replay a saved edit receipt only against its matching span and post-edit key. */
+export function undoSavedKey(source: RideDocument, receipt: unknown): RideDocument {
+    const malformed = () => new Error("key receipt: malformed inverse");
+    if (!exactFields(receipt, ["kind", "span", "start", "end", "property", "tick", "value", "ease", "previous"]))
+        throw malformed();
+    const { kind, span, start, end, property, tick, value, ease, previous } = receipt;
+    if (kind !== "set-key" || typeof span !== "number" || !Number.isSafeInteger(span) || span < 0 ||
+        typeof start !== "number" || !Number.isSafeInteger(start) || start < 0 ||
+        typeof end !== "number" || !Number.isSafeInteger(end) || end <= start ||
+        typeof tick !== "number" || !Number.isSafeInteger(tick) || tick < start || tick > end ||
+        typeof property !== "string" || !isParameter(property) || !isKeyValue({ value, ease }) ||
+        (previous !== null && !isKeyValue(previous)))
+        throw malformed();
+    const selected = source.spans[span];
+    const current = selected?.[property].find(key => key.tick === tick);
+    if (selected?.start !== start || selected.end !== end || !current || current.value !== value || current.ease !== ease)
+        throw new Error("key receipt: current span bounds, value or ease do not match");
+    return undoSetKey(source, { span, property, tick, previous });
+}
+
 export type CreateTargetTransition = Pick<TargetTransition, "start" | "end">;
 export type CreateTargetTransitionUndo = TargetTransition & {
     kind: "create-target-transition";
