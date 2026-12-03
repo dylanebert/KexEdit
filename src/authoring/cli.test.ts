@@ -412,6 +412,46 @@ test("CLI custom shape roundtrips saved curves and their receipts", async () => 
     }
 }, { timeout: 2000 });
 
+test("CLI replays an interior key receipt against the reopened custom target", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-interior-"));
+    try {
+        const source = join(dir, "source.json");
+        const custom = join(dir, "custom.json");
+        const keyed = join(dir, "keyed.json");
+        const stale = join(dir, "stale.json");
+        const receipt = join(dir, "receipt.json");
+        const bytes = `${JSON.stringify({ ...openRide(await fixture.text()), version: 2,
+            targetTransitions: [{ start: 20, end: 28, destination: 6, shape: "cubic" }] }, null, 2)}\n`;
+        await Bun.write(source, bytes);
+        function output(...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            return result.stdout.toString();
+        }
+        function reject(diagnostic: string, ...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout.toString()).toBe("");
+            expect(result.stderr.toString()).toContain(diagnostic);
+        }
+        const customBytes = output("target", "shape", source, "20", "custom");
+        await Bun.write(custom, customBytes);
+        reject("requires custom", "target", "key", source, "20", "24", "7", "--receipt", receipt);
+        reject("strictly inside", "target", "key", custom, "20", "20", "7", "--receipt", receipt);
+        reject("finite", "target", "key", custom, "20", "24", "Infinity", "--receipt", receipt);
+        expect(await Bun.file(receipt).exists()).toBe(false);
+        await Bun.write(keyed, output("target", "key", custom, "20", "24", "7", "--receipt", receipt));
+        expect(JSON.parse(output("target", "inspect", keyed, "20", "24")).targetMps).toBe(7);
+        expect(output("undo", keyed, receipt)).toBe(customBytes);
+        reject("EEXIST", "target", "key", keyed, "20", "24", "8", "--receipt", receipt);
+        await Bun.write(stale, output("target", "key", keyed, "20", "24", "8"));
+        reject("do not match", "undo", stale, receipt);
+        reject("interior keys", "target", "resize", keyed, "20", "end", "30");
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, { timeout: 2000 });
+
 const overflowCases = [
     ["normal", "-1e308", "normal discriminant"],
     ["lateral", "1e308", "trajectory position: tick 26 float 0 is NaN"],

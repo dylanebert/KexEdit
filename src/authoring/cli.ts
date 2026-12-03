@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
-    setTargetDestination, setTargetShape, undoTargetTransition } from "./commands";
+    setTargetDestination, setTargetKey, setTargetShape, undoTargetTransition } from "./commands";
 import { isParameter, isTargetShape, openRide, saveRide, solveRide } from "./document";
 
 function numberArg(text: string, name: string): number {
@@ -52,9 +52,9 @@ async function run(argv: string[]): Promise<Result> {
     }
     if (verb === "target" && file &&
         (action === "create" || action === "set" || action === "shape" || action === "move" ||
-            action === "resize" || action === "delete")) {
+            action === "resize" || action === "delete" || action === "key")) {
         const hasBias = action === "shape" && args[2] !== undefined && args[2] !== "--receipt";
-        const count = action === "delete" ? 1 : action === "resize" || hasBias ? 3 : 2;
+        const count = action === "delete" ? 1 : action === "resize" || action === "key" || hasBias ? 3 : 2;
         const receipt = args[count] === "--receipt" && args.length === count + 2 ? args[count + 1] : undefined;
         if (args.length === count || receipt) {
             const edge = args[1];
@@ -71,6 +71,9 @@ async function run(argv: string[]): Promise<Result> {
                         return createTargetTransition(source, { start, end: numberArg(args[1], "end tick") });
                     case "set":
                         return setTargetDestination(source, { start, destination: numberArg(args[1], "destination") });
+                    case "key":
+                        return setTargetKey(source, { start, tick: numberArg(args[1], "tick"),
+                            value: numberArg(args[2], "target speed") });
                     case "shape":
                         if (!isTargetShape(args[1])) throw new Error("shape: expected linear, cubic or custom");
                         return setTargetShape(source, { start, shape: args[1],

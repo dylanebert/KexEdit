@@ -38,6 +38,27 @@ export function isTargetBias(value: unknown): value is number {
     return typeof value === "number" && value >= -1 && value <= 1;
 }
 
+export interface TargetKey {
+    /** Integer ticks from the start of the transition. */
+    offset: number;
+    /** Absolute target in m/s. */
+    value: number;
+}
+
+/** A present key list is nonempty and strictly ordered inside the transition. */
+export function isTargetKeys(value: unknown, duration: number): value is TargetKey[] {
+    if (!Array.isArray(value) || value.length === 0) return false;
+    let previous = 0;
+    for (const key of value) {
+        if (!key || typeof key !== "object" || Array.isArray(key) || Object.keys(key).length !== 2 ||
+            !Object.hasOwn(key, "offset") || !Object.hasOwn(key, "value") ||
+            !Number.isSafeInteger(key.offset) || key.offset <= previous || key.offset >= duration ||
+            !Number.isFinite(key.value)) return false;
+        previous = key.offset;
+    }
+    return true;
+}
+
 export interface TargetTransition {
     start: number;
     end: number;
@@ -47,6 +68,7 @@ export interface TargetTransition {
     /** Nonzero cubic bias; positive advances progress toward the destination. */
     bias?: number;
     seed?: TargetSeed;
+    keys?: TargetKey[];
 }
 
 type RideBase = {
@@ -166,6 +188,8 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
         if (Object.hasOwn(record, "shape")) names.push("shape");
         if (Object.hasOwn(record, "bias")) names.push("bias");
         if (Object.hasOwn(record, "seed")) names.push("seed");
+        const hasKeys = Object.hasOwn(record, "keys");
+        if (hasKeys) names.push("keys");
         const entry = fields(record, at, names);
         const { shape, bias, seed } = entry;
         if (Object.hasOwn(entry, "shape") && !isTargetShape(shape)) invalid(`${at}.shape`, "expected linear, cubic or custom");
@@ -179,6 +203,12 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
         const start = tick(entry.start, `${at}.start`);
         const end = tick(entry.end, `${at}.end`);
         if (end <= start) invalid(at, "expected end after start");
+        let pins: TargetKey[] | undefined;
+        if (hasKeys) {
+            if (shape !== "custom" || !isTargetKeys(entry.keys, end - start))
+                invalid(`${at}.keys`, "expected custom shape with ordered interior integer offsets and finite values");
+            pins = entry.keys.map(({ offset, value }) => ({ offset, value }));
+        }
         const span = spans.find(span => span.start < start && end < span.end);
         if (!span) invalid(at, "start and end must be inside one span");
         if (start <= previousEnd) invalid(at, "transitions must be ordered and cannot share ticks");
@@ -190,7 +220,8 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
         }
         return { start, end, destination: finite(entry.destination, `${at}.destination`),
             ...(isTargetShape(shape) ? { shape } : {}), ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}),
-            ...(isTargetSeed(seed) ? { seed: [...seed] } : {}) };
+            ...(isTargetSeed(seed) ? { seed: [...seed] } : {}),
+            ...(pins ? { keys: pins } : {}) };
     });
 }
 
@@ -224,24 +255,52 @@ export function saveRide(document: RideDocument): string {
     return `${JSON.stringify(validateRide(document), null, 2)}\n`;
 }
 
-type SamplingKey = Omit<RideKey, "ease"> & { ease: "hold" | TargetShape; bias?: number; seed?: TargetSeed };
+type SamplingKey = Omit<RideKey, "ease"> & {
+    ease: "hold" | TargetShape; bias?: number; seed?: TargetSeed; pins?: TargetKey[];
+};
+
+function mix(a: number, b: number, t: number) {
+    return (1 - t) * a + t * b;
+}
+
+function seedAt([, p1, p2, p3]: TargetSeed, u: number) {
+    const v = 1 - u;
+    return u ** 4 + 4 * p1 * u * v ** 3 + 6 * p2 * u ** 2 * v ** 2 + 4 * p3 * u ** 3 * v;
+}
 
 // Called at increasing ticks inside one span. A key at end can be the right endpoint only.
 function sampler(keys: readonly SamplingKey[]) {
     let i = 0;
+    let pin = 0;
     return (tick: number) => {
-        while (keys[i + 1]?.tick <= tick) i++;
+        while (keys[i + 1]?.tick <= tick) {
+            i++;
+            pin = 0;
+        }
         const a = keys[i];
         const b = keys[i + 1];
         if (a.ease === "hold" || !b || tick === a.tick) return a.value;
-        const u = (tick - a.tick) / (b.tick - a.tick);
+        const offset = tick - a.tick;
+        const duration = b.tick - a.tick;
+        const u = offset / duration;
+        const { seed } = a;
+        if (seed) {
+            const seedValue = (u: number) => mix(a.value, b.value, seedAt(seed, u));
+            const base = seedValue(u);
+            if (!a.pins) return base;
+            while (a.pins[pin]?.offset < offset) pin++;
+            const right = a.pins[pin];
+            if (right?.offset === offset) return right.value;
+            const left = a.pins[pin - 1];
+            const from = left?.offset ?? 0;
+            const to = right?.offset ?? duration;
+            // The endpoint values already come from the seed, so their residuals are zero.
+            const residual = (key?: TargetKey) => key ? key.value - seedValue(key.offset / duration) : 0;
+            return base + mix(residual(left), residual(right), (offset - from) / (to - from));
+        }
         let t = a.ease === "cubic" ? u * u * (3 - 2 * u) : u;
-        if (a.seed) {
-            const [, p1, p2, p3] = a.seed;
-            const v = 1 - u;
-            t = u ** 4 + 4 * p1 * u * v ** 3 + 6 * p2 * u ** 2 * v ** 2 + 4 * p3 * u ** 3 * v;
-        } else if (a.bias) t += 3 * a.bias * (u * (1 - u)) ** 2;
-        return (1 - t) * a.value + t * b.value;
+        if (a.bias) t += 3 * a.bias * (u * (1 - u)) ** 2;
+        return mix(a.value, b.value, t);
     };
 }
 
@@ -250,14 +309,14 @@ function targetKeys(document: RideDocument, span: RideSpan): readonly SamplingKe
     if (document.version === 1) return span.target;
     const keys: SamplingKey[] = [];
     let i = 0;
-    for (const { start, end, destination, shape, bias, seed } of document.targetTransitions) {
+    for (const { start, end, destination, shape, bias, seed, keys: pins } of document.targetTransitions) {
         if (start < span.start) continue;
         if (start >= span.end) break;
         while (i < span.target.length && span.target[i].tick < start) keys.push(span.target[i++]);
         // A legacy last key with linear ease had no endpoint; keep it holding.
         const incoming = keys[keys.length - 1];
         if (incoming.ease === "linear") keys[keys.length - 1] = { ...incoming, ease: "hold" };
-        keys.push({ tick: start, value: incoming.value, ease: shape ?? "linear", bias, seed },
+        keys.push({ tick: start, value: incoming.value, ease: shape ?? "linear", bias, seed, pins },
             { tick: end, value: destination, ease: "hold" });
     }
     return keys.concat(span.target.slice(i));

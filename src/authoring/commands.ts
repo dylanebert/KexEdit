@@ -1,5 +1,5 @@
-import { isParameter, isTargetBias, isTargetSeed, isTargetShape, type Parameter, type RideDocument, type RideKey,
-    targetAt, type TargetSeed, type TargetShape, type TargetTransition, validateRide } from "./document";
+import { isParameter, isTargetBias, isTargetKeys, isTargetSeed, isTargetShape, type Parameter, type RideDocument,
+    type RideKey, targetAt, type TargetKey, type TargetSeed, type TargetShape, type TargetTransition, validateRide } from "./document";
 
 interface KeyLane {
     /** Zero-based span index, including when two spans have keys at the same tick. */
@@ -78,8 +78,13 @@ type SetTargetShapeUndo = TargetTransition & {
     previousShape: Exclude<TargetShape, "custom"> | null;
     previousBias?: number;
 };
+type SetTargetKeyUndo = TargetTransition & {
+    kind: "set-target-key";
+    offset: number;
+    previousValue: number | null;
+};
 type TargetTransitionUndo = CreateTargetTransitionUndo | SetTargetDestinationUndo | TargetBoundsUndo |
-    DeleteTargetTransitionUndo | SetTargetShapeUndo;
+    DeleteTargetTransitionUndo | SetTargetShapeUndo | SetTargetKeyUndo;
 
 /** Create a cubic target transition with its destination set once to the incoming prescribed target. */
 export function createTargetTransition(source: RideDocument, { start, end }: CreateTargetTransition) {
@@ -167,6 +172,29 @@ export function setTargetShape(source: RideDocument,
     return { document, undo };
 }
 
+function changeTargetKey(transition: TargetTransition, offset: number, value: number | null) {
+    const keys = (transition.keys ?? []).filter(key => key.offset !== offset);
+    if (value !== null) keys.push({ offset, value });
+    keys.sort((a, b) => a.offset - b.offset);
+    const { keys: _, ...rest } = transition;
+    return keys.length ? { ...rest, keys } : rest;
+}
+
+/** Set one absolute target at a strictly interior tick of a custom transition. */
+export function setTargetKey(source: RideDocument, { start, tick, value }: { start: number; tick: number; value: number }) {
+    const selected = selectTransition(source, start);
+    const previous = selected.document.targetTransitions[selected.index];
+    if (previous.shape !== "custom") throw new Error("target key: requires custom shape");
+    if (!Number.isSafeInteger(tick) || tick <= start || tick >= previous.end)
+        throw new Error("target key tick: expected an integer strictly inside the transition");
+    if (!Number.isFinite(value)) throw new Error("target key value: expected a finite number");
+    const offset = tick - start;
+    const transition = changeTargetKey(previous, offset, value);
+    const undo: SetTargetKeyUndo = { kind: "set-target-key", ...transition, offset,
+        previousValue: previous.keys?.find(key => key.offset === offset)?.value ?? null };
+    return { document: replaceTransition(selected, transition), undo };
+}
+
 function setTargetBounds(selected: ReturnType<typeof selectTransition>, start: number, end: number) {
     const previous = selected.document.targetTransitions[selected.index];
     const transition = { ...previous, start, end };
@@ -186,6 +214,7 @@ export function moveTargetTransition(source: RideDocument, { start, newStart }: 
 export function resizeTargetTransition(source: RideDocument, { start, edge, tick }: ResizeTargetTransition) {
     const selected = selectTransition(source, start);
     const previous = selected.document.targetTransitions[selected.index];
+    if (previous.keys) throw new Error("target resize: cannot resize a transition with interior keys");
     if (edge === "left") return setTargetBounds(selected, tick, previous.end);
     if (edge === "right") return setTargetBounds(selected, start, tick);
     throw new Error("edge: expected left or right");
@@ -211,11 +240,16 @@ function sameSeed(a?: TargetSeed, b?: TargetSeed) {
     return a === b || (a !== undefined && b !== undefined && a.every((n, i) => n === b[i]));
 }
 
-function matchTransition(source: RideDocument, { start, end, destination, shape, bias, seed }: TargetTransition) {
+function sameTargetKeys(a?: TargetKey[], b?: TargetKey[]) {
+    return a === b || (a !== undefined && b !== undefined && a.length === b.length &&
+        a.every(({ offset, value }, i) => offset === b[i].offset && value === b[i].value));
+}
+
+function matchTransition(source: RideDocument, { start, end, destination, shape, bias, seed, keys }: TargetTransition) {
     const selected = selectTransition(source, start);
     const current = selected.document.targetTransitions[selected.index];
     if (current.end !== end || current.destination !== destination || current.shape !== shape ||
-        current.bias !== bias || !sameSeed(current.seed, seed))
+        current.bias !== bias || !sameSeed(current.seed, seed) || !sameTargetKeys(current.keys, keys))
         throw new Error("target transition receipt: current bounds, destination or curve do not match");
     return selected;
 }
@@ -225,7 +259,7 @@ function readTargetTransitionUndo(value: unknown): TargetTransitionUndo {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw malformed();
     const receipt = value as Record<string, unknown>;
     const { kind, start, end, destination, shape, bias, seed, previousShape, previousBias, previousVersion, previousDestination,
-        previousStart, previousEnd } = receipt;
+        previousStart, previousEnd, keys, offset, previousValue } = receipt;
     const fields = ["kind", "start", "end", "destination"];
     if (Object.hasOwn(receipt, "shape")) {
         if (!isTargetShape(shape)) throw malformed();
@@ -239,7 +273,12 @@ function readTargetTransitionUndo(value: unknown): TargetTransitionUndo {
         if (!isTargetSeed(seed)) throw malformed();
         fields.push("seed");
     }
-    if (kind === "create-target-transition") fields.push("previousVersion");
+    if (Object.hasOwn(receipt, "keys")) {
+        if (shape !== "custom" || kind === "create-target-transition" || kind === "set-target-shape") throw malformed();
+        fields.push("keys");
+    }
+    if (kind === "set-target-key") fields.push("offset", "previousValue");
+    else if (kind === "create-target-transition") fields.push("previousVersion");
     else if (kind === "set-target-destination") fields.push("previousDestination");
     else if (kind === "set-target-bounds") fields.push("previousStart", "previousEnd");
     else if (kind === "set-target-shape") {
@@ -254,8 +293,17 @@ function readTargetTransitionUndo(value: unknown): TargetTransitionUndo {
         typeof start !== "number" || !Number.isSafeInteger(start) || start < 0 ||
         typeof end !== "number" || !Number.isSafeInteger(end) || end <= start ||
         typeof destination !== "number" || !Number.isFinite(destination)) throw malformed();
+    const pins = isTargetKeys(keys, end - start) ? keys : undefined;
+    if (Object.hasOwn(receipt, "keys") && !pins) throw malformed();
     const transition = { start, end, destination, ...(isTargetShape(shape) ? { shape } : {}),
-        ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}), ...(isTargetSeed(seed) ? { seed } : {}) };
+        ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}), ...(isTargetSeed(seed) ? { seed } : {}),
+        ...(pins ? { keys: pins } : {}) };
+    if (kind === "set-target-key") {
+        if (typeof offset !== "number" || !pins?.some(key => key.offset === offset) ||
+            (previousValue !== null && (typeof previousValue !== "number" || !Number.isFinite(previousValue))))
+            throw malformed();
+        return { kind, ...transition, offset, previousValue };
+    }
     if (kind === "set-target-shape") {
         if (!isTargetShape(shape) || (previousShape !== null && previousShape !== "linear" && previousShape !== "cubic"))
             throw malformed();
@@ -270,7 +318,8 @@ function readTargetTransitionUndo(value: unknown): TargetTransitionUndo {
     }
     if (kind === "set-target-bounds") {
         if (typeof previousStart !== "number" || !Number.isSafeInteger(previousStart) || previousStart < 0 ||
-            typeof previousEnd !== "number" || !Number.isSafeInteger(previousEnd) || previousEnd <= previousStart)
+            typeof previousEnd !== "number" || !Number.isSafeInteger(previousEnd) || previousEnd <= previousStart ||
+            (pins && previousEnd - previousStart !== end - start))
             throw malformed();
         return { kind, ...transition, previousStart, previousEnd };
     }
@@ -286,10 +335,15 @@ export function undoTargetTransition(source: RideDocument, receipt: unknown): Ri
         case "create-target-transition": return undoCreateTargetTransition(source, undo);
         case "delete-target-transition": return restoreDeletedTransition(source, undo);
         case "set-target-destination": return undoSetTargetDestination(source, undo);
+        case "set-target-key": {
+            const selected = matchTransition(source, undo);
+            const current = selected.document.targetTransitions[selected.index];
+            return replaceTransition(selected, changeTargetKey(current, undo.offset, undo.previousValue));
+        }
         case "set-target-bounds": return replaceTransition(matchTransition(source, undo), {
             start: undo.previousStart, end: undo.previousEnd, destination: undo.destination,
             ...(undo.shape ? { shape: undo.shape } : {}), ...(undo.bias ? { bias: undo.bias } : {}),
-            ...(undo.seed ? { seed: undo.seed } : {}),
+            ...(undo.seed ? { seed: undo.seed } : {}), ...(undo.keys ? { keys: undo.keys } : {}),
         });
         case "set-target-shape": return replaceTransition(matchTransition(source, undo), {
             start: undo.start, end: undo.end, destination: undo.destination,

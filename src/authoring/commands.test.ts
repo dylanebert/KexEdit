@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
-    setTargetDestination, setTargetShape, undoCreateTargetTransition, undoSetKey, undoSetTargetDestination,
+    setTargetDestination, setTargetKey, setTargetShape, undoCreateTargetTransition, undoSetKey, undoSetTargetDestination,
     undoTargetTransition } from "./commands";
 import { openRide, resolveRide, saveRide, solveRide, targetAt, validateRide } from "./document";
 
@@ -107,6 +107,87 @@ test("custom edits keep the saved seed and match the entire curve on undo", () =
         .toThrow("malformed inverse");
     const changed = setTargetDestination(source, { start, destination: 8 }).document;
     expect(targetAt(changed, 25)).toBe(6 + 2 * (1 + 4 * 0.125 + 6 * 0.25 + 4 * 0.875) / 16);
+});
+
+test("interior keys add local linear residuals to a live seed", () => {
+    const start = 20;
+    const entry = { start, end: 28, destination: 6, shape: "custom", seed: [0, 0, 0.5, 1, 1] };
+    const neighbor = { start: 40, end: 44, destination: 6.5, shape: "linear" };
+    const raw = { ...setKey(openRide(text), { span: 0, property: "accel",
+        key: { tick: 0, value: 100, ease: "hold" } }).document, version: 2, targetTransitions: [entry, neighbor] };
+    const source = validateRide(raw);
+    const pin = (ride: typeof source, tick: number, value: number) => setTargetKey(ride, { start, tick, value });
+    const apex = pin(source, 24, 7).document;
+    const left = pin(apex, 22, targetAt(apex, 22)).document;
+    const pinned = pin(left, 26, targetAt(left, 26)).document;
+    const edited = pin(pinned, 24, 7.25);
+    const reopened = openRide(saveRide(edited.document));
+    expect(saveRide(undoTargetTransition(reopened, JSON.parse(JSON.stringify(edited.undo))))).toBe(saveRide(pinned));
+    expect(reopened).toEqual(validateRide({ ...raw, targetTransitions: [{ ...entry, keys: [
+        { offset: 2, value: 6.5 }, { offset: 4, value: 7.25 }, { offset: 6, value: 6.5 },
+    ] }, neighbor] }));
+    for (let tick = 0; tick < 100; tick++) {
+        expect(targetAt(pinned, tick)).toBeCloseTo(targetAt(apex, tick), 12);
+        const delta = Math.max(0, 1 - Math.abs(tick - 24) / 2) * 0.25;
+        expect(targetAt(reopened, tick)).toBeCloseTo(targetAt(pinned, tick) + delta, 12);
+    }
+    for (const [ride, distance] of [[source, 6.285], [apex, 6.325], [reopened, 6.330]] as const) {
+        const { trajectory } = solveRide(ride);
+        expect(trajectory.header.endTick).toBe(100);
+        expect(tickAt(trajectory, 100).distance).toBeCloseTo(distance, 5);
+    }
+    const upstream = { span: 0, property: "target", key: { tick: 10, value: 8, ease: "hold" } } as const;
+    const changed = setKey(reopened, upstream).document;
+    expect([20, 22, 24, 26, 28].map(tick => targetAt(changed, tick))).toEqual([8, 6.5, 7.25, 6.5, 6]);
+    expect(targetAt(changed, 21)).toBeCloseTo(7.25 + 2 * (0.5 * (3 / 16 - 2 / 64) - (3 / 64 - 2 / 512)), 12);
+    expect(saveRide(undoTargetTransition(changed, edited.undo))).toBe(saveRide(setKey(pinned, upstream).document));
+    const split = pin(changed, 21, targetAt(changed, 21)).document;
+    for (let tick = start; tick <= 28; tick++) {
+        expect(targetAt(split, tick)).toBeCloseTo(targetAt(changed, tick), 12);
+    }
+});
+
+test("interior key schema and receipts reject malformed or stale edits", () => {
+    const start = 20;
+    const entry = { start, end: 28, destination: 6, shape: "custom", seed: [0, 0, 0.5, 1, 1] };
+    const raw = { ...openRide(text), version: 2, targetTransitions: [entry] };
+    const source = validateRide(raw);
+    const pin = (tick: number, value: number) => setTargetKey(source, { start, tick, value });
+    for (const tick of [19, 20, 24.5, 28, 29]) expect(() => pin(tick, 7)).toThrow("strictly inside");
+    expect(() => pin(24, Infinity)).toThrow("finite");
+    const preset = createTargetTransition(openRide(text), { start, end: 28 }).document;
+    expect(() => setTargetKey(preset, { start, tick: 24, value: 7 })).toThrow("requires custom");
+    const key = { offset: 4, value: 7 };
+    for (const keys of [[], [key, key], [key, { ...key, offset: 2 }],
+        ...[0, 8, 1.5, NaN, "4"].map(offset => [{ ...key, offset }]),
+        [{ ...key, value: Infinity }], [{ ...key, value: "7" }], [{ ...key, ease: "linear" }]]) {
+        expect(() => validateRide({ ...raw, targetTransitions: [{ ...entry, keys }] })).toThrow(".keys");
+    }
+    expect(() => validateRide({ ...raw, targetTransitions: [{ start, end: 28, destination: 6, keys: [key] }] }))
+        .toThrow(".keys");
+    const edit = pin(24, 7);
+    const keyed = edit.document;
+    expect(saveRide(undoTargetTransition(keyed, edit.undo))).toBe(saveRide(source));
+    expect(() => undoTargetTransition(pin(24, 8).document, edit.undo)).toThrow("do not match");
+    expect(() => undoTargetTransition(keyed, { ...edit.undo, offset: 2 })).toThrow("malformed inverse");
+    expect(() => undoTargetTransition(keyed, { ...edit.undo, previousValue: "7" })).toThrow("malformed inverse");
+    expect(() => undoTargetTransition(keyed, { ...edit.undo, keys: [key, key] })).toThrow("malformed inverse");
+    expect(() => undoTargetTransition(keyed, setTargetDestination(source, { start, destination: 6 }).undo))
+        .toThrow("do not match");
+    expect(() => resizeTargetTransition(keyed, { start, edge: "right", tick: 30 })).toThrow("interior keys");
+    const moved = moveTargetTransition(keyed, { start, newStart: 30 });
+    expect(targetAt(moved.document, 34)).toBe(7);
+    expect(targetAt(moved.document, 24)).toBe(6);
+    const destination = setTargetDestination(keyed, { start, destination: 8 });
+    expect(targetAt(destination.document, 24)).toBe(7);
+    for (const { document, undo } of [moved, destination, deleteTargetTransition(keyed, { start })]) {
+        expect(saveRide(undoTargetTransition(openRide(saveRide(document)), JSON.parse(JSON.stringify(undo)))))
+            .toBe(saveRide(keyed));
+        if (undo.kind !== "delete-target-transition") {
+            const stale = setTargetKey(document, { start: undo.start, tick: undo.start + 4, value: 9 }).document;
+            expect(() => undoTargetTransition(stale, undo)).toThrow("do not match");
+        }
+    }
 });
 
 test("target inspection is limited to the selected transition's inclusive bounds", () => {
