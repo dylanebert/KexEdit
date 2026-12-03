@@ -75,7 +75,7 @@ while [ ! -s "$handle" ] && kill -0 "$host" 2>/dev/null; do sleep 0.1; done
 bun -e 'console.log((await Bun.file(process.argv[1]).json()).origin + "/?live")' "$handle"
 ```
 
-Open the printed live URL in a WebGPU browser and choose `$handle` in the file picker. Keep the handle out of captures and traces. With the original straight visible, run:
+Open the printed URL in a WebGPU browser. In the picker, select `session.json` from the temporary session directory. The file grants edit access; do not record its contents. With the straight ride visible, run:
 
 ```bash
 bun run kexedit live key set "$handle" --rev 0 0 normal 25 -1 hold
