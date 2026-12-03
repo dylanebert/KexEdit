@@ -22,6 +22,9 @@ test("help prints the public commands to stdout", () => {
     for (const command of ["solve", "key set", "target create", "target set", "target shape", "target key", "target inspect", "target move", "target resize", "target delete", "undo", "live serve"]) {
         expect(text).toContain(`\n  ${command} RIDE`);
     }
+    for (const command of ["snapshot", "solve", "key set", "target set", "undo"]) {
+        expect(text).toContain(`\n  live ${command} HANDLE`);
+    }
 });
 
 test("unknown commands, unexpected actions and wrong arity print usage to stderr", () => {

@@ -58,6 +58,8 @@ cmp "$dir/created.ride.json" "$dir/restored.ride.json"
 
 `solve` prints JSON and exits 0 for completion or a physical refusal. File or argument errors exit 1; evaluation errors exit 2. Errors print a diagnostic to stderr instead of a solve result.
 
+For a live ride, `live snapshot` reads the shared document rather than the source file. Pass that snapshot’s revision to an edit or undo. If a response is lost, read the current document before deciding whether another edit is needed: the host may already have committed the first one. Live undo uses shared history, not a saved-file receipt.
+
 ## Tests
 
 - `bun run test` runs cheap and GPU checks using Shallot's testing timeouts
