@@ -39,6 +39,25 @@ test("two clients conditionally edit and undo one canonical authored history", (
     expect(observed).toHaveLength(4);
 });
 
+test("a changing tick getter publishes only the addressed key replacement and its undo", () => {
+    const initial = openRide(straight);
+    initial.spans[0].normal.push({ tick: 25, value: 2, ease: "hold" }, { tick: 40, value: 3, ease: "hold" });
+    const live = createLiveDocument(initial);
+    const observed: LiveSnapshot[] = [];
+    live.subscribe(snapshot => observed.push(snapshot));
+    let reads = 0;
+    expect(live.edit(0, { kind: "set-key", span: 0, property: "normal",
+        key: { get tick() { return reads++ === 0 ? 25 : 30; }, value: 4, ease: "linear" } }))
+        .toMatchObject({ status: "committed", revision: 1 });
+    expect(observed.map(snapshot => snapshot.document.spans[0].normal)).toEqual([[
+        initial.spans[0].normal[0], { tick: 25, value: 4, ease: "linear" }, initial.spans[0].normal[2],
+    ]]);
+    expect(reads).toBe(1);
+    expect(live.undo(1)).toMatchObject({ status: "committed", revision: 2 });
+    expect(observed.map(snapshot => snapshot.revision)).toEqual([1, 2]);
+    expect(saveRide(observed[1].document)).toBe(saveRide(initial));
+});
+
 test("physical refusal commits independently of solving; shared undo recovers the straight", () => {
     const live = createLiveDocument(openRide(straight));
     const observed: LiveSnapshot[] = [];

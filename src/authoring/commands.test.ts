@@ -279,6 +279,20 @@ test("set-key inserts in tick order and undo removes only the insertion", () => 
     expect(saveRide(undoSetKey(document, undo))).toBe(text);
 });
 
+test("set-key reads the addressed tick once for replacement and its inverse", () => {
+    const source = openRide(text);
+    source.spans[0].normal.push({ tick: 25, value: 2, ease: "hold" }, { tick: 40, value: 3, ease: "hold" });
+    let reads = 0;
+    const { document, undo } = setKey(source, { span: 0, property: "normal",
+        key: { get tick() { return reads++ === 0 ? 25 : 30; }, value: 4, ease: "linear" } });
+    expect(document.spans[0].normal).toEqual([
+        source.spans[0].normal[0], { tick: 25, value: 4, ease: "linear" }, source.spans[0].normal[2],
+    ]);
+    expect(reads).toBe(1);
+    expect(undo).toMatchObject({ tick: 25, previous: { value: 2, ease: "hold" } });
+    expect(saveRide(undoSetKey(document, undo))).toBe(saveRide(source));
+});
+
 test("replacement and undo address distinct end and start keys at a shared boundary", () => {
     const source = openRide(text);
     const next = openRide(text).spans[0];
