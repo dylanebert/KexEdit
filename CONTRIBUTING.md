@@ -25,7 +25,21 @@ bun run typecheck       # Svelte diagnostics
 bun src/trajectory/headless.example.ts # scene-free motion
 ```
 
-Run `bun run kexedit --help` for commands and units. To compare a straight ride with a copy that requests −1 g of normal force at tick 25:
+To create a ride without a source file, give `create force driven` the starting pose, physical constants, and tick-zero prescriptions. This example points local forward upward and travels from `(1, 2, 3)` to `(1, 8, 3)` m in one second:
+
+```bash
+ride=$(mktemp)
+bun run kexedit create force driven \
+  --duration-ticks 100 --position-m 1 2 3 \
+  --rotation-xyzw 0.7071067811865476 0 0 0.7071067811865476 \
+  --initial-speed-mps 6 --gravity-mps2 9.81 --heart-to-com-m 0.5 \
+  --mass-kg 500 --friction 0 --drag-kg-per-m 0 \
+  --normal-g 0 --lateral-g 0 --roll-rad-per-s 0 \
+  --target-speed-mps 6 --accel-limit-mps2 1 > "$ride" &&
+bun run kexedit solve "$ride"
+```
+
+Creation validates the document without solving it. To compare the bundled horizontal straight with a copy that requests −1 g of normal force at tick 25:
 
 ```bash
 bun run kexedit solve src/authoring/straight.ride.json
