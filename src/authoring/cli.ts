@@ -2,7 +2,8 @@ import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
     setTargetDestination, setTargetKey, setTargetShape, undoTargetTransition } from "./commands";
-import { isParameter, isTargetShape, openRide, saveRide, solveRide } from "./document";
+import { isParameter, isTargetShape, openRide, type RideDocument, saveRide, solveRide } from "./document";
+import { isRevision, liveMutation, liveSnapshot } from "./live-client";
 
 function numberArg(text: string, name: string): number {
     const value = Number(text);
@@ -22,31 +23,17 @@ async function run(argv: string[]): Promise<Result> {
         await serveLiveRide(source, argv[4]);
         return { stdout: "" };
     }
+    if (argv[0] === "live") return runLive(argv.slice(1));
     const [verb, ...rest] = argv;
     const grouped = verb === "target" || verb === "key";
     const action = grouped ? rest[0] : undefined;
     const [file, ...args] = grouped ? rest.slice(1) : rest;
     if (verb === "solve" && file && args.length === 0) {
         const source = openRide(await Bun.file(file).text());
-        try {
-            const { length, trajectory, refusal } = solveRide(source);
-            if (refusal && (!Number.isFinite(refusal.need) || !Number.isFinite(refusal.have))) {
-                const quantity = refusal.lane === "forces" ? refusal.quantity : "energy";
-                throw new Error(`${quantity}: nonfinite refusal values (need ${refusal.need}, have ${refusal.have})`);
-            }
-            const { endReason, endTick } = trajectory.header;
-            return { stdout: `${JSON.stringify({ length, endReason, endTick, endpoint: tickAt(trajectory, endTick),
-                refusal: refusal ?? null })}\n` };
-        } catch (error) {
-            return { evaluationError: errorMessage(error) };
-        }
+        return solve(source);
     }
     if (verb === "key" && action === "set" && file && args.length === 5) {
-        const [span, property, tick, value, ease] = args;
-        if (!isParameter(property)) throw new Error("property: expected normal, lateral, roll, target or accel");
-        if (ease !== "hold" && ease !== "linear") throw new Error("ease: expected hold or linear");
-        const command = { span: numberArg(span, "span"), property,
-            key: { tick: numberArg(tick, "tick"), value: numberArg(value, "value"), ease } } as const;
+        const command = keyArgs(args);
         const source = openRide(await Bun.file(file).text());
         return { stdout: saveRide(setKey(source, command).document) };
     }
@@ -107,6 +94,59 @@ async function run(argv: string[]): Promise<Result> {
             throw new Error("target transition receipt: malformed JSON");
         }
         return { stdout: saveRide(undoTargetTransition(source, receipt)) };
+    }
+    throw new Error(help);
+}
+
+function keyArgs([span, property, tick, value, ease]: string[]) {
+    if (!isParameter(property)) throw new Error("property: expected normal, lateral, roll, target or accel");
+    if (ease !== "hold" && ease !== "linear") throw new Error("ease: expected hold or linear");
+    return { span: numberArg(span, "span"), property,
+        key: { tick: numberArg(tick, "tick"), value: numberArg(value, "value"), ease } } as const;
+}
+
+function json(value: object): Result {
+    return { stdout: `${JSON.stringify(value)}\n` };
+}
+
+function solve(source: RideDocument, revision?: number): Result {
+    try {
+        const { length, trajectory, refusal } = solveRide(source);
+        if (refusal && (!Number.isFinite(refusal.need) || !Number.isFinite(refusal.have))) {
+            const quantity = refusal.lane === "forces" ? refusal.quantity : "energy";
+            throw new Error(`${quantity}: nonfinite refusal values (need ${refusal.need}, have ${refusal.have})`);
+        }
+        const { endReason, endTick } = trajectory.header;
+        return json({ revision, length, endReason, endTick, endpoint: tickAt(trajectory, endTick), refusal: refusal ?? null });
+    } catch (error) {
+        const message = errorMessage(error);
+        return { evaluationError: revision === undefined ? message : `revision ${revision}: ${message}` };
+    }
+}
+
+async function runLive([verb, ...rest]: string[]): Promise<Result> {
+    const grouped = verb === "key" || verb === "target";
+    const action = grouped ? rest.shift() : undefined;
+    const [handle, flag, rev, ...args] = rest;
+    if (handle && rest.length === 1 && (verb === "snapshot" || verb === "solve")) {
+        const snapshot = await liveSnapshot(handle);
+        return verb === "snapshot" ? json(snapshot) : solve(snapshot.document, snapshot.revision);
+    }
+    if (handle && flag === "--rev" && rev !== undefined) {
+        const revision = Number(rev);
+        if (!/^[0-9]+$/.test(rev) || !isRevision(revision)) {
+            throw new Error("revision: expected a nonnegative safe integer in decimal");
+        }
+        if (verb === "undo" && args.length === 0) {
+            return json(await liveMutation(handle, { kind: "undo", revision }));
+        }
+        if (verb === "key" && action === "set" && args.length === 5) {
+            return json(await liveMutation(handle, { kind: "set-key", revision, ...keyArgs(args) }));
+        }
+        if (verb === "target" && action === "set" && args.length === 2) {
+            return json(await liveMutation(handle, { kind: "set-target-destination", revision,
+                start: numberArg(args[0], "start tick"), destination: numberArg(args[1], "destination") }));
+        }
     }
     throw new Error(help);
 }

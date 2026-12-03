@@ -1,19 +1,20 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { preview } from "vite";
-import { solveRide } from "./document";
+import { createTargetTransition, setKey, setTargetShape } from "./commands";
+import { openRide, saveRide, solveRide } from "./document";
 
 const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const straight = fileURLToPath(new URL("./straight.ride.json", import.meta.url));
 const prefix = "/__kexedit/live";
 const html = "<!doctype html><title>Preview fixture</title>";
 
-function launch(root: string, handle: string) {
-    return Bun.spawn([process.execPath, cli, "live", "serve", straight, "--handle", handle], {
+function launch(root: string, handle: string, ride = straight) {
+    return Bun.spawn([process.execPath, cli, "live", "serve", ride, "--handle", handle], {
         cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe",
     });
 }
@@ -33,12 +34,12 @@ async function failed(child: ReturnType<typeof launch>, diagnostic: string) {
     expect((await new Response(child.stderr).text()).includes(diagnostic)).toBe(true);
 }
 
-async function withPreview(run: (root: string, spawn: (handle: string) => ReturnType<typeof launch>) => Promise<void>) {
+async function withPreview(run: (root: string, spawn: (handle: string, ride?: string) => ReturnType<typeof launch>) => Promise<void>) {
     const root = await mkdtemp(join(tmpdir(), "kexedit-live-"));
     const children: ReturnType<typeof launch>[] = [];
     try {
-        await run(root, handle => {
-            const child = launch(root, handle);
+        await run(root, (handle, ride) => {
+            const child = launch(root, handle, ride);
             children.push(child);
             return child;
         });
@@ -176,6 +177,120 @@ test("real preview hosts one private live ride, only when opted in", async () =>
         for (const pipe of [child.stdout, child.stderr]) expect(await new Response(pipe).text()).not.toContain(token);
     });
 }, { timeout: 5000 });
+
+async function client(root: string, ...args: (string | number)[]) {
+    const child = Bun.spawn([process.execPath, cli, ...args.map(String)], { cwd: root, stderr: "pipe", stdout: "pipe" });
+    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(),
+        new Response(child.stderr).text()]);
+    return { code, stdout, stderr };
+}
+
+test("CLI clients share a refusal and undo, but cannot write from a stale snapshot", () => withPreview(async (root, spawn) => {
+    await mkdir(join(root, "dist"));
+    await writeFile(join(root, "dist", "index.html"), html);
+    const handle = join(root, "session.json");
+    const host = spawn(handle);
+    const old = await published(host, handle);
+    const run = (...args: (string | number)[]) => client(root, "live", ...args);
+    const ok = async (...args: (string | number)[]) => {
+        const { code, stdout, stderr } = await run(...args);
+        expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+        expect(stdout.includes(old.token)).toBe(false);
+        return JSON.parse(stdout);
+    };
+    const a = await ok("snapshot", handle);
+    const b = await ok("snapshot", handle);
+    expect(a).toEqual(b);
+    expect(a.revision).toBe(0);
+    expect(await ok("key", "set", handle, "--rev", a.revision, 0, "normal", 25, -1, "hold"))
+        .toEqual({ status: "committed", revision: 1 });
+    const changed = await ok("snapshot", handle);
+    for (const rev of ["1.0000000000000001", "9007199254740992"]) {
+        expect(await run("undo", handle, "--rev", rev)).toEqual({ code: 1, stdout: "",
+            stderr: "revision: expected a nonnegative safe integer in decimal\n" });
+    }
+    expect(await run("key", "set", handle, "--rev", b.revision, 0, "normal", 25, 1, "hold"))
+        .toEqual({ code: 1, stdout: "", stderr: "live edit: stale (current revision 1)\n" });
+    expect(await ok("snapshot", handle)).toEqual(changed);
+    const refused = await ok("solve", handle);
+    expect(refused).toMatchObject({ revision: 1, length: 100, endTick: 25, endReason: "unsatisfiable", refusal: { tick: 25 } });
+    expect(refused.endpoint.distance).toBeCloseTo(1.5, 5);
+    expect(await ok("undo", handle, "--rev", refused.revision)).toEqual({ status: "committed", revision: 2 });
+    expect(await ok("snapshot", handle)).toEqual({ ...a, revision: 2 });
+    const restored = await ok("solve", handle);
+    expect(restored).toMatchObject({ revision: 2, endTick: 100, endReason: "complete", refusal: null });
+    expect(restored.endpoint.distance).toBeCloseTo(6, 5);
+    expect(await ok("undo", handle, "--rev", 2)).toEqual({ status: "empty", revision: 2 });
+
+    host.kill();
+    await host.exited;
+    expect(await run("solve", handle)).toEqual({ code: 1, stdout: "", stderr: "live request failed\n" });
+    const restarted = join(root, "restart.json");
+    const fresh = await published(spawn(restarted), restarted);
+    // Pair the old token with the new address to test restart even if the port changes.
+    await writeFile(handle, JSON.stringify({ origin: fresh.origin, token: old.token }));
+    expect(await run("snapshot", handle)).toEqual({ code: 1, stdout: "", stderr: "live handle: session not authorized\n" });
+    expect(await ok("snapshot", restarted)).toEqual(a);
+
+    for (const origin of [fresh.origin + "/", fresh.origin + "?", fresh.origin + "#", fresh.origin + "\n",
+        fresh.origin.replace("127.0.0.1", "localhost"), fresh.origin.replace("127.0.0.1", "127.1"),
+        fresh.origin.replace("://", `://${old.token}@`), "http://127.0.0.1", "http://127.0.0.1:65536"]) {
+        await writeFile(handle, JSON.stringify({ origin, token: old.token }));
+        expect(await run("snapshot", handle)).toEqual({ code: 1, stdout: "",
+            stderr: "live handle: expected a loopback HTTP origin with port and a session token\n" });
+    }
+}), { timeout: 5000 });
+
+test("CLI changes a live target destination and solves the observed revision", () => withPreview(async (root, spawn) => {
+    await mkdir(join(root, "dist"));
+    await writeFile(join(root, "dist", "index.html"), html);
+    const initial = openRide(await Bun.file(straight).text());
+    const accelerated = setKey(initial, { span: 0, property: "accel", key: { tick: 0, value: 4, ease: "hold" } });
+    const created = createTargetTransition(accelerated.document, { start: 25, end: 50 });
+    const seed = saveRide(setTargetShape(created.document, { start: 25, shape: "linear" }).document);
+    const ride = join(root, "seed.ride.json");
+    await writeFile(ride, seed);
+    const handle = join(root, "session.json");
+    await published(spawn(handle, ride), handle);
+    const edit = await client(root, "live", "target", "set", handle, "--rev", 0, 25, 7);
+    expect(edit).toEqual({ code: 0, stdout: '{"status":"committed","revision":1}\n', stderr: "" });
+    const solved = await client(root, "live", "solve", handle);
+    expect(solved.code).toBe(0);
+    const result = JSON.parse(solved.stdout);
+    expect(result).toMatchObject({ revision: 1, endReason: "complete", endTick: 100, endpoint: { speed: 7 } });
+    expect(result.endpoint.distance).toBeCloseTo(6.615, 4);
+    expect(await Bun.file(ride).text()).toBe(seed);
+}), { timeout: 5000 });
+
+test("CLI sends a mutation once even on redirect or dropped response", () => withPreview(async root => {
+    const paths: (string | undefined)[] = [];
+    let drop = false;
+    const server = createServer((req, res) => {
+        paths.push(req.url);
+        req.resume();
+        req.on("end", () => {
+            if (drop) res.destroy();
+            else {
+                res.writeHead(307, { Location: "/redirected" });
+                res.end();
+            }
+        });
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    try {
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("expected loopback port");
+        const handle = join(root, "session.json");
+        await writeFile(handle, JSON.stringify({ origin: `http://127.0.0.1:${address.port}`, token: "x".repeat(43) }));
+        const undo = () => client(root, "live", "undo", handle, "--rev", 0);
+        expect(await undo()).toEqual({ code: 1, stdout: "", stderr: "live request: HTTP 307\n" });
+        drop = true;
+        expect(await undo()).toEqual({ code: 1, stdout: "", stderr: "live request failed; mutation outcome unknown\n" });
+        expect(paths).toEqual([`${prefix}/edit`, `${prefix}/edit`]);
+    } finally {
+        await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+}));
 
 test("live handle separation follows the resolved client output, including aliases", () => withPreview(async (root, spawn) => {
     await writeFile(join(root, "vite.config.mjs"), `export default {
