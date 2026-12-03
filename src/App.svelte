@@ -20,7 +20,7 @@
         disconnected: "Live session disconnected. Reconnecting…",
         unauthorized: "The live session rejected this handle.",
         "invalid-feed": "Cannot display the live ride. Updates stopped.",
-        "presentation-failed": "This page can no longer display the live ride. Reload and choose the session handle again.",
+        "presentation-failed": "Live view stopped. After reloading, choose the session handle again.",
     };
     let liveStatus = $state<keyof typeof liveMessages>("choose");
     let hasRide = $state(false);

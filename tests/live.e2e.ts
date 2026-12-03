@@ -126,7 +126,7 @@ test("loss of the mounted renderer's device ends live presentation without stopp
     await expect(status).toHaveText("Live session connected.");
     await expect(page.getByRole("slider", { name: "Timeline playhead" })).toHaveAttribute("aria-valuemax", "100");
     await page.evaluate(() => window.dispatchEvent(new Event("test-destroy-device")));
-    const failure = page.getByRole("status").filter({ hasText: "can no longer display the live ride" });
+    const failure = page.getByRole("status").filter({ hasText: "Live view stopped." });
     await expect(failure).toBeVisible();
     await expect(page.getByRole("button", { name: "Reload page" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-test-stream-aborted", "true");
