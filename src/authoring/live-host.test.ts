@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { createServer, request } from "node:http";
+import { createServer, request, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -262,35 +262,46 @@ test("CLI changes a live target destination and solves the observed revision", (
     expect(await Bun.file(ride).text()).toBe(seed);
 }), { timeout: 5000 });
 
-test("CLI sends a mutation once even on redirect or dropped response", () => withPreview(async root => {
-    const paths: (string | undefined)[] = [];
-    let drop = false;
+test("CLI sends a mutation once and treats an unusable acknowledgement as unknown", () => withPreview(async root => {
+    const requests: string[] = [];
+    const token = "x".repeat(43);
+    let reply: (res: ServerResponse) => void;
     const server = createServer((req, res) => {
-        paths.push(req.url);
+        requests.push(`${req.method} ${req.url}`);
         req.resume();
-        req.on("end", () => {
-            if (drop) res.destroy();
-            else {
-                res.writeHead(307, { Location: "/redirected" });
-                res.end();
-            }
-        });
+        req.on("end", () => reply(res));
     });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     try {
         const address = server.address();
         if (!address || typeof address === "string") throw new Error("expected loopback port");
         const handle = join(root, "session.json");
-        await writeFile(handle, JSON.stringify({ origin: `http://127.0.0.1:${address.port}`, token: "x".repeat(43) }));
-        const undo = () => client(root, "live", "undo", handle, "--rev", 0);
-        expect(await undo()).toEqual({ code: 1, stdout: "", stderr: "live request: HTTP 307\n" });
-        drop = true;
-        expect(await undo()).toEqual({ code: 1, stdout: "", stderr: "live request failed; mutation outcome unknown\n" });
-        expect(paths).toEqual([`${prefix}/edit`, `${prefix}/edit`]);
+        await writeFile(handle, JSON.stringify({ origin: `http://127.0.0.1:${address.port}`, token }));
+        const unknown = { code: 1, stdout: "",
+            stderr: "live edit: mutation outcome unknown; read a fresh live snapshot before another edit\n" };
+        const replies: ((res: ServerResponse) => void)[] = [
+            res => res.end(`not JSON: ${token}`),
+            res => res.end(JSON.stringify({ status: "committed", revision: token })),
+            res => res.end(JSON.stringify({ status: "committed", revision: 0 })),
+            res => res.destroy(),
+            res => res.writeHead(307, { Location: "/redirected" }).end(),
+        ];
+        for (const respond of replies) {
+            reply = respond;
+            requests.length = 0;
+            expect(await client(root, "live", "undo", handle, "--rev", 0)).toEqual(unknown);
+            expect(requests).toEqual([`POST ${prefix}/edit`]);
+        }
+        reply = res => res.end(`not JSON: ${token}`);
+        expect(await client(root, "live", "snapshot", handle)).toEqual({ code: 1, stdout: "",
+            stderr: "live response: expected JSON\n" });
+        reply = res => res.writeHead(400).end(JSON.stringify({ status: "invalid", revision: 0 }));
+        expect(await client(root, "live", "undo", handle, "--rev", 0)).toEqual({ code: 1, stdout: "",
+            stderr: "live edit: invalid (current revision 0)\n" });
     } finally {
         await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
-}));
+}), { timeout: 5000 });
 
 test("live handle separation follows the resolved client output, including aliases", () => withPreview(async (root, spawn) => {
     await writeFile(join(root, "vite.config.mjs"), `export default {
