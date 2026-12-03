@@ -44,7 +44,7 @@ An upstream edit changes the transition’s incoming target, not the speed store
 
 Moving or resizing a transition preserves its destination and leaves neighboring edits at their authored ticks. A move can land inside another span, where it inherits the incoming target; its final bounds cannot touch or straddle a seam.
 
-Keep the receipt if you need to undo an edit after reopening the ride. `undo` matches an existing transition by its bounds, destination, and saved shape, not by file identity. For a deletion, it instead checks that the original transition still fits. Deleting the last transition leaves the ride at v2.
+Keep the receipt if you need to undo an edit after reopening the ride. Receipts match authored data, not file identity. For `key set`, the addressed key must still have the recorded value and ease in the same span. For a transition edit, `undo` checks the bounds, destination, and saved shape. For a deletion, it instead checks that the original transition still fits. Deleting the last transition leaves the ride at v2.
 
 ```bash
 dir=$(mktemp -d)
