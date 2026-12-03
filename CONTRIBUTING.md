@@ -48,7 +48,7 @@ In a v3 ride, pitch, yaw, and roll are angular rates about local +X, +Y, and −
 
 `energy replace` changes the v3 speed prescription for the whole ride, not at a handoff tick. For example, `bun run kexedit energy replace src/authoring/body-rates.ride.json driven 6.5 1` keeps the starting speed and body rates and sets a target of 6.5 m/s with a 1 m/s² acceleration limit.
 
-`bun run kexedit solve src/authoring/geometric-handoff.ride.json` runs a v4 ride with force, geometry, then force spans. Geometry prescribes rotation per meter, not per second; the return force acts on the pose reached by the geometry span. The CLI can solve v4 rides but cannot edit them.
+`bun run kexedit solve src/authoring/geometric-handoff.ride.json` runs a v4 ride with force, geometry, then force spans. Geometry prescribes rotation per meter, not per second; the return force acts on the pose reached by the geometry span. Use the parameter name from the selected span: `bun run kexedit span set src/authoring/geometric-handoff.ride.json 2 normalG -10` changes only the return force’s normal component. The edit is valid even though solving the resulting ride stops at tick 50.
 
 Keep the receipt if you need to undo an edit after reopening the ride. Receipts match authored data, not file identity. For `key set`, the addressed key must still have the recorded value and ease in the same span. For a transition edit, `undo` checks the bounds, destination, and saved shape. For a deletion, it instead checks that the original transition still fits. Deleting the last transition leaves the ride at v2.
 
