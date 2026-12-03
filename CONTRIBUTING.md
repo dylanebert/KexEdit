@@ -66,6 +66,8 @@ In a v3 ride, pitch, yaw, and roll are angular rates about local +X, +Y, and −
 
 `bun run kexedit solve src/authoring/geometric-handoff.ride.json` runs a v4 ride with force, geometry, then force spans. Geometry prescribes rotation per meter, not per second; the return force acts on the pose reached by the geometry span. Use the parameter name from the selected span: `bun run kexedit span set src/authoring/geometric-handoff.ride.json 2 normalG -10` changes only the return force’s normal component. The edit is valid even though solving the resulting ride stops at tick 50.
 
+To move several transitions by the same number of ticks, preview the explicit selection first. For example, `bun run kexedit retime preview src/authoring/retime.ride.json +12 target:34 roll:38 target:52 > plan.json` lists the proposed bounds and pin ticks. Unselected transitions and legacy keys stay put. Inspect `plan.json`, then run `bun run kexedit retime commit src/authoring/retime.ride.json plan.json --receipt shift.undo > shifted.ride.json`. If the authored ride changed since preview, generate and inspect a new plan.
+
 Keep the receipt if you need to undo an edit after reopening the ride. Receipts match authored data, not file identity. For `key set`, the addressed key must still have the recorded value and ease in the same span. For a transition edit, `undo` checks the bounds, destination, and saved shape. For a deletion, it instead checks that the original transition still fits. Deleting the last transition leaves the ride at v2.
 
 ```bash
