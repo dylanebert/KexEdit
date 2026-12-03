@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { evaluateRide } from "../trajectory/ride";
 import { tickAt } from "../trajectory/trajectory";
-import { openRide, resolveRide, saveRide, solveRide, targetAt } from "./document";
+import { openRide, openSavedRide, resolveRide, saveRide, solveRide, targetAt } from "./document";
 
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
 
@@ -14,7 +14,7 @@ function reverseMembers(value: unknown): unknown {
 }
 
 test("the saved straight opens and saves to canonical bytes regardless of member order", () => {
-    expect(saveRide(openRide(JSON.stringify(reverseMembers(JSON.parse(text)))))).toBe(text);
+    expect(saveRide(openSavedRide(JSON.stringify(reverseMembers(JSON.parse(text)))))).toBe(text);
 });
 
 test("opening rejects malformed authored data, not physical refusals", () => {
@@ -50,7 +50,9 @@ test("unshaped v2 round-trips only bounds and destination alongside unchanged le
     const entry = { start: 25, end: 50, destination: 7 };
     const authored = { ...base, targetTransitions: [entry] };
     const canonical = `${JSON.stringify(authored, null, 2)}\n`;
-    expect(saveRide(openRide(JSON.stringify(reverseMembers(authored))))).toBe(canonical);
+    const reopened = openSavedRide(JSON.stringify(reverseMembers(authored)));
+    expect(saveRide(reopened)).toBe(canonical);
+    expect(resolveRide(reopened)).toEqual(resolveRide(openRide(canonical)));
     expect(() => openRide(JSON.stringify(base))).toThrow("targetTransitions");
     for (const extra of [{ incoming: 6 }, { property: "normal" }, { ease: "hold" }]) {
         expect(() => openRide(JSON.stringify({ ...base, targetTransitions: [{ ...entry, ...extra }] })))

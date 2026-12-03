@@ -1,7 +1,9 @@
 import { type Quat, UNIT_TOLERANCE, type Vec3 } from "../path/path";
-import type { Intent } from "../trajectory/policies";
+import type { EnergyIntent, Intent } from "../trajectory/policies";
 import { evaluateRide, type RideSource } from "../trajectory/ride";
 import type { RideConstants } from "../trajectory/trajectory";
+import { bodyRates, type BodyRateSpan } from "./body-rates";
+import { resolveConstantSpan } from "./constant-span";
 
 const RATE = 100;
 // Only the parameters of the force/driven witness, not a motion channel registry.
@@ -71,16 +73,20 @@ export interface TargetTransition {
     keys?: TargetKey[];
 }
 
-type RideBase = {
+type RideState = {
     initial: { position: Vec3; rotation: Quat; speed: number };
     constants: RideConstants;
-    spans: RideSpan[];
 };
+type RideBase = RideState & { spans: RideSpan[] };
 
 /** Force/driven motion at 100 Hz. Spans own [start, end) input ticks. */
 export type RideDocument = RideBase & (
     { version: 1 } | { version: 2; targetTransitions: TargetTransition[] }
 );
+
+/** One constant body-rate span at 100 Hz, with an independent energy prescription. */
+export type BodyRateDocument = RideState & { version: 3; span: BodyRateSpan; energy: EnergyIntent };
+export type SavedRideDocument = RideDocument | BodyRateDocument;
 
 function invalid(field: string, message: string): never {
     throw new Error(`ride document ${field}: ${message}`);
@@ -136,7 +142,7 @@ function keys(value: unknown, field: string, start: number, end: number, paramet
     });
 }
 
-function readBase(doc: Record<string, unknown>): RideBase {
+function readState(doc: Record<string, unknown>): RideState {
     const init = fields(doc.initial, "initial", ["position", "rotation", "speed"]);
     const position = tuple(init.position, 3, "initial.position") as unknown as Vec3;
     const rotation = tuple(init.rotation, 4, "initial.rotation") as unknown as Quat;
@@ -161,6 +167,11 @@ function readBase(doc: Record<string, unknown>): RideBase {
     for (const name of ["friction", "drag"] as const) {
         if (constants[name] < 0) invalid(`constants.${name}`, "expected a nonnegative number");
     }
+    return { initial: { position, rotation, speed }, constants };
+}
+
+function readBase(doc: Record<string, unknown>): RideBase {
+    const state = readState(doc);
     if (!Array.isArray(doc.spans) || doc.spans.length === 0) invalid("spans", "expected at least one span");
     let nextStart = 0;
     const spans = Array.from(doc.spans, (item, i): RideSpan => {
@@ -175,7 +186,7 @@ function readBase(doc: Record<string, unknown>): RideBase {
         return { start, end, normal: read("normal"), lateral: read("lateral"), roll: read("roll"),
             target: read("target"), accel: read("accel") };
     });
-    return { initial: { position, rotation, speed }, constants, spans };
+    return { ...state, spans };
 }
 
 function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): TargetTransition[] {
@@ -225,7 +236,42 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
     });
 }
 
-/** Validate authored data and return a document in canonical member order. */
+function readBodyRateDocument(value: unknown): BodyRateDocument {
+    const doc = fields(value, "root", ["version", "initial", "constants", "span", "energy"]);
+    const state = readState(doc);
+    const span = fields(doc.span, "span", ["definition", "start", "end", "parameters"]);
+    if (span.definition !== bodyRates.id) invalid("span.definition", "expected body-rates");
+    if (span.start !== 0) invalid("span.start", "expected tick 0");
+    const end = tick(span.end, "span.end");
+    if (end === 0) invalid("span.end", "expected end after start");
+    const names = ["pitchRadPerSecond", "yawRadPerSecond", "rollRadPerSecond"];
+    const p = fields(span.parameters, "span.parameters", names);
+    const parameters = {
+        pitchRadPerSecond: finite(p.pitchRadPerSecond, "span.parameters.pitchRadPerSecond"),
+        yawRadPerSecond: finite(p.yawRadPerSecond, "span.parameters.yawRadPerSecond"),
+        rollRadPerSecond: finite(p.rollRadPerSecond, "span.parameters.rollRadPerSecond"),
+    };
+    return { version: 3, ...state, span: { definition: bodyRates.id, start: 0, end, parameters },
+        energy: readEnergy(doc.energy) };
+}
+
+function readEnergy(value: unknown): EnergyIntent {
+    switch (object(value, "energy").kind) {
+        case "free":
+            fields(value, "energy", ["kind"]);
+            return { kind: "free" };
+        case "driven": {
+            const energy = fields(value, "energy", ["kind", "target", "accel"]);
+            const target = finite(energy.target, "energy.target");
+            const accel = finite(energy.accel, "energy.accel");
+            if (accel < 0) invalid("energy.accel", "acceleration limit must be nonnegative");
+            return { kind: "driven", target, accel };
+        }
+        default: return invalid("energy.kind", "expected driven or free");
+    }
+}
+
+/** Validate a legacy force/driven document in canonical member order. */
 export function validateRide(value: unknown): RideDocument {
     const names = ["version", "initial", "constants", "spans"];
     switch (object(value, "root").version) {
@@ -235,24 +281,40 @@ export function validateRide(value: unknown): RideDocument {
             const base = readBase(doc);
             return { version: 2, ...base, targetTransitions: readTargetTransitions(doc.targetTransitions, base.spans) };
         }
+        case 3: return invalid("version", "body-rates documents are not supported here; expected version 1 or 2");
         default: return invalid("version", "unsupported version; expected 1 or 2");
     }
 }
 
-/** Open JSON text and validate its authored schema without running any motion policies. */
-export function openRide(text: string): RideDocument {
-    let value: unknown;
+function parseRide(text: string): unknown {
     try {
-        value = JSON.parse(text);
+        return JSON.parse(text);
     } catch {
         invalid("JSON", "malformed JSON text");
     }
-    return validateRide(value);
+}
+
+function validateSavedRide(value: unknown): SavedRideDocument {
+    switch (object(value, "root").version) {
+        case 1: case 2: return validateRide(value);
+        case 3: return readBodyRateDocument(value);
+        default: return invalid("version", "unsupported version; expected 1, 2 or 3");
+    }
+}
+
+/** Open a saved document for headless evaluation, without running motion policies. */
+export function openSavedRide(text: string): SavedRideDocument {
+    return validateSavedRide(parseRide(text));
+}
+
+/** Open a legacy force/driven document for editing or live use. */
+export function openRide(text: string): RideDocument {
+    return validateRide(parseRide(text));
 }
 
 /** Validate and serialize only authored data, in schema order with two-space indent and final LF. */
-export function saveRide(document: RideDocument): string {
-    return `${JSON.stringify(validateRide(document), null, 2)}\n`;
+export function saveRide(document: SavedRideDocument): string {
+    return `${JSON.stringify(validateSavedRide(document), null, 2)}\n`;
 }
 
 type SamplingKey = Omit<RideKey, "ease"> & {
@@ -344,7 +406,11 @@ export function targetAt(document: RideDocument, time: number): number {
 }
 
 /** Resolve a validated document to one existing policy intent per owned tick. */
-export function resolveRide(document: RideDocument): RideSource {
+export function resolveRide(document: SavedRideDocument): RideSource {
+    if (document.version === 3) {
+        const { span, energy, initial, constants } = document;
+        return resolveConstantSpan(bodyRates, span, { initial: { ...initial, distance: 0 }, constants, rate: RATE, energy });
+    }
     const intents: Intent[] = [];
     for (const span of document.spans) {
         const [normal, lateral, roll, target, accel] = parameters.map(name =>
@@ -361,6 +427,6 @@ export function resolveRide(document: RideDocument): RideSource {
 }
 
 /** Solve a validated document through the existing scene-free evaluator. */
-export function solveRide(document: RideDocument) {
+export function solveRide(document: SavedRideDocument) {
     return evaluateRide(resolveRide(document));
 }

@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setSavedKey,
     setTargetDestination, setTargetKey, setTargetShape, undoSavedKey, undoTargetTransition } from "./commands";
-import { isParameter, isTargetShape, openRide, type RideDocument, saveRide, solveRide } from "./document";
+import { isParameter, isTargetShape, openRide, openSavedRide, type RideDocument, type SavedRideDocument, saveRide, solveRide } from "./document";
 import { isRevision, liveMutation, liveSnapshot } from "./live-client";
 
 function numberArg(text: string, name: string): number {
@@ -39,7 +39,7 @@ async function run(argv: string[]): Promise<Result> {
     const action = grouped ? rest[0] : undefined;
     const [file, ...args] = grouped ? rest.slice(1) : rest;
     if (verb === "solve" && file && args.length === 0) {
-        const source = openRide(await Bun.file(file).text());
+        const source = openSavedRide(await Bun.file(file).text());
         return solve(source);
     }
     if (verb === "key" && action === "set" && file) {
@@ -120,7 +120,7 @@ function json(value: object): Result {
     return { stdout: `${JSON.stringify(value)}\n` };
 }
 
-function solve(source: RideDocument, revision?: number): Result {
+function solve(source: SavedRideDocument, revision?: number): Result {
     try {
         const { length, trajectory, refusal } = solveRide(source);
         if (refusal && (!Number.isFinite(refusal.need) || !Number.isFinite(refusal.have))) {

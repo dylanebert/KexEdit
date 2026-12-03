@@ -27,6 +27,29 @@ test("help prints the public commands to stdout", () => {
     }
 });
 
+test("saved CLI solves the body-rate fixture but legacy commands reject it", () => {
+    const file = fileURLToPath(new URL("./body-rates.ride.json", import.meta.url));
+    const solved = run("solve", file);
+    expect(solved.exitCode).toBe(0);
+    expect(solved.stderr.toString()).toBe("");
+    const result = JSON.parse(solved.stdout.toString());
+    expect(result).toMatchObject({ length: 100, endTick: 100, endReason: "complete", refusal: null,
+        endpoint: { speed: 7.125 } });
+    expect(result.endpoint.distance).toBeCloseTo(6.808575, 6);
+    for (const args of [
+        ["key", "set", file, "0", "roll", "0", "1", "hold"],
+        ["target", "create", file, "25", "50"],
+        ["target", "inspect", file, "25"],
+        ["undo", file, "receipt.json"],
+        ["live", "serve", file, "--handle", "handle.json"],
+    ]) {
+        const rejected = run(...args);
+        expect(rejected.exitCode).toBe(1);
+        expect(rejected.stdout.toString()).toBe("");
+        expect(rejected.stderr.toString()).toContain("body-rates documents are not supported here");
+    }
+});
+
 test("unknown commands, unexpected actions and wrong arity print usage to stderr", () => {
     for (const args of [
         ["unknown"],
