@@ -278,7 +278,7 @@ test("CLI deletes a saved transition, keeps v2, and restores canonical bytes onl
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
-});
+}, { timeout: 1000 });
 
 test("saved shapes solve analytically, and undo distinguishes shaped and legacy entries", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
