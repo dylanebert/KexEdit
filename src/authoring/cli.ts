@@ -1,8 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setSavedKey,
-    setTargetDestination, setTargetKey, setTargetShape, undoSavedKey, undoTargetTransition } from "./commands";
-import { isParameter, isTargetShape, openRide, openSavedRide, type RideDocument, type SavedRideDocument, saveRide, solveRide } from "./document";
+    setSavedRate, setTargetDestination, setTargetKey, setTargetShape, undoSavedKey, undoSavedRate, undoTargetTransition } from "./commands";
+import { isParameter, isTargetShape, openRide, openSavedRide, type SavedRideDocument, saveRide, solveRide } from "./document";
 import { isRevision, liveMutation, liveSnapshot } from "./live-client";
 
 function numberArg(text: string, name: string): number {
@@ -19,7 +19,7 @@ function receiptArg(args: string[], count: number): string | undefined {
     return args.length === count + 2 && args[count] === "--receipt" ? args[count + 1] : undefined;
 }
 
-async function savedEdit({ document, undo }: { document: RideDocument; undo: unknown }, receipt?: string): Promise<Result> {
+async function savedEdit({ document, undo }: { document: SavedRideDocument; undo: unknown }, receipt?: string): Promise<Result> {
     const stdout = saveRide(document);
     if (receipt) await writeFile(receipt, `${JSON.stringify(undo)}\n`, { flag: "wx" });
     return { stdout };
@@ -35,12 +35,20 @@ async function run(argv: string[]): Promise<Result> {
     }
     if (argv[0] === "live") return runLive(argv.slice(1));
     const [verb, ...rest] = argv;
-    const grouped = verb === "target" || verb === "key";
+    const grouped = verb === "target" || verb === "key" || verb === "rates";
     const action = grouped ? rest[0] : undefined;
     const [file, ...args] = grouped ? rest.slice(1) : rest;
     if (verb === "solve" && file && args.length === 0) {
         const source = openSavedRide(await Bun.file(file).text());
         return solve(source);
+    }
+    if (verb === "rates" && action === "set" && file) {
+        const receipt = receiptArg(args, 3);
+        if (args.length === 3 || receipt) {
+            const [span, component, rate] = args;
+            const source = openSavedRide(await Bun.file(file).text());
+            return savedEdit(setSavedRate(source, numberArg(span, "span"), component, numberArg(rate, "rate")), receipt);
+        }
     }
     if (verb === "key" && action === "set" && file) {
         const receipt = receiptArg(args, 5);
@@ -95,7 +103,7 @@ async function run(argv: string[]): Promise<Result> {
         }
     }
     if (verb === "undo" && file && args.length === 1) {
-        const source = openRide(await Bun.file(file).text());
+        const source = openSavedRide(await Bun.file(file).text());
         const text = await Bun.file(args[0]).text();
         let receipt: unknown;
         try {
@@ -103,8 +111,10 @@ async function run(argv: string[]): Promise<Result> {
         } catch {
             throw new Error("receipt: malformed JSON");
         }
-        const isKeyReceipt = receipt !== null && typeof receipt === "object" && "kind" in receipt && receipt.kind === "set-key";
-        return { stdout: saveRide(isKeyReceipt ? undoSavedKey(source, receipt) : undoTargetTransition(source, receipt)) };
+        const kind = receipt !== null && typeof receipt === "object" && "kind" in receipt ? receipt.kind : undefined;
+        if (kind === "set-rate") return { stdout: saveRide(undoSavedRate(source, receipt)) };
+        if (source.version === 3) throw new Error("ride document version: body-rates documents are not supported here; expected version 1 or 2");
+        return { stdout: saveRide(kind === "set-key" ? undoSavedKey(source, receipt) : undoTargetTransition(source, receipt)) };
     }
     throw new Error(help);
 }

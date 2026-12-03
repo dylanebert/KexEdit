@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { Intent } from "../trajectory/policies";
 import { evaluateRide } from "../trajectory/ride";
 import { tickAt } from "../trajectory/trajectory";
+import { setSavedRate, undoSavedRate } from "./commands";
 import { type BodyRateDocument, openSavedRide, saveRide, solveRide } from "./document";
 
 const bytes = await Bun.file(new URL("./body-rates.ride.json", import.meta.url)).text();
@@ -53,6 +54,23 @@ test("v3 canonicalizes members and rejects fields from other arms or derived art
     }
     expect(() => openSavedRide(bytes.replace('"rollRadPerSecond": 1', '"rollRadPerSecond": 1e400')))
         .toThrow("rollRadPerSecond");
+});
+
+test("saved rate commands copy the addressed component and verify the inverse", () => {
+    const { document, undo } = setSavedRate(driven, 0, "roll", -3);
+    expect(saveRide(driven)).toBe(bytes);
+    expect(document.span.parameters.rollRadPerSecond).toBe(-3);
+    const unrelated = setSavedRate(document, 0, "pitch", 2).document;
+    expect(undoSavedRate(unrelated, undo)).toEqual(setSavedRate(driven, 0, "pitch", 2).document);
+    expect(saveRide(undoSavedRate(document, undo))).toBe(bytes);
+    expect(() => undoSavedRate(driven, undo)).toThrow("do not match");
+    expect(() => undoSavedRate({ ...document, span: { ...document.span, end: 99 } }, undo)).toThrow("do not match");
+    for (const invalid of [
+        { version: 2 }, { definition: "forces" }, { span: 1 }, { start: 1 }, { end: 1.5 },
+        { component: "constructor" }, { value: "-3" }, { previous: Infinity }, { extra: 0 },
+    ]) expect(() => undoSavedRate(document, { ...undo, ...invalid })).toThrow("malformed inverse");
+    expect(() => undoSavedRate(document, { ...undo, get previous() { throw new Error("accessor ran"); } }))
+        .toThrow("malformed inverse");
 });
 
 test("saved driven rates complete the off-grid ramp with analytic distance and roll", () => {

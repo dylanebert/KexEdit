@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openRide, saveRide } from "./document";
+import { openRide, openSavedRide, saveRide } from "./document";
 
 const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const straight = fileURLToPath(new URL("./straight.ride.json", import.meta.url));
@@ -40,7 +40,6 @@ test("saved CLI solves the body-rate fixture but legacy commands reject it", () 
         ["key", "set", file, "0", "roll", "0", "1", "hold"],
         ["target", "create", file, "25", "50"],
         ["target", "inspect", file, "25"],
-        ["undo", file, "receipt.json"],
         ["live", "serve", file, "--handle", "handle.json"],
     ]) {
         const rejected = run(...args);
@@ -49,6 +48,82 @@ test("saved CLI solves the body-rate fixture but legacy commands reject it", () 
         expect(rejected.stderr.toString()).toContain("body-rates documents are not supported here");
     }
 });
+
+test("saved rates CLI flips roll, reopens, and restores the original bytes and solve", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-rates-"));
+    try {
+        const original = join(dir, "original.json");
+        const edited = join(dir, "edited.json");
+        const restored = join(dir, "restored.json");
+        const receipt = join(dir, "receipt.json");
+        const fixture = await Bun.file(new URL("./body-rates.ride.json", import.meta.url)).json();
+        fixture.span.parameters = { pitchRadPerSecond: 1, yawRadPerSecond: -2, rollRadPerSecond: 3 };
+        const bytes = saveRide(openSavedRide(JSON.stringify(fixture)));
+        await Bun.write(original, bytes);
+
+        function output(...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stderr.toString()).toBe("");
+            return result.stdout.toString();
+        }
+        function reject(diagnostic: string, ...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout.toString()).toBe("");
+            expect(result.stderr.toString()).toContain(diagnostic);
+        }
+        function checkSolve(file: string, roll: number) {
+            const stdout = output("solve", file);
+            const result = JSON.parse(stdout);
+            expect(result).toMatchObject({ endTick: 100, endReason: "complete", refusal: null, endpoint: { speed: 7.125 } });
+            expect(result.endpoint.distance).toBeCloseTo(6.808575, 6);
+            // One second about local (1, -2, -roll), composed after the initial +π/2 about Z.
+            const k = Math.sin(Math.sqrt(14) / 2) / Math.sqrt(14);
+            const w = Math.cos(Math.sqrt(14) / 2);
+            const expected = [3 * k, -k, w - roll * k, w + roll * k].map(n => n * Math.SQRT1_2);
+            expect(Math.hypot(...expected.map((n, i) => n - result.endpoint.rotation[i]))).toBeLessThan(1e-6);
+            return stdout;
+        }
+        const originalSolve = checkSolve(original, 3);
+        const edit = ["rates", "set", original, "0", "roll", "-3"];
+        const editedBytes = output(...edit, "--receipt", receipt);
+        fixture.span.parameters.rollRadPerSecond = -3;
+        expect(editedBytes).toBe(saveRide(openSavedRide(JSON.stringify(fixture))));
+        await Bun.write(edited, editedBytes);
+        checkSolve(edited, -3);
+
+        const receiptBytes = await Bun.file(receipt).text();
+        for (const existing of [receipt, original]) reject("EEXIST", ...edit, "--receipt", existing);
+        expect(await Bun.file(receipt).text()).toBe(receiptBytes);
+        expect(await Bun.file(original).text()).toBe(bytes);
+        reject("do not match", "undo", original, receipt);
+        reject("version 3", "undo", straight, receipt);
+        reject("version 3", "rates", "set", straight, "0", "roll", "-3");
+        reject("existing span", "rates", "set", original, "1", "roll", "-3");
+        reject("rate component", "rates", "set", original, "0", "normal", "-3");
+        reject("finite number", "rates", "set", original, "0", "roll", "1e400");
+        reject("usage:", ...edit, "--receipt");
+
+        const bad = join(dir, "bad.json");
+        await Bun.write(bad, "{");
+        reject("malformed JSON", "undo", edited, bad);
+        await Bun.write(bad, JSON.stringify({ ...JSON.parse(receiptBytes), version: 2 }));
+        reject("malformed inverse", "undo", edited, bad);
+        output("key", "set", straight, "0", "roll", "0", "1", "hold", "--receipt", join(dir, "legacy.json"));
+        reject("body-rates documents are not supported here", "undo", edited, join(dir, "legacy.json"));
+
+        const unrelated = join(dir, "unrelated.json");
+        await Bun.write(unrelated, output("rates", "set", edited, "0", "yaw", "1.5"));
+        expect(output("undo", unrelated, receipt)).toBe(output("rates", "set", original, "0", "yaw", "1.5"));
+        const restoredBytes = output("undo", edited, receipt);
+        expect(restoredBytes).toBe(bytes);
+        await Bun.write(restored, restoredBytes);
+        expect(checkSolve(restored, 3)).toBe(originalSolve);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, { timeout: 3000 });
 
 test("unknown commands, unexpected actions and wrong arity print usage to stderr", () => {
     for (const args of [

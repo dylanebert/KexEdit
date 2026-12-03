@@ -1,4 +1,4 @@
-import { isParameter, isTargetBias, isTargetKeys, isTargetSeed, isTargetShape, type Parameter, type RideDocument,
+import { type SavedRideDocument, isParameter, isTargetBias, isTargetKeys, isTargetSeed, isTargetShape, type Parameter, type RideDocument,
     type RideKey, targetAt, type TargetKey, type TargetSeed, type TargetShape, type TargetTransition, validateRide } from "./document";
 
 interface KeyLane {
@@ -83,6 +83,51 @@ export function setSavedKey(source: RideDocument, command: SetKey) {
 function exactFields(value: unknown, fields: string[]): value is Record<string, unknown> {
     return value !== null && typeof value === "object" && !Array.isArray(value) &&
         Reflect.ownKeys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
+}
+
+const rateParameter = {
+    pitch: "pitchRadPerSecond",
+    yaw: "yawRadPerSecond",
+    roll: "rollRadPerSecond",
+} as const;
+
+function isRateComponent(value: unknown): value is keyof typeof rateParameter {
+    return typeof value === "string" && Object.hasOwn(rateParameter, value);
+}
+
+/** Replace one constant rate in the existing saved span; record its inverse. */
+export function setSavedRate(source: SavedRideDocument, span: number, component: string, value: number) {
+    if (source.version !== 3) throw new Error("rates set: expected a version 3 body-rates document");
+    if (span !== 0) throw new Error("rates set span: expected an existing span index");
+    if (!isRateComponent(component)) throw new Error("rate component: expected pitch, yaw or roll");
+    if (!Number.isFinite(value)) throw new Error("rate: expected a finite number");
+    const { definition, start, end, parameters } = source.span;
+    const parameter = rateParameter[component];
+    const document = { ...source, span: { ...source.span, parameters: { ...parameters, [parameter]: value } } };
+    return { document, undo: { kind: "set-rate", version: 3, definition, span, start, end,
+        component, value, previous: parameters[parameter] } };
+}
+
+/** Restore only the recorded component if the saved span and its post-edit value still match. */
+export function undoSavedRate(source: SavedRideDocument, receipt: unknown): SavedRideDocument {
+    const malformed = () => new Error("rate receipt: malformed inverse");
+    if (!exactFields(receipt, ["kind", "version", "definition", "span", "start", "end", "component", "value", "previous"]))
+        throw malformed();
+    const prototype = Object.getPrototypeOf(receipt);
+    if ((prototype !== Object.prototype && prototype !== null) ||
+        Object.values(Object.getOwnPropertyDescriptors(receipt)).some(d => !d.enumerable || !Object.hasOwn(d, "value")))
+        throw malformed();
+    const { kind, version, definition, span, start, end, component, value, previous } = receipt;
+    if (kind !== "set-rate" || version !== 3 || definition !== "body-rates" || span !== 0 || start !== 0 ||
+        typeof end !== "number" || !Number.isSafeInteger(end) || end <= start || !isRateComponent(component) ||
+        !Number.isFinite(value) || typeof previous !== "number" || !Number.isFinite(previous))
+        throw malformed();
+    if (source.version !== version) throw new Error("rate receipt: expected a version 3 body-rates document");
+    const selected = source.span;
+    if (selected.definition !== definition || selected.start !== start || selected.end !== end ||
+        selected.parameters[rateParameter[component]] !== value)
+        throw new Error("rate receipt: current span definition, bounds or component value do not match");
+    return setSavedRate(source, span, component, previous).document;
 }
 
 function isKeyValue(value: unknown): value is KeyValue {
