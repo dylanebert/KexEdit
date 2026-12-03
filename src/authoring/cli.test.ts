@@ -19,7 +19,7 @@ test("help prints the public commands to stdout", () => {
     expect(result.stderr.toString()).toBe("");
     const text = result.stdout.toString();
     expect(text).toStartWith("usage:");
-    for (const command of ["solve", "key set", "target create", "target set", "target shape", "target inspect", "target move", "target resize", "target delete", "undo"]) {
+    for (const command of ["solve", "key set", "target create", "target set", "target shape", "target key", "target inspect", "target move", "target resize", "target delete", "undo"]) {
         expect(text).toContain(`\n  ${command} RIDE`);
     }
 });
