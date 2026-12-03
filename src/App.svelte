@@ -14,12 +14,12 @@
     const live = location.search === "?live";
     const liveMessages = {
         choose: "Choose the handle file created by live serve.",
-        "wrong-handle": "This is not a valid handle for this page. Choose the handle for this session.",
+        "wrong-handle": "Choose the handle created by live serve for this address.",
         connecting: "Connecting to the live session…",
         connected: "Live session connected.",
         disconnected: "Live session disconnected. Reconnecting…",
         unauthorized: "The live session rejected this handle.",
-        "invalid-feed": "The live session stopped: the ride could not be loaded.",
+        "invalid-feed": "Cannot display the live ride. Updates stopped.",
     };
     let liveStatus = $state<keyof typeof liveMessages>("choose");
     let hasRide = $state(false);

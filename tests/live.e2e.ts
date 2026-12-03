@@ -38,7 +38,7 @@ test("built live editor follows CLI refusals, catches up after a broken stream, 
         await expect(page.getByLabel("Session handle")).toBeVisible();
         wrongRequests = 0;
         await page.getByLabel("Session handle").setInputFiles(handle);
-        await expect(page.getByText("This is not a valid handle for this page.", { exact: false })).toBeVisible();
+        await expect(page.getByText("Choose the handle created by live serve for this address.", { exact: true })).toBeVisible();
         expect(wrongRequests).toBe(0);
         await expect(page.locator("canvas")).toHaveCount(0);
         page.off("request", count);
