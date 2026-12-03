@@ -27,7 +27,7 @@ export function projectRideDocument(world: World, document: RideDocument): void 
 }
 
 /** The retained editor scene: integrated motion, frame ticks, a box train and an orbit camera. */
-export function editorWorld(stalled = false): Plugin {
+export function editorWorld(stalled = false, liveRide?: () => RideDocument): Plugin {
     return {
         name: "KexEditView", dependencies: [PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin],
         initialize(world) {
@@ -40,7 +40,7 @@ export function editorWorld(stalled = false): Plugin {
             world.add(sun, DirectionalLight, { color: 0xffe8cc, illuminance: 6000 });
             world.storage(DirectionalLight).shadowMapsEnabled.set(sun, 1);
             const intents = stalled ? RIDE_INTENTS_STALLED : RIDE_INTENTS;
-            scene.ride = createRideEntity(world, {
+            scene.ride = createRideEntity(world, liveRide ? resolveRide(liveRide()) : {
                 length: intents.length, intents, initial: RIDE_START, rate: RIDE_RATE, constants: RIDE_CONSTANTS,
             });
             const ride = readRide(world, scene.ride).ride;

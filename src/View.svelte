@@ -4,11 +4,15 @@
     import { getContext, onMount } from "svelte";
     import { assessWebGpu, blockCapability, type CapabilityOutcome } from "./capability";
     import { TRANSPORT_CONTEXT, type EditorTransport } from "./transport";
-    import { EditorScene, editorWorld } from "./world";
+    import { EditorScene, editorWorld, projectRideDocument } from "./world";
+    import type { RideDocument } from "./authoring/document";
     import { pageSubject } from "./page-subject";
 
-    let { onCapability, onReady }: {
+    let { onCapability, onReady, liveRide, onProject, onFailure }: {
         onCapability: (outcome: CapabilityOutcome) => void; onReady: () => void;
+        liveRide?: () => RideDocument;
+        onProject: (apply: ((document: RideDocument) => void) | undefined) => void;
+        onFailure?: () => void;
     } = $props();
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
     let canvas: HTMLCanvasElement;
@@ -16,11 +20,14 @@
     onMount(() => {
         let disposed = false;
         let app: App | undefined;
-        const scene = editorWorld(new URLSearchParams(location.search).get("fixture") === "stalled");
+        let initial: RideDocument | undefined;
+        const scene = editorWorld(new URLSearchParams(location.search).get("fixture") === "stalled",
+            liveRide && (() => (initial = liveRide())));
         const stepped = pageSubject !== undefined;
         const firstFrame = { create: () => ({ waiting: false }) };
         const fail = (error: unknown) => {
             if (disposed) return;
+            if (onFailure) { onFailure(); return; }
             onCapability(blockCapability("Shallot failed to initialize. WebGPU may be unavailable."));
             console.error("KexEdit failed to boot Shallot", error);
         };
@@ -35,6 +42,13 @@
                     initialize(world) {
                         attachCanvas(world, world.resource(EditorScene).camera, canvas);
                         transport.bind(world);
+                        if (!disposed && liveRide) {
+                            const apply = (document: RideDocument) => projectRideDocument(world, document);
+                            const current = liveRide();
+                            if (current !== initial) apply(current);
+                            initial = undefined;
+                            onProject(apply);
+                        }
                     },
                     systems: [{
                         name: "KexEditFirstFrame", group: "draw", update(world) {
@@ -60,6 +74,7 @@
         })().catch(fail);
         return () => {
             disposed = true;
+            onProject(undefined);
             app?.dispose();
             if (pageSubject && pageSubject.app === app) pageSubject.app = undefined;
         };

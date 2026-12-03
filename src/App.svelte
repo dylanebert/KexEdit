@@ -8,6 +8,46 @@
     import Status from "./Status.svelte";
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
+    import { followLiveRide, liveBearer, type LiveConnection } from "./live-browser";
+    import type { RideDocument } from "./authoring/document";
+
+    const live = location.search === "?live";
+    const liveMessages = {
+        choose: "Choose the handle file created by live serve.",
+        "wrong-handle": "This is not a valid handle for this page. Choose the handle for this session.",
+        connecting: "Connecting to the live session…",
+        connected: "Live session connected.",
+        disconnected: "Live session disconnected. Reconnecting…",
+        unauthorized: "The live session rejected this handle.",
+        "invalid-feed": "The live session stopped: the ride could not be loaded.",
+    };
+    let liveStatus = $state<keyof typeof liveMessages>("choose");
+    let hasRide = $state(false);
+    let latest: RideDocument;
+    let project: ((document: RideDocument) => void) | undefined;
+    let stopLive: (() => void) | undefined;
+    let selection = 0;
+
+    async function selectHandle(event: Event) {
+        const input = event.currentTarget as HTMLInputElement;
+        const file = input.files?.[0];
+        input.value = "";
+        if (!file || hasRide) return;
+        const selected = ++selection;
+        stopLive?.();
+        stopLive = undefined;
+        liveStatus = "connecting";
+        let bearer: string | undefined;
+        try { if (file.size <= 4096) bearer = liveBearer(await file.text(), location.origin); }
+        catch { /* Do not report file details. */ }
+        if (selection !== selected) return;
+        if (!bearer) { liveStatus = "wrong-handle"; return; }
+        stopLive = followLiveRide(bearer, ({ document }) => {
+            project?.(document);
+            latest = document;
+            hasRide = true;
+        }, (status: LiveConnection) => { liveStatus = status; });
+    }
 
     let shell: HTMLElement;
     let width = $state(1280);
@@ -42,6 +82,9 @@
         });
         observer.observe(shell);
         return () => {
+            ++selection;
+            stopLive?.();
+            project = undefined;
             observer.disconnect();
             shell.removeEventListener('pointerdown', preventFocus, true);
             shell.removeEventListener('focusin', releaseFocus);
@@ -88,10 +131,15 @@
         <div></div>
     </Panel>
     <Panel title="View" region="view">
-        <View
-            onCapability={(outcome) => (capability = outcome)}
-            onReady={() => (shellReady = true)}
-        />
+        {#if !live || hasRide}
+            <View
+                liveRide={live ? () => latest : undefined}
+                onProject={(apply) => (project = apply)}
+                onFailure={live ? () => { stopLive?.(); liveStatus = "invalid-feed"; } : undefined}
+                onCapability={(outcome) => { capability = outcome; if (outcome.status === "block") stopLive?.(); }}
+                onReady={() => (shellReady = true)}
+            />
+        {/if}
     </Panel>
     <Panel title="Timeline" region="timeline">
         <Timeline />
@@ -102,8 +150,20 @@
     <Splitter orientation="horizontal" value={timelineHeight} min={160} max={timelineMax}
         label="Timeline height" controls="pane-timeline" onresize={resizeTimeline}
         ondrag={(active) => dragging = active ? "horizontal" : null} />
-    <Status />
+    <Status message={live && shellReady ? liveMessages[liveStatus] : undefined} />
 </main>
+
+{#if live && !shellReady && capability?.status !== "block"}
+    <div class="startup-capability">
+        <div class="startup-capability-card">
+            <h1>Live session</h1>
+            {#if !hasRide}
+                <label>Session handle <input type="file" onchange={selectHandle} /></label>
+            {/if}
+            <p role="status">{liveMessages[liveStatus]}</p>
+        </div>
+    </div>
+{/if}
 
 {#if capability?.status === "block"}
     <div class="startup-capability" data-region="capability-block" role="alert" aria-live="assertive">
