@@ -16,6 +16,12 @@ const help = `usage: bun run kexedit COMMAND\n\n  solve RIDE                    
 
 async function run(argv: string[]): Promise<Result> {
     if (argv.length === 1 && argv[0] === "--help") return { stdout: help };
+    if (argv.length === 5 && argv[0] === "live" && argv[1] === "serve" && argv[3] === "--handle") {
+        const source = openRide(await Bun.file(argv[2]).text());
+        const { serveLiveRide } = await import("./live-host");
+        await serveLiveRide(source, argv[4]);
+        return { stdout: "" };
+    }
     const [verb, ...rest] = argv;
     const grouped = verb === "target" || verb === "key";
     const action = grouped ? rest[0] : undefined;
