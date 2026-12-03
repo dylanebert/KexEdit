@@ -260,12 +260,19 @@ type SamplingKey = Omit<RideKey, "ease"> & {
 };
 
 function mix(a: number, b: number, t: number) {
+    // For like signs, step from the nearer endpoint. For unlike signs,
+    // weight before combining so the endpoint difference cannot overflow.
+    if (Math.sign(a) === Math.sign(b)) {
+        return t <= 0.5 ? a + t * (b - a) : b + (1 - t) * (a - b);
+    }
     return (1 - t) * a + t * b;
 }
 
-function seedAt([, p1, p2, p3]: TargetSeed, u: number) {
-    const v = 1 - u;
-    return u ** 4 + 4 * p1 * u * v ** 3 + 6 * p2 * u ** 2 * v ** 2 + 4 * p3 * u ** 3 * v;
+function seedAt([p0, p1, p2, p3, p4]: TargetSeed, u: number) {
+    // Evaluate the quartic through convex blends, including near flat endpoints.
+    const a = mix(p0, p1, u), b = mix(p1, p2, u), c = mix(p2, p3, u), d = mix(p3, p4, u);
+    const e = mix(a, b, u), f = mix(b, c, u), g = mix(c, d, u);
+    return mix(mix(e, f, u), mix(f, g, u), u);
 }
 
 // Called at increasing ticks inside one span. A key at end can be the right endpoint only.
@@ -285,18 +292,25 @@ function sampler(keys: readonly SamplingKey[]) {
         const u = offset / duration;
         const { seed } = a;
         if (seed) {
-            const seedValue = (u: number) => mix(a.value, b.value, seedAt(seed, u));
-            const base = seedValue(u);
-            if (!a.pins) return base;
+            if (!a.pins?.length) return mix(a.value, b.value, seedAt(seed, u));
             while (a.pins[pin]?.offset < offset) pin++;
             const right = a.pins[pin];
             if (right?.offset === offset) return right.value;
             const left = a.pins[pin - 1];
             const from = left?.offset ?? 0;
             const to = right?.offset ?? duration;
-            // The endpoint values already come from the seed, so their residuals are zero.
-            const residual = (key?: TargetKey) => key ? key.value - seedValue(key.offset / duration) : 0;
-            return base + mix(residual(left), residual(right), (offset - from) / (to - from));
+            const t = (offset - from) / (to - from);
+            // Pin chord plus the seed's departure from its own chord on this interval.
+            const chord = mix(left?.value ?? a.value, right?.value ?? b.value, t);
+            const delta = seedAt(seed, u) - mix(seedAt(seed, from / duration), seedAt(seed, to / duration), t);
+            const end = delta * b.value;
+            const start = -delta * a.value;
+            const departure = start + end;
+            // If the departure alone overflows, first sum with the chord, which
+            // can offset it even when the departure is outside the finite range.
+            const value = Number.isFinite(departure) ? chord + departure : (chord + start) + end;
+            if (!Number.isFinite(value)) throw new Error(`target tick ${tick}: nonfinite prescribed speed`);
+            return value;
         }
         let t = a.ease === "cubic" ? u * u * (3 - 2 * u) : u;
         if (a.bias) t += 3 * a.bias * (u * (1 - u)) ** 2;

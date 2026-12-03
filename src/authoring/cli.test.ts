@@ -452,6 +452,43 @@ test("CLI replays an interior key receipt against the reopened custom target", a
     }
 }, { timeout: 2000 });
 
+test("target inspection preserves finite extreme interpolation and rejects overflow", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-extreme-target-"));
+    try {
+        const source = join(dir, "source.json");
+        const base = { ...openRide(await fixture.text()), version: 2 };
+        const seed = [0, 0, 0.5, 1, 1];
+        for (const sign of [-1, 1]) {
+            const incoming = sign * 1e308;
+            base.spans[0].target[0].value = incoming;
+            const entry = { start: 20, end: 28, destination: incoming, shape: "custom", seed };
+            async function inspect(tick: number, transition: object) {
+                await Bun.write(source, JSON.stringify({ ...base, targetTransitions: [transition] }));
+                return run("target", "inspect", source, "20", String(tick));
+            }
+            for (const [tick, transition, expected] of [
+                [22, { ...entry, keys: [{ offset: 4, value: -incoming }] }, 0],
+                [24, { ...entry, keys: [{ offset: 2, value: -incoming }, { offset: 6, value: incoming }] }, 0],
+                [24, { ...entry, keys: [{ offset: 2, value: -incoming }, { offset: 6, value: -incoming }] }, -incoming],
+                [24, { ...entry, destination: -incoming }, 0],
+                [27, { ...entry, destination: sign * Number.MAX_VALUE, seed: [0, 1, 1, 1, 1] },
+                    sign * (Number.MAX_VALUE - (Number.MAX_VALUE - 1e308) / 4096)],
+            ] as const) {
+                const result = await inspect(tick, transition);
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+                expect(JSON.parse(result.stdout.toString()).targetMps).toBe(expected);
+            }
+            const overflow = await inspect(24, { ...entry, destination: -incoming, seed: [0, 1, 1, 1, 1],
+                keys: [{ offset: 2, value: -sign * 1.7e308 }, { offset: 6, value: -sign * 1.7e308 }] });
+            expect(overflow.exitCode).toBe(1);
+            expect(overflow.stdout.toString()).toBe("");
+            expect(overflow.stderr.toString()).toContain("target tick 24: nonfinite prescribed speed");
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, { timeout: 2000 });
+
 const overflowCases = [
     ["normal", "-1e308", "normal discriminant"],
     ["lateral", "1e308", "trajectory position: tick 26 float 0 is NaN"],
