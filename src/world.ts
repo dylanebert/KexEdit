@@ -1,7 +1,7 @@
 import {
     AlphaMode, Camera, DirectionalLight, GlobalAmbientLight, lookAtRotation,
     Materials, MeshInstance, MeshMaterial, type Plugin, StandardMaterial, StandardRenderer,
-    Transform, type World,
+    Transform, type System, type World,
 } from "@dylanebert/shallot";
 import { Gizmo, GizmoAsset, Orbit, OrbitPlugin, registerGizmo } from "@dylanebert/shallot/extras";
 import { Grid, GridPlugin } from "@dylanebert/shallot-grid";
@@ -24,6 +24,27 @@ function gizmo(world: World, asset: GizmoAsset): number {
 /** Project a validated saved document into the existing scene; presentation updates on the next step. */
 export function projectRideDocument(world: World, document: RideDocument): void {
     replaceRideEntity(world, world.resource(EditorScene).ride, resolveRide(document));
+}
+
+/** Bind the newest startup document before the first simulation and draw, after renderer warmup. */
+export function liveRideStartup(initial: () => RideDocument | undefined, latest: () => RideDocument,
+    bind: (apply: (document: RideDocument) => void) => void, active: () => boolean,
+    fail: (error: unknown) => void): System {
+    let started = false;
+    return {
+        name: "KexEditLiveStartup", group: "setup", update(world) {
+            if (started || !active()) return;
+            started = true;
+            const apply = (document: RideDocument) => {
+                if (active()) projectRideDocument(world, document);
+            };
+            try {
+                const current = latest();
+                if (current !== initial()) apply(current);
+                bind(apply);
+            } catch (error) { fail(error); }
+        },
+    };
 }
 
 /** The retained editor scene: integrated motion, frame ticks, a box train and an orbit camera. */

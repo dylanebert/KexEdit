@@ -20,9 +20,11 @@
         disconnected: "Live session disconnected. Reconnecting…",
         unauthorized: "The live session rejected this handle.",
         "invalid-feed": "Cannot display the live ride. Updates stopped.",
+        "presentation-failed": "This page can no longer display the live ride. Reload and choose the session handle again.",
     };
     let liveStatus = $state<keyof typeof liveMessages>("choose");
     let hasRide = $state(false);
+    const presentationFailed = $derived(liveStatus === "presentation-failed");
     let latest: RideDocument;
     let project: ((document: RideDocument) => void) | undefined;
     let stopLive: (() => void) | undefined;
@@ -125,7 +127,8 @@
     data-region="shell"
     data-shell-ready={shellReady}
     data-capability={capability?.status ?? "checking"}
-    aria-hidden={!shellReady}
+    aria-hidden={!shellReady || presentationFailed}
+    inert={presentationFailed}
 >
     <Panel title="Context" region="context">
         <div></div>
@@ -135,7 +138,7 @@
             <View
                 liveRide={live ? () => latest : undefined}
                 onProject={(apply) => (project = apply)}
-                onFailure={live ? () => { stopLive?.(); liveStatus = "invalid-feed"; } : undefined}
+                onFailure={live ? () => { stopLive?.(); liveStatus = "presentation-failed"; } : undefined}
                 onCapability={(outcome) => { capability = outcome; if (outcome.status === "block") stopLive?.(); }}
                 onReady={() => (shellReady = true)}
             />
@@ -150,10 +153,10 @@
     <Splitter orientation="horizontal" value={timelineHeight} min={160} max={timelineMax}
         label="Timeline height" controls="pane-timeline" onresize={resizeTimeline}
         ondrag={(active) => dragging = active ? "horizontal" : null} />
-    <Status message={live && shellReady ? liveMessages[liveStatus] : undefined} />
+    <Status message={live && shellReady && !presentationFailed ? liveMessages[liveStatus] : undefined} />
 </main>
 
-{#if live && !shellReady && capability?.status !== "block"}
+{#if live && (!shellReady || presentationFailed) && capability?.status !== "block"}
     <div class="startup-capability">
         <div class="startup-capability-card">
             <h1>Live session</h1>
@@ -161,6 +164,9 @@
                 <label>Session handle <input type="file" onchange={selectHandle} /></label>
             {/if}
             <p role="status">{liveMessages[liveStatus]}</p>
+            {#if presentationFailed}
+                <button type="button" onclick={() => location.reload()}>Reload page</button>
+            {/if}
         </div>
     </div>
 {/if}

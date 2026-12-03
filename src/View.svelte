@@ -4,7 +4,7 @@
     import { getContext, onMount } from "svelte";
     import { assessWebGpu, blockCapability, type CapabilityOutcome } from "./capability";
     import { TRANSPORT_CONTEXT, type EditorTransport } from "./transport";
-    import { EditorScene, editorWorld, projectRideDocument } from "./world";
+    import { EditorScene, editorWorld, liveRideStartup } from "./world";
     import type { RideDocument } from "./authoring/document";
     import { pageSubject } from "./page-subject";
 
@@ -19,54 +19,74 @@
 
     onMount(() => {
         let disposed = false;
+        let failed = false;
+        const active = () => !disposed && !failed;
         let app: App | undefined;
+        let closeLoading: (() => void) | undefined;
         let initial: RideDocument | undefined;
         const scene = editorWorld(new URLSearchParams(location.search).get("fixture") === "stalled",
             liveRide && (() => (initial = liveRide())));
         const stepped = pageSubject !== undefined;
         const firstFrame = { create: () => ({ waiting: false }) };
         const fail = (error: unknown) => {
-            if (disposed) return;
-            if (onFailure) { onFailure(); return; }
+            if (!active()) return;
+            if (onFailure) {
+                failed = true;
+                onProject(undefined);
+                onFailure();
+                // A failure may have been reported from within the current world step.
+                queueMicrotask(() => app?.dispose());
+                return;
+            }
             onCapability(blockCapability("Shallot failed to initialize. WebGPU may be unavailable."));
             console.error("KexEdit failed to boot Shallot", error);
         };
         void (async () => {
             const capability = await assessWebGpu();
-            if (disposed) return;
+            if (!active()) return;
             onCapability(capability);
             if (capability.status === "block") return;
+            const loading = shallotDark({ container: document.body });
             const next = await (stepped ? createApp : runApp)({
                 plugins: [scene, {
                     name: "KexEditHost", dependencies: [scene],
                     initialize(world) {
                         attachCanvas(world, world.resource(EditorScene).camera, canvas);
                         transport.bind(world);
-                        if (!disposed && liveRide) {
-                            const apply = (document: RideDocument) => projectRideDocument(world, document);
-                            const current = liveRide();
-                            if (current !== initial) apply(current);
-                            initial = undefined;
-                            onProject(apply);
-                        }
+                        if (liveRide) void world.gpu.device.lost.then(fail);
                     },
-                    systems: [{
+                    systems: [...(liveRide ? [liveRideStartup(() => {
+                        const document = initial;
+                        initial = undefined;
+                        return document;
+                    }, liveRide, onProject, active, fail)] : []), {
                         name: "KexEditFirstFrame", group: "draw", update(world) {
                             const state = world.resource(firstFrame);
-                            if (state.waiting) return;
+                            if (!active() || state.waiting) return;
                             state.waiting = true;
                             world.onFrameSubmit(() => {
                                 const fence = world.frameFence;
                                 if (!fence) { fail(new Error("The editor's first frame has no GPU fence")); return; }
-                                void fence.then(() => { if (!disposed) onReady(); }).catch(fail);
+                                void fence.then(() => { if (active()) onReady(); }).catch(fail);
                             });
                         },
                     }],
                 }],
                 pixelRatio: 1,
-                loading: shallotDark({ container: document.body }),
+                loading: liveRide ? {
+                    ...loading,
+                    show() {
+                        const close = loading.show();
+                        closeLoading = () => { closeLoading = undefined; close?.(); };
+                        return () => closeLoading?.();
+                    },
+                    error(error) {
+                        closeLoading?.();
+                        fail(error);
+                    },
+                } : loading,
             });
-            if (disposed) { next.dispose(); return; }
+            if (!active()) { next.dispose(); return; }
             app = next;
             if (pageSubject) pageSubject.app = next;
             if (stepped) next.world.step(0);
