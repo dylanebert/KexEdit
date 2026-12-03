@@ -12,32 +12,50 @@ const straight = fileURLToPath(new URL("./straight.ride.json", import.meta.url))
 const prefix = "/__kexedit/live";
 const html = "<!doctype html><title>Preview fixture</title>";
 
-test("real preview hosts one private live ride, only when opted in", async () => {
+function launch(root: string, handle: string) {
+    return Bun.spawn([process.execPath, cli, "live", "serve", straight, "--handle", handle], {
+        cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe",
+    });
+}
+
+async function published(child: ReturnType<typeof launch>, handle: string) {
+    for (let i = 0; i < 100; i++) {
+        const text = await Bun.file(handle).text().catch(() => "");
+        if (text.endsWith("\n")) return JSON.parse(text) as { origin: string; token: string };
+        if (child.exitCode !== null) throw new Error("live preview exited before publishing a handle");
+        await Bun.sleep(10);
+    }
+    throw new Error("live handle was not published");
+}
+
+async function failed(child: ReturnType<typeof launch>, diagnostic: string) {
+    expect(await child.exited).toBe(1);
+    expect((await new Response(child.stderr).text()).includes(diagnostic)).toBe(true);
+}
+
+async function withPreview(run: (root: string, spawn: (handle: string) => ReturnType<typeof launch>) => Promise<void>) {
     const root = await mkdtemp(join(tmpdir(), "kexedit-live-"));
     const children: ReturnType<typeof launch>[] = [];
-    function launch(handle: string) {
-        return Bun.spawn([process.execPath, cli, "live", "serve", straight, "--handle", handle], {
-            cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe",
-        });
-    }
-    async function start(handle: string) {
-        const child = launch(handle);
-        children.push(child);
-        for (let i = 0; i < 100; i++) {
-            const text = await Bun.file(handle).text().catch(() => "");
-            if (text.endsWith("\n")) return { ...JSON.parse(text) as { origin: string; token: string }, child };
-            if (child.exitCode !== null) throw new Error(await new Response(child.stderr).text());
-            await Bun.sleep(10);
-        }
-        throw new Error("live handle was not published");
-    }
-    async function fails(handle: string, diagnostic: string) {
-        const child = launch(handle);
-        children.push(child);
-        expect(await child.exited).toBe(1);
-        expect(await new Response(child.stderr).text()).toContain(diagnostic);
-    }
     try {
+        await run(root, handle => {
+            const child = launch(root, handle);
+            children.push(child);
+            return child;
+        });
+    } finally {
+        for (const child of children) child.kill();
+        await Promise.all(children.map(child => child.exited));
+        await rm(root, { recursive: true, force: true });
+    }
+}
+
+test("real preview hosts one private live ride, only when opted in", async () => {
+    await withPreview(async (root, spawn) => {
+        const fails = (handle: string, diagnostic: string) => failed(spawn(handle), diagnostic);
+        async function start(handle: string) {
+            const child = spawn(handle);
+            return { ...await published(child, handle), child };
+        }
         const dist = join(root, "dist");
         const handle = join(root, "handle.json");
         await fails(handle, "existing build");
@@ -156,9 +174,38 @@ test("real preview hosts one private live ride, only when opted in", async () =>
             expect(await stream.read().then(result => result.done, () => true)).toBe(true);
         }
         for (const pipe of [child.stdout, child.stderr]) expect(await new Response(pipe).text()).not.toContain(token);
-    } finally {
-        for (const child of children) child.kill();
-        await Promise.all(children.map(child => child.exited));
-        await rm(root, { recursive: true, force: true });
-    }
+    });
 }, { timeout: 5000 });
+
+test("live handle separation follows the resolved client output, including aliases", () => withPreview(async (root, spawn) => {
+    await writeFile(join(root, "vite.config.mjs"), `export default {
+        build: { outDir: "dist" }, environments: { client: { build: { outDir: "client-dist" } } },
+    };`);
+    await mkdir(join(root, "dist"));
+    await writeFile(join(root, "dist", "index.html"), "not the client build");
+    const client = join(root, "client-dist");
+    await mkdir(client);
+    await writeFile(join(client, "index.html"), html);
+    const alias = join(root, "client-alias");
+    await symlink(client, alias);
+    for (const dir of [client, alias]) {
+        const handle = join(dir, "handle.json");
+        await failed(spawn(handle), "outside the preview build");
+        expect(await Bun.file(handle).exists()).toBe(false);
+    }
+    const handle = join(root, "handle.json");
+    const { origin, token } = await published(spawn(handle), handle);
+    expect(await (await fetch(origin)).text()).toBe(html);
+    const snapshot = await fetch(`${origin}${prefix}/snapshot`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(snapshot.status).toBe(200);
+    expect(await snapshot.json()).toMatchObject({ revision: 0 });
+}), { timeout: 5000 });
+
+test("live preview refuses inherited HTTPS before publishing a handle", () => withPreview(async (root, spawn) => {
+    await mkdir(join(root, "dist"));
+    await writeFile(join(root, "dist", "index.html"), html);
+    await writeFile(join(root, "vite.config.mjs"), `export default { server: { https: {} } };`);
+    const handle = join(root, "handle.json");
+    await failed(spawn(handle), "requires plain loopback HTTP");
+    expect(await Bun.file(handle).exists()).toBe(false);
+}), { timeout: 5000 });

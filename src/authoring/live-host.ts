@@ -110,7 +110,9 @@ export async function serveLiveRide(document: RideDocument, handle: string) {
         plugins: [{
             name: "kexedit-live",
             async configurePreviewServer(server) {
-                const dist = await realpath(resolve(server.config.root, server.config.build.outDir)).catch(() => null);
+                if (server.config.preview.https) throw new Error("live preview requires plain loopback HTTP");
+                const { root, environments } = server.config;
+                const dist = await realpath(resolve(root, environments.client.build.outDir)).catch(() => null);
                 if (!dist || !await stat(resolve(dist, "index.html")).then(file => file.isFile(), () => false)) {
                     throw new Error("live preview requires an existing build (bun run build)");
                 }
@@ -179,11 +181,16 @@ export async function serveLiveRide(document: RideDocument, handle: string) {
         if (!address || typeof address === "string" || address.address !== "127.0.0.1") {
             throw new Error("live preview did not bind to 127.0.0.1");
         }
-        authority = `127.0.0.1:${address.port}`;
+        const host = `127.0.0.1:${address.port}`;
+        const origin = `http://${host}`;
+        if (!server.resolvedUrls?.local.some(url => new URL(url).origin === origin)) {
+            throw new Error("live preview requires plain loopback HTTP");
+        }
+        authority = host;
         const file = await open(handlePath!, "wx", 0o600);
         try {
             await file.chmod(0o600);
-            await file.writeFile(`${JSON.stringify({ origin: `http://${authority}`, token })}\n`);
+            await file.writeFile(`${JSON.stringify({ origin, token })}\n`);
         } finally {
             await file.close();
         }
