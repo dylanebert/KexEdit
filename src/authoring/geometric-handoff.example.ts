@@ -11,11 +11,14 @@ export const HELIX_GEOMETRY = {
     rollRadPerMeter: 0.06,
 } as const satisfies GeometryParameters;
 
+export function helixForces(speed: 10 | 15) {
+    const W = speed / 10;
+    return { normalG: 0.64 - 0.42096 * W ** 2, lateralG: -0.48 - 0.60928 * W ** 2, rollRadPerSecond: 0.6 * W };
+}
+
 /** Explicit intervals; the caller supplies the geometry and return force, not a continuity rule. */
 export function helixHandoff(speed: 10 | 15, middle: GeometryParameters = HELIX_GEOMETRY, returnNormalG?: number) {
-    const W = speed / 10;
-    const force = { normalG: 0.64 - 0.42096 * W ** 2, lateralG: -0.48 - 0.60928 * W ** 2,
-        rollRadPerSecond: 0.6 * W };
+    const force = helixForces(speed);
     const entry = forces.resolve(force);
     const turn = geometry.resolve(middle);
     const exit = forces.resolve({ ...force, normalG: returnNormalG ?? force.normalG });

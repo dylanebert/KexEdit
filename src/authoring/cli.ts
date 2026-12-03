@@ -3,7 +3,7 @@ import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, replaceSavedEnergy,
     resizeTargetTransition, setSavedKey, setSavedRate, setTargetDestination, setTargetKey, setTargetShape, undoSavedEnergy,
     undoSavedKey, undoSavedRate, undoTargetTransition } from "./commands";
-import { isParameter, isTargetShape, openRide, openSavedRide, type SavedRideDocument, saveRide, solveRide } from "./document";
+import { isParameter, isTargetShape, openEditableSavedRide, openRide, openSavedRide, type SavedRideDocument, saveRide, solveRide } from "./document";
 import { isRevision, liveMutation, liveSnapshot } from "./live-client";
 
 function numberArg(text: string, name: string): number {
@@ -49,7 +49,7 @@ async function run(argv: string[]): Promise<Result> {
             const count = kind === "free" ? 1 : 3;
             const receipt = receiptArg(args, count);
             if (args.length === count || receipt) {
-                const source = openSavedRide(await Bun.file(file).text());
+                const source = openEditableSavedRide(await Bun.file(file).text());
                 const energy = kind === "free" ? { kind } :
                     { kind, target: numberArg(target, "target speed"), accel: numberArg(limit, "acceleration limit") };
                 return savedEdit(replaceSavedEnergy(source, energy), receipt);
@@ -60,7 +60,7 @@ async function run(argv: string[]): Promise<Result> {
         const receipt = receiptArg(args, 3);
         if (args.length === 3 || receipt) {
             const [span, component, rate] = args;
-            const source = openSavedRide(await Bun.file(file).text());
+            const source = openEditableSavedRide(await Bun.file(file).text());
             return savedEdit(setSavedRate(source, numberArg(span, "span"), component, numberArg(rate, "rate")), receipt);
         }
     }
@@ -117,7 +117,7 @@ async function run(argv: string[]): Promise<Result> {
         }
     }
     if (verb === "undo" && file && args.length === 1) {
-        const source = openSavedRide(await Bun.file(file).text());
+        const source = openEditableSavedRide(await Bun.file(file).text());
         const text = await Bun.file(args[0]).text();
         let receipt: unknown;
         try {

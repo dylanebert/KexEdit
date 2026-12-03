@@ -3,7 +3,9 @@ import type { EnergyIntent, Intent } from "../trajectory/policies";
 import { evaluateRide, type RideSource } from "../trajectory/ride";
 import type { RideConstants } from "../trajectory/trajectory";
 import { bodyRates, type BodyRateSpan } from "./body-rates";
-import { resolveConstantSpan } from "./constant-span";
+import { type ConstantSpan, resolveConstantSpan } from "./constant-span";
+import { forces, type ForceSpan } from "./forces";
+import { geometry, type GeometryParameters } from "./geometry";
 
 const RATE = 100;
 // Only the parameters of the force/driven witness, not a motion channel registry.
@@ -86,7 +88,14 @@ export type RideDocument = RideBase & (
 
 /** One constant body-rate span at 100 Hz, with an independent energy prescription. */
 export type BodyRateDocument = RideState & { version: 3; span: BodyRateSpan; energy: EnergyIntent };
-export type SavedRideDocument = RideDocument | BodyRateDocument;
+type EditableSavedRide = RideDocument | BodyRateDocument;
+type HandoffSpan = { start: number } & (
+    Omit<ForceSpan, "start"> | Omit<ConstantSpan<typeof geometry.id, GeometryParameters>, "start">
+);
+
+/** Contiguous constant force or geometry spans at 100 Hz, with ride-wide energy. */
+export type HandoffDocument = RideState & { version: 4; spans: HandoffSpan[]; energy: EnergyIntent };
+export type SavedRideDocument = EditableSavedRide | HandoffDocument;
 
 function invalid(field: string, message: string): never {
     throw new Error(`ride document ${field}: ${message}`);
@@ -255,7 +264,43 @@ function readBodyRateDocument(value: unknown): BodyRateDocument {
         energy: readEnergy(doc.energy) };
 }
 
-/** Read the explicit energy prescription of a saved body-rate span. */
+function readHandoffDocument(value: unknown): HandoffDocument {
+    const doc = fields(value, "root", ["version", "initial", "constants", "spans", "energy"]);
+    const state = readState(doc);
+    if (!Array.isArray(doc.spans) || doc.spans.length === 0) invalid("spans", "expected at least one span");
+    let nextStart = 0;
+    const spans = Array.from(doc.spans, (item, i): HandoffSpan => {
+        const at = `spans[${i}]`;
+        const span = fields(item, at, ["definition", "start", "end", "parameters"]);
+        const start = tick(span.start, `${at}.start`);
+        const end = tick(span.end, `${at}.end`);
+        if (start !== nextStart) invalid(`${at}.start`, `expected ${nextStart}`);
+        if (end <= start) invalid(`${at}.end`, "expected end after start");
+        nextStart = end;
+        const path = `${at}.parameters`;
+        switch (span.definition) {
+            case forces.id: {
+                const p = fields(span.parameters, path, ["normalG", "lateralG", "rollRadPerSecond"]);
+                return { definition: forces.id, start, end, parameters: {
+                    normalG: finite(p.normalG, `${path}.normalG`), lateralG: finite(p.lateralG, `${path}.lateralG`),
+                    rollRadPerSecond: finite(p.rollRadPerSecond, `${path}.rollRadPerSecond`),
+                } };
+            }
+            case geometry.id: {
+                const p = fields(span.parameters, path, ["pitchRadPerMeter", "yawRadPerMeter", "rollRadPerMeter"]);
+                return { definition: geometry.id, start, end, parameters: {
+                    pitchRadPerMeter: finite(p.pitchRadPerMeter, `${path}.pitchRadPerMeter`),
+                    yawRadPerMeter: finite(p.yawRadPerMeter, `${path}.yawRadPerMeter`),
+                    rollRadPerMeter: finite(p.rollRadPerMeter, `${path}.rollRadPerMeter`),
+                } };
+            }
+            default: return invalid(`${at}.definition`, "expected forces or geometry");
+        }
+    });
+    return { version: 4, ...state, spans, energy: readEnergy(doc.energy) };
+}
+
+/** Read an explicit saved energy prescription. */
 export function readEnergy(value: unknown): EnergyIntent {
     switch (object(value, "energy").kind) {
         case "free":
@@ -295,17 +340,26 @@ function parseRide(text: string): unknown {
     }
 }
 
-function validateSavedRide(value: unknown): SavedRideDocument {
+function validateEditableSavedRide(value: unknown, expected = "1, 2 or 3"): EditableSavedRide {
     switch (object(value, "root").version) {
         case 1: case 2: return validateRide(value);
         case 3: return readBodyRateDocument(value);
-        default: return invalid("version", "unsupported version; expected 1, 2 or 3");
+        default: return invalid("version", `unsupported version; expected ${expected}`);
     }
+}
+
+function validateSavedRide(value: unknown): SavedRideDocument {
+    return object(value, "root").version === 4 ? readHandoffDocument(value) : validateEditableSavedRide(value, "1, 2, 3 or 4");
 }
 
 /** Open a saved document for headless evaluation, without running motion policies. */
 export function openSavedRide(text: string): SavedRideDocument {
     return validateSavedRide(parseRide(text));
+}
+
+/** Open a saved v1–v3 document for commands that edit or undo. */
+export function openEditableSavedRide(text: string): EditableSavedRide {
+    return validateEditableSavedRide(parseRide(text));
 }
 
 /** Open a legacy force/driven document for editing or live use. */
@@ -412,7 +466,16 @@ export function resolveRide(document: SavedRideDocument): RideSource {
         const { span, energy, initial, constants } = document;
         return resolveConstantSpan(bodyRates, span, { initial: { ...initial, distance: 0 }, constants, rate: RATE, energy });
     }
+    const source = { initial: { ...document.initial, distance: 0 }, constants: document.constants, rate: RATE };
     const intents: Intent[] = [];
+    if (document.version === 4) {
+        for (const span of document.spans) {
+            const shape = span.definition === forces.id ? forces.resolve(span.parameters) : geometry.resolve(span.parameters);
+            const intent = { shape, energy: document.energy };
+            for (let tick = span.start; tick < span.end; tick++) intents.push(intent);
+        }
+        return { ...source, length: intents.length, intents };
+    }
     for (const span of document.spans) {
         const [normal, lateral, roll, target, accel] = parameters.map(name =>
             sampler(name === "target" ? targetKeys(document, span) : span[name]));
@@ -423,8 +486,7 @@ export function resolveRide(document: SavedRideDocument): RideSource {
             });
         }
     }
-    return { length: intents.length, intents, initial: { ...document.initial, distance: 0 },
-        constants: document.constants, rate: RATE };
+    return { ...source, length: intents.length, intents };
 }
 
 /** Solve a validated document through the existing scene-free evaluator. */

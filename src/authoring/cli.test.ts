@@ -49,6 +49,60 @@ test("saved CLI solves the body-rate fixture but legacy commands reject it", () 
     }
 });
 
+test("saved handoff CLI separates admission, evaluation and physical refusal", async () => {
+    const original = fileURLToPath(new URL("./geometric-handoff.ride.json", import.meta.url));
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-handoff-"));
+    try {
+        const bytes = await Bun.file(original).text();
+        const file = join(dir, "handoff.json");
+        function reject(code: number, diagnostic: string, ...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(code);
+            expect(result.stdout.toString()).toBe("");
+            expect(result.stderr.toString()).toContain(diagnostic);
+        }
+        function solve(path: string) {
+            const result = run("solve", path);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stderr.toString()).toBe("");
+            return JSON.parse(result.stdout.toString());
+        }
+        expect(solve(original)).toMatchObject({ length: 75, endTick: 75, endReason: "complete", refusal: null,
+            endpoint: { speed: 10, distance: 7.5 } });
+        for (const [from, to, field] of [
+            ['"end": 20', '"end": 0', "spans[0].end"],
+            ['"start": 20', '"start": 21', "spans[1].start"],
+            ['"yawRadPerMeter"', '"yawRadPerSecond"', "spans[1].parameters.yawRadPerSecond"],
+        ]) {
+            await Bun.write(file, bytes.replace(from, to));
+            reject(1, field, "solve", file);
+        }
+        const source = JSON.parse(bytes);
+        for (const energy of [{ kind: "free" }, { kind: "driven", target: 15, accel: 1 }]) {
+            await Bun.write(file, JSON.stringify({ ...source, energy }));
+            reject(2, "only driven forward cruise", "solve", file);
+        }
+        source.spans[1].parameters = { pitchRadPerMeter: 0, yawRadPerMeter: 0, rollRadPerMeter: 0 };
+        source.spans[2].parameters.normalG = -10;
+        await Bun.write(file, JSON.stringify(source));
+        expect(solve(file)).toMatchObject({ length: 75, endTick: 50, endReason: "unsatisfiable",
+            endpoint: { speed: 10, distance: 5 },
+            refusal: { tick: 50, lane: "forces", reason: "unsatisfiable", quantity: "normal discriminant" } });
+
+        for (const args of [
+            ["energy", "replace", original, "free"],
+            ["rates", "set", original, "0", "roll", "1"],
+            ["undo", original, join(dir, "absent-receipt.json")],
+            ["key", "set", original, "0", "roll", "0", "1", "hold"],
+            ["target", "inspect", original, "25"],
+            ["target", "create", original, "25", "50"],
+            ["live", "serve", original, "--handle", join(dir, "handle.json")],
+        ]) reject(1, "ride document version: unsupported version", ...args);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, { timeout: 2000 });
+
 test("saved energy CLI replaces, reopens, and undoes the whole prescription", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-energy-"));
     try {

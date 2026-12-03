@@ -1,0 +1,61 @@
+{
+  "version": 4,
+  "initial": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0.30000000000000004,
+      0.1,
+      -0.30000000000000004,
+      0.8999999999999999
+    ],
+    "speed": 10
+  },
+  "constants": {
+    "g": 10,
+    "heartToCom": -1,
+    "mass": 500,
+    "friction": 0,
+    "drag": 0
+  },
+  "spans": [
+    {
+      "definition": "forces",
+      "start": 0,
+      "end": 20,
+      "parameters": {
+        "normalG": 0.21904,
+        "lateralG": -1.08928,
+        "rollRadPerSecond": 0.6
+      }
+    },
+    {
+      "definition": "geometry",
+      "start": 20,
+      "end": 50,
+      "parameters": {
+        "pitchRadPerMeter": -0.048,
+        "yawRadPerMeter": 0.064,
+        "rollRadPerMeter": 0.06
+      }
+    },
+    {
+      "definition": "forces",
+      "start": 50,
+      "end": 75,
+      "parameters": {
+        "normalG": 0.21904,
+        "lateralG": -1.08928,
+        "rollRadPerSecond": 0.6
+      }
+    }
+  ],
+  "energy": {
+    "kind": "driven",
+    "target": 10,
+    "accel": 1
+  }
+}
