@@ -358,7 +358,9 @@ test("saved shapes solve analytically, and undo distinguishes shaped and legacy 
         for (const [shape, bias] of [["linear", "0"], ["cubic", "1.01"], ["cubic", "NaN"]]) {
             reject("bias", "target", "shape", cubic, "20", shape, bias, "--receipt", failed);
         }
-        reject("owned integer tick", "target", "inspect", biased, "20", "100");
+        const two = await save("two.json", output("target", "create", biased, "30", "34"));
+        reject("[20, 24]", "target", "inspect", two, "20", "32");
+        reject("[20, 24]", "target", "inspect", biased, "20", "100");
         reject("existing transition", "target", "inspect", biased, "21");
         expect(await Bun.file(failed).exists()).toBe(false);
     } finally {

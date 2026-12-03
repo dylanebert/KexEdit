@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, deleteTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
+import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
     setTargetDestination, setTargetShape, undoCreateTargetTransition, undoSetKey, undoSetTargetDestination,
     undoTargetTransition } from "./commands";
 import { openRide, resolveRide, saveRide, solveRide, targetAt, validateRide } from "./document";
@@ -39,6 +39,20 @@ test("biased easing survives local edits and their serialized inverses", () => {
 });
 
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
+
+test("target inspection is limited to the selected transition's inclusive bounds", () => {
+    const first = createTargetTransition(openRide(text), { start: 20, end: 24 }).document;
+    const edited = setTargetDestination(first, { start: 20, destination: 5 }).document;
+    const second = createTargetTransition(edited, { start: 30, end: 34 }).document;
+    const source = setTargetDestination(second, { start: 30, destination: 7 }).document;
+    expect(inspectTargetTransition(source, 20)).toEqual(inspectTargetTransition(source, 20, 20));
+    expect(inspectTargetTransition(source, 20, 20)).toMatchObject({ tick: 20, targetMps: 6 });
+    expect(inspectTargetTransition(source, 20, 24)).toMatchObject({ tick: 24, targetMps: 5 });
+    expect(inspectTargetTransition(source, 30, 32)).toMatchObject({ tick: 32, targetMps: 6 });
+    for (const tick of [32, 19, 21.5, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+        expect(() => inspectTargetTransition(source, 20, tick), `tick ${tick}`).toThrow(/20.*24/);
+    }
+});
 
 test("set-key inserts in tick order and undo removes only the insertion", () => {
     const source = openRide(text);

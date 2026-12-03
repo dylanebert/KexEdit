@@ -136,10 +136,14 @@ function replaceTransition({ document, index }: ReturnType<typeof selectTransiti
     return validateRide({ ...document, targetTransitions });
 }
 
-/** Read the saved transition and prescribed target at an owned tick, defaulting to its start. */
+/** Read the saved transition and prescribed target from start through end, defaulting to start. */
 export function inspectTargetTransition(source: RideDocument, start: number, tick = start) {
     const { document, index } = selectTransition(source, start);
-    return { transition: document.targetTransitions[index], tick, targetMps: targetAt(document, tick) };
+    const transition = document.targetTransitions[index];
+    if (!Number.isSafeInteger(tick) || tick < transition.start || tick > transition.end) {
+        throw new Error(`target inspection tick: expected an integer in [${transition.start}, ${transition.end}]`);
+    }
+    return { transition, tick, targetMps: targetAt(document, tick) };
 }
 
 /** Set an explicit shape, resetting bias when omitted; the inverse restores the saved easing. */
