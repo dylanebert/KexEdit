@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,11 +19,79 @@ test("help prints the public commands to stdout", () => {
     expect(result.stderr.toString()).toBe("");
     const text = result.stdout.toString();
     expect(text).toStartWith("usage:");
+    expect(text).toContain("\n  create force driven");
     for (const command of ["solve", "energy replace", "span set", "rates set", "key set", "target create", "target set", "target shape", "target key", "target inspect", "target move", "target resize", "target delete", "undo", "live serve"]) {
         expect(text).toContain(`\n  ${command} RIDE`);
     }
     for (const command of ["snapshot", "solve", "key set", "target set", "undo"]) {
         expect(text).toContain(`\n  live ${command} HANDLE`);
+    }
+});
+
+function createArgs(normal = "0", target = "6", lateral = "0", roll = "0") {
+    return ["create", "force", "driven", "--duration-ticks", "100", "--position-m", "1", "2", "3",
+        "--rotation-xyzw", "0.7071067811865476", "0", "0", "0.7071067811865476", "--initial-speed-mps", "6",
+        "--gravity-mps2", "9.81", "--heart-to-com-m", "0.5", "--mass-kg", "500", "--friction", "0", "--drag-kg-per-m", "0",
+        "--normal-g", normal, "--lateral-g", lateral, "--roll-rad-per-s", roll, "--target-speed-mps", target, "--accel-limit-mps2", "1"];
+}
+
+test("create saves a vertical straight and a refusing prescription without a source ride", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "kexedit-create-"));
+    const runFromEmptyDirectory = (...args: string[]) =>
+        Bun.spawnSync([process.execPath, cli, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+    try {
+        for (const [normal, target, lateral, roll] of [[0, 6, 0, 0], [3, 7, -0.25, 0.5]]) {
+            expect(await readdir(cwd)).toEqual([]);
+            const created = runFromEmptyDirectory(...createArgs(String(normal), String(target), String(lateral), String(roll)));
+            expect(created.exitCode).toBe(0);
+            expect(created.stderr.toString()).toBe("");
+            const text = created.stdout.toString();
+            const hold = (value: number) => [{ tick: 0, value, ease: "hold" }];
+            expect(JSON.parse(text)).toEqual({ version: 1,
+                initial: { position: [1, 2, 3], rotation: [0.7071067811865476, 0, 0, 0.7071067811865476], speed: 6 },
+                constants: { g: 9.81, heartToCom: 0.5, mass: 500, friction: 0, drag: 0 },
+                spans: [{ start: 0, end: 100, normal: hold(normal), lateral: hold(lateral), roll: hold(roll),
+                    target: hold(target), accel: hold(1) }],
+            });
+            expect(text).toBe(saveRide(openRide(text)));
+            const file = join(cwd, "ride.json");
+            await Bun.write(file, text);
+            const solved = runFromEmptyDirectory("solve", "ride.json");
+            expect(solved.exitCode).toBe(0);
+            expect(solved.stderr.toString()).toBe("");
+            expect(JSON.parse(solved.stdout.toString())).toMatchObject(normal === 0 ? {
+                length: 100, endReason: "complete", endTick: 100, endpoint: { position: [1, 8, 3], speed: 6 }, refusal: null,
+            } : {
+                length: 100, endReason: "unsatisfiable", endTick: 0, endpoint: { position: [1, 2, 3], speed: 6 },
+                refusal: { lane: "forces", quantity: "normal discriminant" },
+            });
+            await rm(file);
+        }
+    } finally {
+        await rm(cwd, { recursive: true, force: true });
+    }
+});
+
+test("create rejects bad prescriptions, options and operands without stdout", () => {
+    const args = createArgs();
+    const position = args.indexOf("--position-m");
+    const rotation = args.indexOf("--rotation-xyzw");
+    const invalid = [
+        [["create", "v1", ...args.slice(2)], "create force driven"],
+        [[...args, "--unknown", "1"], "unexpected argument --unknown"],
+        [[...args, "--normal-g", "0"], "duplicate option --normal-g"],
+        [args.slice(0, -2), "missing option --accel-limit-mps2"],
+        [args.slice(0, -1), "--accel-limit-mps2: expected 1"],
+        [[...args.slice(0, position + 3), ...args.slice(rotation)], "--position-m: expected 3"],
+        [[...args.slice(0, rotation), "4", ...args.slice(rotation)], "unexpected argument 4"],
+        [[...args.slice(0, -1), "Infinity"], "expected a finite number"],
+        [[...args.slice(0, -1), "-1"], "acceleration limit must be nonnegative"],
+    ] as const;
+    for (const [input, diagnostic] of invalid) {
+        const result = run(...input);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout.toString()).toBe("");
+        expect(result.stderr.toString()).toContain(diagnostic);
     }
 });
 

@@ -1,6 +1,19 @@
 import { type SavedRideDocument, isParameter, isTargetBias, isTargetKeys, isTargetSeed, isTargetShape, type Parameter, readEnergy, type RideDocument,
     type RideKey, targetAt, type TargetKey, type TargetSeed, type TargetShape, type TargetTransition, validateRide } from "./document";
 
+type CreateForceDrivenRide = Pick<RideDocument, "initial" | "constants"> & {
+    duration: number;
+    parameters: Record<Parameter, number>;
+};
+
+/** Create a constant force/driven prescription starting at tick zero, without solving it. */
+export function createForceDrivenRide({ initial, constants, duration, parameters }: CreateForceDrivenRide): RideDocument {
+    const hold = (name: Parameter): RideKey[] => [{ tick: 0, value: parameters[name], ease: "hold" }];
+    return validateRide({ version: 1, initial, constants, spans: [{ start: 0, end: duration,
+        normal: hold("normal"), lateral: hold("lateral"), roll: hold("roll"), target: hold("target"), accel: hold("accel"),
+    }] });
+}
+
 interface KeyLane {
     /** Zero-based span index, including when two spans have keys at the same tick. */
     span: number;

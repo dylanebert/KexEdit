@@ -1,10 +1,27 @@
 import { expect, test } from "bun:test";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
+import { createForceDrivenRide, createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setKey,
     setSavedKey, setTargetDestination, setTargetKey, setTargetShape, undoCreateTargetTransition, undoSavedKey, undoSetKey,
     undoSetTargetDestination,
     undoTargetTransition } from "./commands";
 import { openRide, resolveRide, saveRide, solveRide, targetAt, validateRide } from "./document";
+
+test("create force/driven validates the authored duration and initial state", () => {
+    const input = {
+        duration: 12,
+        initial: { position: [1, 2, 3], rotation: [0, 0, 0, 1], speed: 4 } as const,
+        constants: { g: 9.81, heartToCom: 0.5, mass: 500, friction: 0.1, drag: 0.2 },
+        parameters: { normal: 1, lateral: 2, roll: 3, target: 7, accel: 8 },
+    };
+    const created = createForceDrivenRide(input);
+    expect(created).toMatchObject({ version: 1, initial: input.initial, constants: input.constants,
+        spans: [{ start: 0, end: 12, target: [{ tick: 0, value: 7, ease: "hold" }] }],
+    });
+    expect(() => createForceDrivenRide({ ...input, duration: 0 })).toThrow("expected end after start");
+    expect(() => createForceDrivenRide({ ...input, duration: 1.5 })).toThrow("expected a nonnegative safe integer tick");
+    expect(() => createForceDrivenRide({ ...input, initial: { ...input.initial, rotation: [0, 0, 0, 0] } }))
+        .toThrow("expected a unit quaternion");
+});
 
 test("biased easing survives local edits and their serialized inverses", () => {
     const created = createTargetTransition(openRide(text), { start: 20, end: 24 });
