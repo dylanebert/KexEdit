@@ -1,4 +1,4 @@
-import { type SavedRideDocument, isParameter, isTargetBias, isTargetKeys, isTargetSeed, isTargetShape, type Parameter, type RideDocument,
+import { type SavedRideDocument, isParameter, isTargetBias, isTargetKeys, isTargetSeed, isTargetShape, type Parameter, readEnergy, type RideDocument,
     type RideKey, targetAt, type TargetKey, type TargetSeed, type TargetShape, type TargetTransition, validateRide } from "./document";
 
 interface KeyLane {
@@ -85,6 +85,16 @@ function exactFields(value: unknown, fields: string[]): value is Record<string, 
         Reflect.ownKeys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
 }
 
+function isPlainData(value: unknown): value is Record<string, unknown> {
+    if (value === null || typeof value !== "object") return false;
+    const prototype = Object.getPrototypeOf(value);
+    return (prototype === Object.prototype || prototype === null) &&
+        Reflect.ownKeys(value).every(key => {
+            const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+            return typeof key === "string" && descriptor.enumerable && Object.hasOwn(descriptor, "value");
+        });
+}
+
 const rateParameter = {
     pitch: "pitchRadPerSecond",
     yaw: "yawRadPerSecond",
@@ -113,10 +123,7 @@ export function undoSavedRate(source: SavedRideDocument, receipt: unknown): Save
     const malformed = () => new Error("rate receipt: malformed inverse");
     if (!exactFields(receipt, ["kind", "version", "definition", "span", "start", "end", "component", "value", "previous"]))
         throw malformed();
-    const prototype = Object.getPrototypeOf(receipt);
-    if ((prototype !== Object.prototype && prototype !== null) ||
-        Object.values(Object.getOwnPropertyDescriptors(receipt)).some(d => !d.enumerable || !Object.hasOwn(d, "value")))
-        throw malformed();
+    if (!isPlainData(receipt)) throw malformed();
     const { kind, version, definition, span, start, end, component, value, previous } = receipt;
     if (kind !== "set-rate" || version !== 3 || definition !== "body-rates" || span !== 0 || start !== 0 ||
         typeof end !== "number" || !Number.isSafeInteger(end) || end <= start || !isRateComponent(component) ||
@@ -128,6 +135,43 @@ export function undoSavedRate(source: SavedRideDocument, receipt: unknown): Save
         selected.parameters[rateParameter[component]] !== value)
         throw new Error("rate receipt: current span definition, bounds or component value do not match");
     return setSavedRate(source, span, component, previous).document;
+}
+
+function authoredEnergy(value: unknown) {
+    if (!isPlainData(value)) throw new Error("energy: expected a plain data object");
+    return readEnergy(value);
+}
+
+/** Replace the entire saved v3 energy prescription from tick zero, without solving. */
+export function replaceSavedEnergy(source: SavedRideDocument, prescription: unknown) {
+    if (source.version !== 3) throw new Error("energy replace: expected a version 3 body-rates document");
+    const { definition, start, end } = source.span;
+    const energy = authoredEnergy(prescription);
+    return { document: { ...source, energy }, undo: { kind: "replace-energy", version: 3, definition, start, end,
+        before: { ...source.energy }, after: { ...energy } } };
+}
+
+/** Restore energy alone if the saved span and complete post-edit prescription still match. */
+export function undoSavedEnergy(source: SavedRideDocument, receipt: unknown): SavedRideDocument {
+    const malformed = () => new Error("energy receipt: malformed inverse");
+    if (!exactFields(receipt, ["kind", "version", "definition", "start", "end", "before", "after"]) || !isPlainData(receipt))
+        throw malformed();
+    const { kind, version, definition, start, end } = receipt;
+    if (kind !== "replace-energy" || version !== 3 || definition !== "body-rates" || start !== 0 ||
+        typeof end !== "number" || !Number.isSafeInteger(end) || end <= start) throw malformed();
+    const { before, after } = (() => {
+        try {
+            return { before: authoredEnergy(receipt.before), after: authoredEnergy(receipt.after) };
+        } catch {
+            throw malformed();
+        }
+    })();
+    if (source.version !== version) throw new Error("energy receipt: expected a version 3 body-rates document");
+    const { span, energy } = source;
+    if (span.definition !== definition || span.start !== start || span.end !== end || energy.kind !== after.kind ||
+        (energy.kind === "driven" && after.kind === "driven" && (energy.target !== after.target || energy.accel !== after.accel)))
+        throw new Error("energy receipt: current span definition, bounds or energy do not match");
+    return { ...source, energy: before };
 }
 
 function isKeyValue(value: unknown): value is KeyValue {

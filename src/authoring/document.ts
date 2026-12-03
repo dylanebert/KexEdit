@@ -255,7 +255,8 @@ function readBodyRateDocument(value: unknown): BodyRateDocument {
         energy: readEnergy(doc.energy) };
 }
 
-function readEnergy(value: unknown): EnergyIntent {
+/** Read the explicit energy prescription of a saved body-rate span. */
+export function readEnergy(value: unknown): EnergyIntent {
     switch (object(value, "energy").kind) {
         case "free":
             fields(value, "energy", ["kind"]);

@@ -49,6 +49,86 @@ test("saved CLI solves the body-rate fixture but legacy commands reject it", () 
     }
 });
 
+test("saved energy CLI replaces, reopens, and undoes the whole prescription", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-energy-"));
+    try {
+        const original = fileURLToPath(new URL("./body-rates.ride.json", import.meta.url));
+        const bytes = await Bun.file(original).text();
+        const source = JSON.parse(bytes);
+        const receipt = join(dir, "receipt.json");
+        const edit = (file: string, ...args: string[]) => ["energy", "replace", file, ...args];
+        function output(...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stderr.toString()).toBe("");
+            return result.stdout.toString();
+        }
+        function reject(diagnostic: string, ...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout.toString()).toBe("");
+            expect(result.stderr.toString()).toContain(diagnostic);
+        }
+        async function save(name: string, contents: string) {
+            const file = join(dir, name);
+            await Bun.write(file, contents);
+            return file;
+        }
+        function canonical(document: unknown) {
+            return saveRide(openSavedRide(JSON.stringify(document)));
+        }
+        const originalSolve = output("solve", original);
+        const baseline = JSON.parse(originalSolve);
+        expect(baseline.endpoint.distance).toBeCloseTo(6.808575, 6);
+        function complete(file: string, speed: number, distance: number) {
+            const solved = JSON.parse(output("solve", file));
+            expect(solved).toMatchObject({ endTick: 100, endReason: "complete", refusal: null, endpoint: { speed } });
+            expect(solved.endpoint.distance).toBeCloseTo(distance, 6);
+            expect(solved.endpoint.rotation).toEqual(baseline.endpoint.rotation);
+        }
+        const freeBytes = output(...edit(original, "free", "--receipt", receipt));
+        expect(freeBytes).toBe(canonical({ ...source, energy: { kind: "free" } }));
+        const free = await save("free.json", freeBytes);
+        complete(free, 5, 5.5); // 1 m/s² friction for one second.
+        const drivenBytes = output(...edit(free, "driven", "6.5", "1"));
+        expect(drivenBytes).toBe(canonical({ ...source, energy: { kind: "driven", target: 6.5, accel: 1 } }));
+        const driven = await save("driven.json", drivenBytes);
+        complete(driven, 6.5, 6.375); // Half a second ramp, half a second cruise.
+        expect(JSON.parse(output(...edit(original, "driven", "-3", "0"))).energy)
+            .toEqual({ kind: "driven", target: -3, accel: 0 });
+        const restored = output("undo", free, receipt);
+        expect(restored).toBe(bytes);
+        expect(output("solve", await save("restored.json", restored))).toBe(originalSolve);
+        const turned = await save("turned.json", output("rates", "set", free, "0", "yaw", "1.5"));
+        expect(output("undo", turned, receipt)).toBe(output("rates", "set", original, "0", "yaw", "1.5"));
+
+        const low = await save("low.json", canonical({ ...source, initial: { ...source.initial, speed: 0.125 } }));
+        const lowFree = await save("low-free.json", output(...edit(low, "free")));
+        const stalled = JSON.parse(output("solve", lowFree));
+        expect(stalled).toMatchObject({ length: 100, endTick: 12, endReason: "stalled", refusal: { tick: 12, lane: "energy" } });
+        expect(stalled.endpoint.distance).toBeCloseTo(0.0078, 8);
+
+        const receiptBytes = await Bun.file(receipt).text();
+        reject("EEXIST", ...edit(original, "free", "--receipt", receipt));
+        expect(await Bun.file(receipt).text()).toBe(receiptBytes);
+        expect(await Bun.file(original).text()).toBe(bytes);
+        reject("do not match", "undo", driven, receipt);
+        reject("version 3", "undo", straight, receipt);
+        reject("version 3", ...edit(straight, "free"));
+        reject("malformed JSON", "undo", free, await save("bad.json", "{"));
+        reject("malformed inverse", "undo", free, await save("bad.json", JSON.stringify({ ...JSON.parse(receiptBytes), after: { kind: "free", accel: 0 } })));
+        for (const args of [[], ["other"], ["free", "6"], ["driven", "6"], ["free", "--receipt"]])
+            reject("usage:", ...edit(original, ...args));
+        const absent = join(dir, "absent.json");
+        reject("nonnegative", ...edit(original, "driven", "6", "-1", "--receipt", absent));
+        expect(await Bun.file(absent).exists()).toBe(false);
+        reject("finite number", ...edit(original, "driven", "6", "1e400"));
+        reject("finite number", ...edit(original, "driven", "NaN", "1"));
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, { timeout: 3000 });
+
 test("saved rates CLI flips roll, reopens, and restores the original bytes and solve", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-rates-"));
     try {

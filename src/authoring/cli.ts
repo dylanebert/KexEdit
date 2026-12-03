@@ -1,7 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
-import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, resizeTargetTransition, setSavedKey,
-    setSavedRate, setTargetDestination, setTargetKey, setTargetShape, undoSavedKey, undoSavedRate, undoTargetTransition } from "./commands";
+import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, replaceSavedEnergy,
+    resizeTargetTransition, setSavedKey, setSavedRate, setTargetDestination, setTargetKey, setTargetShape, undoSavedEnergy,
+    undoSavedKey, undoSavedRate, undoTargetTransition } from "./commands";
 import { isParameter, isTargetShape, openRide, openSavedRide, type SavedRideDocument, saveRide, solveRide } from "./document";
 import { isRevision, liveMutation, liveSnapshot } from "./live-client";
 
@@ -35,12 +36,25 @@ async function run(argv: string[]): Promise<Result> {
     }
     if (argv[0] === "live") return runLive(argv.slice(1));
     const [verb, ...rest] = argv;
-    const grouped = verb === "target" || verb === "key" || verb === "rates";
+    const grouped = verb === "target" || verb === "key" || verb === "rates" || verb === "energy";
     const action = grouped ? rest[0] : undefined;
     const [file, ...args] = grouped ? rest.slice(1) : rest;
     if (verb === "solve" && file && args.length === 0) {
         const source = openSavedRide(await Bun.file(file).text());
         return solve(source);
+    }
+    if (verb === "energy" && action === "replace" && file) {
+        const [kind, target, limit] = args;
+        if (kind === "free" || kind === "driven") {
+            const count = kind === "free" ? 1 : 3;
+            const receipt = receiptArg(args, count);
+            if (args.length === count || receipt) {
+                const source = openSavedRide(await Bun.file(file).text());
+                const energy = kind === "free" ? { kind } :
+                    { kind, target: numberArg(target, "target speed"), accel: numberArg(limit, "acceleration limit") };
+                return savedEdit(replaceSavedEnergy(source, energy), receipt);
+            }
+        }
     }
     if (verb === "rates" && action === "set" && file) {
         const receipt = receiptArg(args, 3);
@@ -112,6 +126,7 @@ async function run(argv: string[]): Promise<Result> {
             throw new Error("receipt: malformed JSON");
         }
         const kind = receipt !== null && typeof receipt === "object" && "kind" in receipt ? receipt.kind : undefined;
+        if (kind === "replace-energy") return { stdout: saveRide(undoSavedEnergy(source, receipt)) };
         if (kind === "set-rate") return { stdout: saveRide(undoSavedRate(source, receipt)) };
         if (source.version === 3) throw new Error("ride document version: body-rates documents are not supported here; expected version 1 or 2");
         return { stdout: saveRide(kind === "set-key" ? undoSavedKey(source, receipt) : undoTargetTransition(source, receipt)) };
