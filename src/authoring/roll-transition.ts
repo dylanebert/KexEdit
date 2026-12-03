@@ -65,6 +65,15 @@ export function inspectRollTransition(source: RideDocument, start: number, tick 
     return { transition, tick, rollRadPerSecond: rollAt(source, tick) };
 }
 
+function isSingleRollChange(before: RollTransition, after: RollTransition) {
+    const sameStart = before.start === after.start;
+    const sameEnd = before.end === after.end;
+    if (sameStart && sameEnd) return true; // Set, including a no-op.
+    if (before.destination !== after.destination) return false;
+    if (sameStart || sameEnd) return true; // One-edge resize.
+    return before.end - before.start === after.end - after.start; // Move.
+}
+
 /** Reverse a local roll edit without restoring unrelated keys or transitions. */
 export function undoRollTransition(source: RideDocument, receipt: unknown): RideDocument {
     const malformed = () => new Error("roll transition receipt: malformed inverse");
@@ -74,7 +83,8 @@ export function undoRollTransition(source: RideDocument, receipt: unknown): Ride
         !("before" in receipt) || !("after" in receipt)) throw malformed();
     const before = receipt.before === null ? null : readRollTransition(receipt.before, "roll receipt.before");
     const after = receipt.after === null ? null : readRollTransition(receipt.after, "roll receipt.after");
-    if ((!before && !after) || (before && receipt.previousVersion === 1)) throw malformed();
+    if ((!before && !after) || (before && receipt.previousVersion === 1) ||
+        (before && after && !isSingleRollChange(before, after))) throw malformed();
     if (source.version !== 2) throw new Error("roll transition receipt: requires a v2 ride");
     if (after) {
         const current = selectRoll(source, after.start);

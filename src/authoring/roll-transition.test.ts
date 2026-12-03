@@ -30,6 +30,20 @@ test("strict additive v2 and legacy target inverses preserve other content", () 
     expect(() => validateRide({ ...legacy, rollTransitions: [] })).toThrow("unknown member");
 });
 
+test("no-op roll set, move and edge resize receipts survive reopen", () => {
+    const source = editRollTransition(legacy, { action: "create", start: 20, end: 40 }).document;
+    for (const edit of [
+        { action: "set", start: 20, destination: 0 },
+        { action: "move", start: 20, newStart: 20 },
+        { action: "resize", start: 20, edge: "start", tick: 20 },
+        { action: "resize", start: 20, edge: "end", tick: 40 },
+    ] as const) {
+        const { document, undo } = editRollTransition(source, edit);
+        expect(saveRide(document)).toBe(saveRide(source));
+        expect(saveRide(undoRollTransition(reopen(document), JSON.parse(JSON.stringify(undo))))).toBe(saveRide(source));
+    }
+});
+
 test("roll edits inherit the current input and reject only same-lane conflicts", () => {
     const source = key(legacy, 80, 0);
     const created = editRollTransition(source, { action: "create", start: 20, end: 40 });

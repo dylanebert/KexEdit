@@ -25,14 +25,26 @@ test("public saved roll workflow integrates about the vertical forward axis", as
             "--gravity-mps2", "9.81", "--heart-to-com-m", "0", "--mass-kg", "500", "--friction", "0", "--drag-kg-per-m", "0",
             "--normal-g", "0", "--lateral-g", "0", "--roll-rad-per-s", "0", "--target-speed-mps", "6", "--accel-limit-mps2", "1");
         const keyed = await write("keyed", "key", "set", "base", "0", "roll", "80", "0", "hold");
-        await write("created", "roll", "create", "keyed", "20", "40", "--receipt", "create.json");
+        const created = await write("created", "roll", "create", "keyed", "20", "40", "--receipt", "create.json");
         expect(ok("undo", "created", "create.json")).toBe(keyed);
         expect(ok("solve", "created")).toBe(ok("solve", "keyed"));
-        await write("dest", "roll", "set", "created", "20", "2");
-        await write("upstream", "key", "set", "dest", "0", "roll", "0", "1", "hold");
-        const moved = await write("moved", "roll", "move", "upstream", "20", "30");
+        await write("dest", "roll", "set", "created", "20", "2", "--receipt", "set.json");
+        expect(ok("undo", "dest", "set.json")).toBe(created);
+        const upstream = await write("upstream", "key", "set", "dest", "0", "roll", "0", "1", "hold");
+        const moved = await write("moved", "roll", "move", "upstream", "20", "30", "--receipt", "move.json");
+        expect(ok("undo", "moved", "move.json")).toBe(upstream);
         const resized = await write("resized", "roll", "resize", "moved", "30", "end", "60", "--receipt", "resize.json");
         expect(ok("undo", "resized", "resize.json")).toBe(moved);
+        const resizeReceipt = await Bun.file(join(cwd, "resize.json")).json();
+        for (const patch of [{ destination: 3 }, { start: 25, end: 54 }]) {
+            await Bun.write(join(cwd, "malformed.json"), JSON.stringify({ ...resizeReceipt,
+                before: { ...resizeReceipt.before, ...patch },
+            }));
+            const result = run("undo", "resized", "malformed.json");
+            expect(result.stdout.toString()).toBe("");
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr.toString()).toContain("roll transition receipt: malformed inverse");
+        }
         await write("deleted", "roll", "delete", "resized", "30", "--receipt", "delete.json");
         expect(ok("undo", "deleted", "delete.json")).toBe(resized);
         expect(JSON.parse(ok("roll", "inspect", "resized", "30"))).toMatchObject({ tick: 30, rollRadPerSecond: 1 });
