@@ -40,7 +40,7 @@ The original completes at tick 100 at `(0, 0, −6)` m. The edited ride retains 
 
 Cubic bias changes when the target approaches its destination, not when it arrives. Positive bias brings a braking target lower sooner; omit the bias or set it to zero for symmetric easing. `target inspect` samples the prescription without solving the ride.
 
-An upstream edit changes the transition’s incoming target, not the speed stored at a custom key. Move the transition to shift all its keys by the same number of ticks. A transition with interior keys cannot be resized.
+An upstream edit changes the transition’s incoming target, not the speed stored at a custom key. Move the transition to shift all its keys by the same number of ticks. Resizing keeps each key at the same fraction of the transition’s duration. If any key would fall between ticks, the edit fails without rounding or merging keys.
 
 Moving or resizing a transition preserves its destination and leaves neighboring edits at their authored ticks. A move can land inside another span, where it inherits the incoming target; its final bounds cannot touch or straddle a seam.
 
