@@ -136,6 +136,27 @@ test("interior keys add local linear residuals to a live seed", () => {
         expect(trajectory.header.endTick).toBe(100);
         expect(tickAt(trajectory, 100).distance).toBeCloseTo(distance, 5);
     }
+    for (const [edge, tick, newStart, newEnd, offsets, distance] of [
+        ["right", 36, 20, 36, [4, 8, 12], 6.375],
+        ["right", 24, 20, 24, [1, 2, 3], 6.3075],
+        ["left", 12, 12, 28, [4, 8, 12], 6.375],
+        ["left", 24, 24, 28, [1, 2, 3], 6.3075],
+    ] as const) {
+        const { document, undo } = resizeTargetTransition(reopened, { start, edge, tick });
+        const saved = openRide(saveRide(document));
+        const values = [6.5, 7.25, 6.5];
+        expect(saved).toEqual(validateRide({ ...raw, targetTransitions: [{ ...entry, start: newStart, end: newEnd,
+            keys: offsets.map((offset, i) => ({ offset, value: values[i] })),
+        }, neighbor] }));
+        expect(offsets.map(offset => targetAt(saved, newStart + offset))).toEqual(values);
+        expect(undoTargetTransition(saved, JSON.parse(JSON.stringify(undo)))).toEqual(reopened);
+        const { trajectory, refusal } = solveRide(saved);
+        expect(refusal).toBeUndefined();
+        expect(tickAt(trajectory, 100).distance).toBeCloseTo(distance, 5);
+    }
+    for (const tick of [30, 23]) {
+        expect(() => resizeTargetTransition(reopened, { start, edge: "right", tick })).toThrow("integer tick");
+    }
     const upstream = { span: 0, property: "target", key: { tick: 10, value: 8, ease: "hold" } } as const;
     const changed = setKey(reopened, upstream).document;
     expect([20, 22, 24, 26, 28].map(tick => targetAt(changed, tick))).toEqual([8, 6.5, 7.25, 6.5, 6]);
@@ -174,7 +195,6 @@ test("interior key schema and receipts reject malformed or stale edits", () => {
     expect(() => undoTargetTransition(keyed, { ...edit.undo, keys: [key, key] })).toThrow("malformed inverse");
     expect(() => undoTargetTransition(keyed, setTargetDestination(source, { start, destination: 6 }).undo))
         .toThrow("do not match");
-    expect(() => resizeTargetTransition(keyed, { start, edge: "right", tick: 30 })).toThrow("interior keys");
     const moved = moveTargetTransition(keyed, { start, newStart: 30 });
     expect(targetAt(moved.document, 34)).toBe(7);
     expect(targetAt(moved.document, 24)).toBe(6);
@@ -188,6 +208,44 @@ test("interior key schema and receipts reject malformed or stale edits", () => {
             expect(() => undoTargetTransition(stale, undo)).toThrow("do not match");
         }
     }
+});
+
+test("keyed bounds undo matches pins and checks the restored placement", () => {
+    const custom = setTargetShape(createTargetTransition(openRide(text), { start: 20, end: 28 }).document,
+        { start: 20, shape: "custom" }).document;
+    const source = setTargetKey(custom, { start: 20, tick: 24, value: 7 }).document;
+    const { document, undo } = resizeTargetTransition(source, { start: 20, edge: "left", tick: 24 });
+    const stale = setTargetKey(document, { start: 24, tick: 26, value: 8 }).document;
+    expect(() => undoTargetTransition(stale, undo)).toThrow("do not match");
+    expect(() => undoTargetTransition(document, { ...undo, previousStart: 21 })).toThrow("integer tick");
+    const blocker = keyAt("target", 22, 8);
+    expect(() => undoTargetTransition(setKey(document, blocker).document, undo)).toThrow("target key");
+    expect(() => resizeTargetTransition(setKey(document, blocker).document, { start: 24, edge: "left", tick: 20 }))
+        .toThrow("target key");
+    const impossible = setKey(source, keyAt("normal", 25, -1)).document;
+    const resized = resizeTargetTransition(impossible, { start: 20, edge: "right", tick: 36 });
+    const saved = openRide(saveRide(resized.document));
+    expect(solveRide(saved).refusal).toMatchObject({ tick: 25, reason: "unsatisfiable" });
+    expect(undoTargetTransition(saved, resized.undo)).toEqual(impossible);
+});
+
+test("keyed resize uses exact arithmetic near the tick limit without solving", () => {
+    const base = openRide(text);
+    const duration = 2 ** 52;
+    const start = 1;
+    const entry = { start, end: start + duration, destination: 6, shape: "custom", seed: [0, 0, 0.5, 1, 1] };
+    const raw = { ...base, version: 2, spans: [{ ...base.spans[0], end: Number.MAX_SAFE_INTEGER }] };
+    const source = validateRide({ ...raw, targetTransitions: [{ ...entry, keys: [{ offset: duration - 1, value: 7 }] }] });
+    // (d - 1)(d + 1)/d = d - 1/d, which rounds to d in Number arithmetic.
+    expect(() => resizeTargetTransition(source, { start, edge: "right", tick: start + duration + 1 }))
+        .toThrow("integer tick");
+    expect(() => resizeTargetTransition(source, { start, edge: "right", tick: 2 ** 53 })).toThrow("safe integer");
+    expect(() => resizeTargetTransition(source, { start, edge: "left", tick: -1 })).toThrow("safe integer");
+    expect(() => resizeTargetTransition(source, { start, edge: "right", tick: start })).toThrow("end after start");
+    const exact = validateRide({ ...raw, targetTransitions: [{ ...entry, keys: [{ offset: duration / 2, value: 8 }] }] });
+    const resized = resizeTargetTransition(exact, { start, edge: "right", tick: Number.MAX_SAFE_INTEGER - 2 });
+    expect(resized.undo.keys).toEqual([{ offset: 2 ** 52 - 2, value: 8 }]);
+    expect(undoTargetTransition(openRide(saveRide(resized.document)), resized.undo)).toEqual(exact);
 });
 
 test("target inspection is limited to the selected transition's inclusive bounds", () => {

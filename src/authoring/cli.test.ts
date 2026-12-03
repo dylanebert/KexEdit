@@ -446,7 +446,15 @@ test("CLI replays an interior key receipt against the reopened custom target", a
         reject("EEXIST", "target", "key", keyed, "20", "24", "8", "--receipt", receipt);
         await Bun.write(stale, output("target", "key", keyed, "20", "24", "8"));
         reject("do not match", "undo", stale, receipt);
-        reject("interior keys", "target", "resize", keyed, "20", "end", "30");
+        const boundsReceipt = join(dir, "bounds.json");
+        reject("integer tick", "target", "resize", keyed, "20", "end", "23", "--receipt", boundsReceipt);
+        expect(await Bun.file(boundsReceipt).exists()).toBe(false);
+        const resized = join(dir, "resized.json");
+        await Bun.write(resized, output("target", "resize", keyed, "20", "end", "36", "--receipt", boundsReceipt));
+        expect(JSON.parse(output("target", "inspect", resized, "20", "28"))).toMatchObject({
+            transition: { end: 36, keys: [{ offset: 8, value: 7 }] }, targetMps: 7,
+        });
+        expect(output("undo", resized, boundsReceipt)).toBe(await Bun.file(keyed).text());
     } finally {
         await rm(dir, { recursive: true, force: true });
     }

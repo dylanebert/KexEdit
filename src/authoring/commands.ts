@@ -195,9 +195,28 @@ export function setTargetKey(source: RideDocument, { start, tick, value }: { sta
     return { document: replaceTransition(selected, transition), undo };
 }
 
+function retimeTarget(previous: TargetTransition, start: number, end: number): TargetTransition {
+    const transition = { ...previous, start, end };
+    if (!previous.keys) return transition;
+    if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end < 0)
+        throw new Error("target bounds: expected nonnegative safe integer ticks");
+    if (end <= start) throw new Error("target bounds: expected end after start");
+    const oldDuration = previous.end - previous.start;
+    const duration = end - start;
+    if (duration === oldDuration) return transition;
+    // Even safe tick counts can produce an inexact Number product or quotient.
+    const divisor = BigInt(oldDuration);
+    const scale = BigInt(duration);
+    return { ...transition, keys: previous.keys.map(({ offset, value }) => {
+        const product = BigInt(offset) * scale;
+        if (product % divisor !== 0n) throw new Error("target bounds: pin would not land on an integer tick");
+        return { offset: Number(product / divisor), value };
+    }) };
+}
+
 function setTargetBounds(selected: ReturnType<typeof selectTransition>, start: number, end: number) {
     const previous = selected.document.targetTransitions[selected.index];
-    const transition = { ...previous, start, end };
+    const transition = retimeTarget(previous, start, end);
     const undo: TargetBoundsUndo = { kind: "set-target-bounds", ...transition,
         previousStart: previous.start, previousEnd: previous.end };
     return { document: replaceTransition(selected, transition), undo };
@@ -210,11 +229,10 @@ export function moveTargetTransition(source: RideDocument, { start, newStart }: 
     return setTargetBounds(selected, newStart, newStart + (previous.end - previous.start));
 }
 
-/** Set one edge tick, leaving the opposite edge and destination unchanged. */
+/** Set one edge tick; preserve the opposite edge and scale pin offsets exactly or reject the edit. */
 export function resizeTargetTransition(source: RideDocument, { start, edge, tick }: ResizeTargetTransition) {
     const selected = selectTransition(source, start);
     const previous = selected.document.targetTransitions[selected.index];
-    if (previous.keys) throw new Error("target resize: cannot resize a transition with interior keys");
     if (edge === "left") return setTargetBounds(selected, tick, previous.end);
     if (edge === "right") return setTargetBounds(selected, start, tick);
     throw new Error("edge: expected left or right");
@@ -318,8 +336,7 @@ function readTargetTransitionUndo(value: unknown): TargetTransitionUndo {
     }
     if (kind === "set-target-bounds") {
         if (typeof previousStart !== "number" || !Number.isSafeInteger(previousStart) || previousStart < 0 ||
-            typeof previousEnd !== "number" || !Number.isSafeInteger(previousEnd) || previousEnd <= previousStart ||
-            (pins && previousEnd - previousStart !== end - start))
+            typeof previousEnd !== "number" || !Number.isSafeInteger(previousEnd) || previousEnd <= previousStart)
             throw malformed();
         return { kind, ...transition, previousStart, previousEnd };
     }
@@ -340,11 +357,11 @@ export function undoTargetTransition(source: RideDocument, receipt: unknown): Ri
             const current = selected.document.targetTransitions[selected.index];
             return replaceTransition(selected, changeTargetKey(current, undo.offset, undo.previousValue));
         }
-        case "set-target-bounds": return replaceTransition(matchTransition(source, undo), {
-            start: undo.previousStart, end: undo.previousEnd, destination: undo.destination,
-            ...(undo.shape ? { shape: undo.shape } : {}), ...(undo.bias ? { bias: undo.bias } : {}),
-            ...(undo.seed ? { seed: undo.seed } : {}), ...(undo.keys ? { keys: undo.keys } : {}),
-        });
+        case "set-target-bounds": {
+            const selected = matchTransition(source, undo);
+            const current = selected.document.targetTransitions[selected.index];
+            return replaceTransition(selected, retimeTarget(current, undo.previousStart, undo.previousEnd));
+        }
         case "set-target-shape": return replaceTransition(matchTransition(source, undo), {
             start: undo.start, end: undo.end, destination: undo.destination,
             ...(undo.previousShape ? { shape: undo.previousShape } : {}),
