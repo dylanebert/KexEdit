@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises";
+import { link, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { tickAt } from "../trajectory/trajectory";
 import { editRollTransition, inspectRollTransition, undoRollTransition } from "./roll-transition";
 import { createForceDrivenRide, createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, replaceSavedEnergy,
@@ -6,6 +7,7 @@ import { createForceDrivenRide, createTargetTransition, deleteTargetTransition, 
     undoSavedEnergy, undoSavedKey, undoSavedRate, undoSavedSpanParameter, undoTargetTransition } from "./commands";
 import { isParameter, isTargetShape, openEditableSavedRide, openRide, openSavedRide, type SavedRideDocument, saveRide, solveRide } from "./document";
 import { isRevision, liveMutation, liveSnapshot } from "./live-client";
+import { commitRetime, previewRetime, type RetimeAddress, undoRetime } from "./retime";
 
 function numberArg(text: string, name: string): number {
     const value = Number(text);
@@ -98,6 +100,34 @@ function rollTick(text: string, label: string): number {
     return value;
 }
 
+function retimeAddress(text: string): RetimeAddress {
+    const match = /^(target|roll):([0-9]+)$/.exec(text);
+    const start = Number(match?.[2]);
+    if (!match || !Number.isSafeInteger(start)) throw new Error("retime: expected target:START or roll:START in safe integer ticks");
+    return { lane: match[1] === "target" ? "target" : "roll", start };
+}
+
+async function publishReceipt(path: string, receipt: unknown): Promise<void> {
+    const staging = await mkdtemp(join(dirname(path), ".retime-"));
+    try {
+        const file = join(staging, "receipt.json");
+        await writeFile(file, `${JSON.stringify(receipt)}\n`, { mode: 0o600 });
+        // Publish only the complete receipt, without replacing any existing path.
+        await link(file, path);
+    } finally {
+        await rm(staging, { recursive: true, force: true }).catch(() => {});
+    }
+}
+
+async function readEditJson(path: string, label: string): Promise<unknown> {
+    const text = await Bun.file(path).text();
+    try {
+        return JSON.parse(text);
+    } catch {
+        throw new Error(`${label}: malformed JSON`);
+    }
+}
+
 async function run(argv: string[]): Promise<Result> {
     if (argv.length === 1 && argv[0] === "--help") return { stdout: help };
     if (argv.length === 5 && argv[0] === "live" && argv[1] === "serve" && argv[3] === "--handle") {
@@ -109,9 +139,24 @@ async function run(argv: string[]): Promise<Result> {
     if (argv[0] === "live") return runLive(argv.slice(1));
     const [verb, ...rest] = argv;
     if (verb === "create") return createRide(rest);
-    const grouped = verb === "target" || verb === "roll" || verb === "key" || verb === "rates" || verb === "energy" || verb === "span";
+    const grouped = verb === "target" || verb === "roll" || verb === "key" || verb === "rates" || verb === "energy" || verb === "span" || verb === "retime";
     const action = grouped ? rest[0] : undefined;
     const [file, ...args] = grouped ? rest.slice(1) : rest;
+    if (verb === "retime" && file) {
+        if (action === "preview" && args.length >= 2) {
+            if (!/^[+-]?[0-9]+$/.test(args[0])) throw new Error("retime: expected a signed decimal tick offset");
+            const source = openSavedRide(await Bun.file(file).text());
+            return { stdout: `${JSON.stringify(previewRetime(source, Number(args[0]), args.slice(1).map(retimeAddress)), null, 2)}\n` };
+        }
+        const receipt = receiptArg(args, 1);
+        if (action === "commit" && (args.length === 1 || receipt)) {
+            const source = openSavedRide(await Bun.file(file).text());
+            const { document, undo } = commitRetime(source, await readEditJson(args[0], "retime plan"));
+            const stdout = `${JSON.stringify(document, null, 2)}\n`;
+            if (receipt) await publishReceipt(receipt, undo);
+            return { stdout };
+        }
+    }
     if (verb === "solve" && file && args.length === 0) {
         const source = openSavedRide(await Bun.file(file).text());
         return solve(source);
@@ -210,14 +255,9 @@ async function run(argv: string[]): Promise<Result> {
     }
     if (verb === "undo" && file && args.length === 1) {
         const source = openSavedRide(await Bun.file(file).text());
-        const text = await Bun.file(args[0]).text();
-        let receipt: unknown;
-        try {
-            receipt = JSON.parse(text);
-        } catch {
-            throw new Error("receipt: malformed JSON");
-        }
+        const receipt = await readEditJson(args[0], "receipt");
         const kind = receipt !== null && typeof receipt === "object" && "kind" in receipt ? receipt.kind : undefined;
+        if (kind === "retime-batch") return { stdout: `${JSON.stringify(undoRetime(source, receipt), null, 2)}\n` };
         if (kind === "set-span-parameter") return { stdout: saveRide(undoSavedSpanParameter(source, receipt)) };
         if (source.version === 4) throw new Error("span receipt: expected a span parameter inverse for a version 4 ride");
         if (kind === "replace-energy") return { stdout: saveRide(undoSavedEnergy(source, receipt)) };

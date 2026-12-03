@@ -242,42 +242,47 @@ function readRollTransitions(value: unknown, spans: readonly RideSpan[]): RollTr
     });
 }
 
+/** Read one target entry; placement is validated against the ride separately. */
+export function readTargetTransition(value: unknown, at: string): TargetTransition {
+    const names = ["start", "end", "destination"];
+    const record = object(value, at);
+    if (Object.hasOwn(record, "shape")) names.push("shape");
+    if (Object.hasOwn(record, "bias")) names.push("bias");
+    if (Object.hasOwn(record, "seed")) names.push("seed");
+    const hasKeys = Object.hasOwn(record, "keys");
+    if (hasKeys) names.push("keys");
+    const entry = fields(record, at, names);
+    const { shape, bias, seed } = entry;
+    if (Object.hasOwn(entry, "shape") && !isTargetShape(shape)) invalid(`${at}.shape`, "expected linear, cubic or custom");
+    if (shape === "custom") {
+        if (!isTargetSeed(seed)) invalid(`${at}.seed`, "expected [0, a, b, c, 1] with controls in [0, 1]");
+    } else if (Object.hasOwn(entry, "seed")) invalid(`${at}.seed`, "requires custom shape");
+    if (Object.hasOwn(entry, "bias")) {
+        if (shape !== "cubic") invalid(`${at}.bias`, "requires explicit cubic shape");
+        if (!isTargetBias(bias)) invalid(`${at}.bias`, "expected a finite number in [-1, 1]");
+    }
+    const { start, end } = readTransitionBounds(entry, at);
+    let pins: TargetKey[] | undefined;
+    if (hasKeys) {
+        if (shape !== "custom" || !isTargetKeys(entry.keys, end - start))
+            invalid(`${at}.keys`, "expected custom shape with ordered interior integer offsets and finite values");
+        pins = entry.keys.map(({ offset, value }) => ({ offset, value }));
+    }
+    return { start, end, destination: finite(entry.destination, `${at}.destination`),
+        ...(isTargetShape(shape) ? { shape } : {}), ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}),
+        ...(isTargetSeed(seed) ? { seed: [...seed] } : {}),
+        ...(pins ? { keys: pins } : {}) };
+}
+
 function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): TargetTransition[] {
     if (!Array.isArray(value)) invalid("targetTransitions", "expected an array");
     let previousEnd = -1;
     return Array.from(value, (item, i) => {
         const at = `targetTransitions[${i}]`;
-        const names = ["start", "end", "destination"];
-        const record = object(item, at);
-        if (Object.hasOwn(record, "shape")) names.push("shape");
-        if (Object.hasOwn(record, "bias")) names.push("bias");
-        if (Object.hasOwn(record, "seed")) names.push("seed");
-        const hasKeys = Object.hasOwn(record, "keys");
-        if (hasKeys) names.push("keys");
-        const entry = fields(record, at, names);
-        const { shape, bias, seed } = entry;
-        if (Object.hasOwn(entry, "shape") && !isTargetShape(shape)) invalid(`${at}.shape`, "expected linear, cubic or custom");
-        if (shape === "custom") {
-            if (!isTargetSeed(seed)) invalid(`${at}.seed`, "expected [0, a, b, c, 1] with controls in [0, 1]");
-        } else if (Object.hasOwn(entry, "seed")) invalid(`${at}.seed`, "requires custom shape");
-        if (Object.hasOwn(entry, "bias")) {
-            if (shape !== "cubic") invalid(`${at}.bias`, "requires explicit cubic shape");
-            if (!isTargetBias(bias)) invalid(`${at}.bias`, "expected a finite number in [-1, 1]");
-        }
-        const bounds = readTransitionBounds(entry, at);
-        const { start, end } = bounds;
-        let pins: TargetKey[] | undefined;
-        if (hasKeys) {
-            if (shape !== "custom" || !isTargetKeys(entry.keys, end - start))
-                invalid(`${at}.keys`, "expected custom shape with ordered interior integer offsets and finite values");
-            pins = entry.keys.map(({ offset, value }) => ({ offset, value }));
-        }
-        checkTransitionPlacement(bounds, at, spans, "target", previousEnd);
-        previousEnd = end;
-        return { start, end, destination: finite(entry.destination, `${at}.destination`),
-            ...(isTargetShape(shape) ? { shape } : {}), ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}),
-            ...(isTargetSeed(seed) ? { seed: [...seed] } : {}),
-            ...(pins ? { keys: pins } : {}) };
+        const entry = readTargetTransition(item, at);
+        checkTransitionPlacement(entry, at, spans, "target", previousEnd);
+        previousEnd = entry.end;
+        return entry;
     });
 }
 
