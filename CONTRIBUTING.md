@@ -39,7 +39,9 @@ bun run kexedit create force driven \
 bun run kexedit solve "$ride"
 ```
 
-Creation validates the document without solving it. To compare the bundled horizontal straight with a copy that requests −1 g of normal force at tick 25:
+Creation validates the document without solving it. On a force/driven ride, `roll create` starts a transition at the incoming roll rate. `roll set` sets its destination in rad/s about local forward (−Z), not a bank angle. The destination holds until the next roll change or span boundary.
+
+To compare the bundled horizontal straight with a copy that requests −1 g of normal force at tick 25:
 
 ```bash
 bun run kexedit solve src/authoring/straight.ride.json
