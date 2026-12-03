@@ -1,8 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
 import { createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, replaceSavedEnergy,
-    resizeTargetTransition, setSavedKey, setSavedRate, setTargetDestination, setTargetKey, setTargetShape, undoSavedEnergy,
-    undoSavedKey, undoSavedRate, undoTargetTransition } from "./commands";
+    resizeTargetTransition, setSavedKey, setSavedRate, setSavedSpanParameter, setTargetDestination, setTargetKey, setTargetShape,
+    undoSavedEnergy, undoSavedKey, undoSavedRate, undoSavedSpanParameter, undoTargetTransition } from "./commands";
 import { isParameter, isTargetShape, openEditableSavedRide, openRide, openSavedRide, type SavedRideDocument, saveRide, solveRide } from "./document";
 import { isRevision, liveMutation, liveSnapshot } from "./live-client";
 
@@ -36,7 +36,7 @@ async function run(argv: string[]): Promise<Result> {
     }
     if (argv[0] === "live") return runLive(argv.slice(1));
     const [verb, ...rest] = argv;
-    const grouped = verb === "target" || verb === "key" || verb === "rates" || verb === "energy";
+    const grouped = verb === "target" || verb === "key" || verb === "rates" || verb === "energy" || verb === "span";
     const action = grouped ? rest[0] : undefined;
     const [file, ...args] = grouped ? rest.slice(1) : rest;
     if (verb === "solve" && file && args.length === 0) {
@@ -62,6 +62,14 @@ async function run(argv: string[]): Promise<Result> {
             const [span, component, rate] = args;
             const source = openEditableSavedRide(await Bun.file(file).text());
             return savedEdit(setSavedRate(source, numberArg(span, "span"), component, numberArg(rate, "rate")), receipt);
+        }
+    }
+    if (verb === "span" && action === "set" && file) {
+        const receipt = receiptArg(args, 3);
+        if (args.length === 3 || receipt) {
+            const [span, parameter, value] = args;
+            const source = openSavedRide(await Bun.file(file).text());
+            return savedEdit(setSavedSpanParameter(source, numberArg(span, "span"), parameter, numberArg(value, "value")), receipt);
         }
     }
     if (verb === "key" && action === "set" && file) {
@@ -117,7 +125,7 @@ async function run(argv: string[]): Promise<Result> {
         }
     }
     if (verb === "undo" && file && args.length === 1) {
-        const source = openEditableSavedRide(await Bun.file(file).text());
+        const source = openSavedRide(await Bun.file(file).text());
         const text = await Bun.file(args[0]).text();
         let receipt: unknown;
         try {
@@ -126,6 +134,8 @@ async function run(argv: string[]): Promise<Result> {
             throw new Error("receipt: malformed JSON");
         }
         const kind = receipt !== null && typeof receipt === "object" && "kind" in receipt ? receipt.kind : undefined;
+        if (kind === "set-span-parameter") return { stdout: saveRide(undoSavedSpanParameter(source, receipt)) };
+        if (source.version === 4) throw new Error("span receipt: expected a span parameter inverse for a version 4 ride");
         if (kind === "replace-energy") return { stdout: saveRide(undoSavedEnergy(source, receipt)) };
         if (kind === "set-rate") return { stdout: saveRide(undoSavedRate(source, receipt)) };
         if (source.version === 3) throw new Error("ride document version: body-rates documents are not supported here; expected version 1 or 2");

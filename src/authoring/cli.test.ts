@@ -92,12 +92,70 @@ test("saved handoff CLI separates admission, evaluation and physical refusal", a
         for (const args of [
             ["energy", "replace", original, "free"],
             ["rates", "set", original, "0", "roll", "1"],
-            ["undo", original, join(dir, "absent-receipt.json")],
             ["key", "set", original, "0", "roll", "0", "1", "hold"],
             ["target", "inspect", original, "25"],
             ["target", "create", original, "25", "50"],
             ["live", "serve", original, "--handle", join(dir, "handle.json")],
         ]) reject(1, "ride document version: unsupported version", ...args);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, { timeout: 2000 });
+
+test("saved span CLI writes one parameter and undoes it across reopen", async () => {
+    const original = fileURLToPath(new URL("./geometric-handoff.ride.json", import.meta.url));
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-span-"));
+    const receipt = join(dir, "inverse.json");
+    const edited = join(dir, "edited.json");
+    const restored = join(dir, "restored.json");
+    const set = (file: string, span: string, field: string, value: string, ...flags: string[]) =>
+        ["span", "set", file, span, field, value, ...flags];
+    function output(...args: string[]) {
+        const result = run(...args);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stderr.toString()).toBe("");
+        return result.stdout.toString();
+    }
+    function reject(diagnostic: string, ...args: string[]) {
+        const result = run(...args);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout.toString()).toBe("");
+        expect(result.stderr.toString()).toContain(diagnostic);
+    }
+    try {
+        const bytes = await Bun.file(original).text();
+        const originalSolve = output("solve", original);
+        const roll = output(...set(original, "1", "rollRadPerMeter", "-.06"));
+        expect(roll).toBe(bytes.replace('"rollRadPerMeter": 0.06', '"rollRadPerMeter": -0.06'));
+        await Bun.write(edited, output(...set(original, "2", "normalG", "-10", "--receipt", receipt)));
+        const refused = JSON.parse(output("solve", edited));
+        expect(refused).toMatchObject({ length: 75, endTick: 50, endReason: "unsatisfiable",
+            endpoint: { speed: 10, distance: 5 },
+            refusal: { tick: 50, lane: "forces", reason: "unsatisfiable", quantity: "normal discriminant", need: 0 } });
+        expect(refused.refusal.have).toBeCloseTo(-327.04, 10);
+        const undone = output("undo", edited, receipt);
+        expect(undone).toBe(bytes);
+        await Bun.write(restored, undone);
+        expect(output("solve", restored)).toBe(originalSolve);
+
+        const inverse = await Bun.file(receipt).text();
+        reject("do not match", "undo", original, receipt);
+        reject("expected a version 4 ride", "undo", straight, receipt);
+        reject("not saved by geometry", ...set(original, "1", "rollRadPerSecond", "1"));
+        reject("expected a version 4 ride", ...set(straight, "0", "normalG", "1"));
+        for (const value of ["", "NaN", "1e400"]) {
+            reject("value: expected a finite number", ...set(original, "2", "normalG", value));
+        }
+        reject("EEXIST", ...set(original, "2", "normalG", "-10", "--receipt", receipt));
+        expect(await Bun.file(receipt).text()).toBe(inverse);
+        reject("EEXIST", ...set(original, "2", "normalG", "-10", "--receipt", original));
+        expect(await Bun.file(original).text()).toBe(bytes);
+        await Bun.write(receipt, JSON.stringify({ ...JSON.parse(inverse), previous: "0.21904" }));
+        reject("malformed inverse", "undo", edited, receipt);
+        await Bun.write(receipt, JSON.stringify({ kind: "set-key" }));
+        reject("expected a span parameter inverse", "undo", edited, receipt);
+        await Bun.write(receipt, "{");
+        reject("malformed JSON", "undo", edited, receipt);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }

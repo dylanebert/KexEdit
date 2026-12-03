@@ -95,6 +95,44 @@ function isPlainData(value: unknown): value is Record<string, unknown> {
         });
 }
 
+function savedScalar(parameters: object, parameter: string): number | undefined {
+    return Object.getOwnPropertyDescriptor(parameters, parameter)?.value;
+}
+
+/** Replace one scalar named by the selected saved v4 span; record its inverse without solving. */
+export function setSavedSpanParameter(source: SavedRideDocument, span: number, parameter: string, value: number) {
+    if (source.version !== 4) throw new Error("span set: expected a version 4 ride");
+    const selected = Number.isSafeInteger(span) && span >= 0 ? source.spans[span] : undefined;
+    if (!selected) throw new Error("span set span: expected an existing span index");
+    const { definition, start, end, parameters } = selected;
+    const previous = savedScalar(parameters, parameter);
+    if (previous === undefined) throw new Error(`span set parameter: ${parameter} is not saved by ${definition}`);
+    if (!Number.isFinite(value)) throw new Error("span set value: expected a finite number");
+    const spans = source.spans.slice();
+    spans[span] = { ...selected, parameters: { ...parameters, [parameter]: value } } as typeof selected;
+    return { document: { ...source, spans }, undo: { kind: "set-span-parameter", version: 4, definition,
+        span, start, end, parameter, value, previous } };
+}
+
+/** Restore only the recorded scalar if the saved address and post-edit value still match. */
+export function undoSavedSpanParameter(source: SavedRideDocument, receipt: unknown): SavedRideDocument {
+    const malformed = () => new Error("span receipt: malformed inverse");
+    if (!exactFields(receipt, ["kind", "version", "definition", "span", "start", "end", "parameter", "value", "previous"]) ||
+        !isPlainData(receipt)) throw malformed();
+    const { kind, version, definition, span, start, end, parameter, value, previous } = receipt;
+    if (kind !== "set-span-parameter" || version !== 4 || (definition !== "forces" && definition !== "geometry") ||
+        typeof span !== "number" || !Number.isSafeInteger(span) || span < 0 ||
+        typeof start !== "number" || !Number.isSafeInteger(start) || start < 0 ||
+        typeof end !== "number" || !Number.isSafeInteger(end) || end <= start || typeof parameter !== "string" ||
+        !Number.isFinite(value) || typeof previous !== "number" || !Number.isFinite(previous)) throw malformed();
+    if (source.version !== version) throw new Error("span receipt: expected a version 4 ride");
+    const selected = source.spans[span];
+    if (!selected || selected.definition !== definition || selected.start !== start || selected.end !== end ||
+        savedScalar(selected.parameters, parameter) !== value)
+        throw new Error("span receipt: current span index, definition, bounds or parameter value do not match");
+    return setSavedSpanParameter(source, span, parameter, previous).document;
+}
+
 const rateParameter = {
     pitch: "pitchRadPerSecond",
     yaw: "yawRadPerSecond",
