@@ -119,13 +119,40 @@ async function publishReceipt(path: string, receipt: unknown): Promise<void> {
     }
 }
 
-async function readEditJson(path: string, label: string): Promise<unknown> {
+function receiptKind(value: unknown): unknown {
+    return value !== null && typeof value === "object" && "kind" in value ? value.kind : undefined;
+}
+
+function checkEditMembers(text: string, label: string): void {
+    // JSON.parse has checked the grammar. Walk the original tokens, where repeated names still exist.
+    const objects: Set<string>[] = [];
+    for (let i = 0; i < text.length; i++) {
+        if (text[i] === "{") objects.push(new Set());
+        else if (text[i] === "}") objects.pop();
+        else if (text[i] === '"') {
+            const start = i++;
+            while (text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+            let next = i + 1;
+            while (next < text.length && " \r\n\t".includes(text[next])) next++;
+            if (text[next] !== ":") continue;
+            const name: string = JSON.parse(text.slice(start, i + 1));
+            const members = objects[objects.length - 1];
+            if (members.has(name)) throw new Error(`${label}: duplicate JSON member ${JSON.stringify(name)}`);
+            members.add(name);
+        }
+    }
+}
+
+async function readEditJson(path: string, label: "retime plan" | "receipt"): Promise<unknown> {
     const text = await Bun.file(path).text();
+    let value: unknown;
     try {
-        return JSON.parse(text);
+        value = JSON.parse(text);
     } catch {
         throw new Error(`${label}: malformed JSON`);
     }
+    if (label === "retime plan" || receiptKind(value) === "retime-batch") checkEditMembers(text, label);
+    return value;
 }
 
 async function run(argv: string[]): Promise<Result> {
@@ -256,7 +283,7 @@ async function run(argv: string[]): Promise<Result> {
     if (verb === "undo" && file && args.length === 1) {
         const source = openSavedRide(await Bun.file(file).text());
         const receipt = await readEditJson(args[0], "receipt");
-        const kind = receipt !== null && typeof receipt === "object" && "kind" in receipt ? receipt.kind : undefined;
+        const kind = receiptKind(receipt);
         if (kind === "retime-batch") return { stdout: `${JSON.stringify(undoRetime(source, receipt), null, 2)}\n` };
         if (kind === "set-span-parameter") return { stdout: saveRide(undoSavedSpanParameter(source, receipt)) };
         if (source.version === 4) throw new Error("span receipt: expected a span parameter inverse for a version 4 ride");

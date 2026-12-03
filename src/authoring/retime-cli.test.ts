@@ -41,6 +41,23 @@ test("public retime previews, commits and undoes one saved batch", async () => {
         expect(committed).toBe(saveRide(openRide(committed)));
         expect(JSON.parse(ok("roll", "inspect", "committed", "50")).rollRadPerSecond).toBe(0.25);
         expect(ok("undo", "committed", "receipt")).toBe(canonical);
+        const receipt = await file("receipt").text();
+        for (const [name, text] of [["plan", planned], ["receipt", receipt]]) {
+            const { changes } = JSON.parse(text);
+            // Both selections are valid on their own. Ordinary JSON.parse silently picks the second.
+            const ambiguous = text.replace('"changes"', `"changes":${JSON.stringify(changes.slice(-1))},"changes"`);
+            const escapedNested = text.replace('"destination"', '"desti\\u006eation":0,"destination"');
+            for (const [bad, key] of [[ambiguous, "changes"], [escapedNested, "destination"]]) {
+                await Bun.write(file(`duplicate-${name}`), bad);
+                const args = name === "plan"
+                    ? ["retime", "commit", "source", "duplicate-plan", "--receipt", "rejected"]
+                    : ["undo", "committed", "duplicate-receipt"];
+                refuse(`duplicate JSON member "${key}"`, ...args);
+            }
+        }
+        const sibling = ok("key", "set", "committed", "0", "normal", "55", "0.9", "hold");
+        await Bun.write(file("sibling"), sibling);
+        expect(ok("undo", "sibling", "receipt")).toBe(ok("key", "set", "source", "0", "normal", "55", "0.9", "hold"));
         refuse("stale plan", "retime", "commit", "committed", "plan", "--receipt", "rejected");
         plan.changes[1].after.transition.shape = "linear";
         await Bun.write(file("bad-plan"), JSON.stringify(plan));
