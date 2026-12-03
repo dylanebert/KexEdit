@@ -56,23 +56,35 @@ test("an unknown key member does not publish, advance revision or consume undo",
     expect(live.undo(2)).toEqual({ status: "empty", revision: 2 });
 });
 
-test("a changing tick getter publishes only the addressed key replacement and its undo", () => {
+test.each([false, true])("a tick getter is rejected without changing live state (unknown member: %s)", extra => {
     const initial = openRide(straight);
     initial.spans[0].normal.push({ tick: 25, value: 2, ease: "hold" }, { tick: 40, value: 3, ease: "hold" });
     const live = createLiveDocument(initial);
     const observed: LiveSnapshot[] = [];
     live.subscribe(snapshot => observed.push(snapshot));
-    let reads = 0;
-    expect(live.edit(0, { kind: "set-key", span: 0, property: "normal",
-        key: { get tick() { return reads++ === 0 ? 25 : 30; }, value: 4, ease: "linear" } }))
-        .toMatchObject({ status: "committed", revision: 1 });
+    const edit = { kind: "set-key", span: 0, property: "normal",
+        key: JSON.parse('{"tick":25,"value":4,"ease":"linear"}') } as const;
+    expect(live.edit(0, edit)).toMatchObject({ status: "committed", revision: 1 });
     expect(observed.map(snapshot => snapshot.document.spans[0].normal)).toEqual([[
         initial.spans[0].normal[0], { tick: 25, value: 4, ease: "linear" }, initial.spans[0].normal[2],
     ]]);
-    expect(reads).toBe(1);
+    const before = live.snapshot();
+    let reads = 0;
+    const key = {
+        get tick() { reads++; Reflect.deleteProperty(this, "easing"); return 25; },
+        value: 5,
+        ease: "hold" as const,
+        ...(extra ? { easing: "linear" } : {}),
+    };
+    expect(live.edit(1, { ...edit, key })).toMatchObject({ status: "invalid", revision: 1 });
+    expect(reads).toBe(0);
+    expect(Object.hasOwn(key, "easing")).toBe(extra);
+    expect(live.snapshot()).toEqual(before);
+    expect(observed).toEqual([before]);
     expect(live.undo(1)).toMatchObject({ status: "committed", revision: 2 });
     expect(observed.map(snapshot => snapshot.revision)).toEqual([1, 2]);
     expect(saveRide(observed[1].document)).toBe(saveRide(initial));
+    expect(live.undo(2)).toEqual({ status: "empty", revision: 2 });
 });
 
 test("physical refusal commits independently of solving; shared undo recovers the straight", () => {

@@ -31,11 +31,33 @@ function changeKey(source: RideDocument, { span, property }: KeyLane, tick: numb
     return validateRide({ ...source, spans });
 }
 
-/** Set one authored key without mutating the source; return the data needed to undo it. */
+function snapshotKey(key: RideKey): RideKey {
+    if (!key || typeof key !== "object" || Array.isArray(key))
+        throw new Error("set-key key: expected a plain data object");
+    const prototype = Object.getPrototypeOf(key);
+    if (prototype !== Object.prototype && prototype !== null)
+        throw new Error("set-key key: expected a plain data object");
+
+    const descriptors = Object.getOwnPropertyDescriptors(key);
+    const names = ["tick", "value", "ease"] as const;
+    for (const name of Reflect.ownKeys(descriptors)) {
+        if (name !== "tick" && name !== "value" && name !== "ease")
+            throw new Error(`set-key key.${String(name)}: unknown member`);
+    }
+    for (const name of names) {
+        if (!Object.hasOwn(descriptors, name)) throw new Error(`set-key key.${name}: missing member`);
+        const descriptor = descriptors[name];
+        if (!Object.hasOwn(descriptor, "value") || !descriptor.enumerable)
+            throw new Error(`set-key key.${name}: expected an enumerable data property`);
+    }
+    // changeKey validates the captured values against the ride schema.
+    return { tick: descriptors.tick.value, value: descriptors.value.value, ease: descriptors.ease.value } as RideKey;
+}
+
+/** Set one plain-data key without mutating the source; return the data needed to undo it. */
 export function setKey(source: RideDocument, { span, property, key }: SetKey) {
     const lane = { span, property };
-    // Snapshot once but keep unknown JSON members for validateRide to reject.
-    const authoredKey = { ...key };
+    const authoredKey = snapshotKey(key);
     const document = changeKey(source, lane, authoredKey.tick, authoredKey);
     const previous = source.spans[span][property].find(item => item.tick === authoredKey.tick);
     const undo: SetKeyUndo = { ...lane, tick: authoredKey.tick,

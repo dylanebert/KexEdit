@@ -279,16 +279,14 @@ test("set-key inserts in tick order and undo removes only the insertion", () => 
     expect(saveRide(undoSetKey(document, undo))).toBe(text);
 });
 
-test("set-key reads the addressed tick once for replacement and its inverse", () => {
+test("set-key replaces only the addressed JSON key and undoes the replacement", () => {
     const source = openRide(text);
     source.spans[0].normal.push({ tick: 25, value: 2, ease: "hold" }, { tick: 40, value: 3, ease: "hold" });
-    let reads = 0;
     const { document, undo } = setKey(source, { span: 0, property: "normal",
-        key: { get tick() { return reads++ === 0 ? 25 : 30; }, value: 4, ease: "linear" } });
+        key: JSON.parse('{"tick":25,"value":4,"ease":"linear"}') });
     expect(document.spans[0].normal).toEqual([
         source.spans[0].normal[0], { tick: 25, value: 4, ease: "linear" }, source.spans[0].normal[2],
     ]);
-    expect(reads).toBe(1);
     expect(undo).toMatchObject({ tick: 25, previous: { value: 2, ease: "hold" } });
     expect(saveRide(undoSetKey(document, undo))).toBe(saveRide(source));
 });
@@ -320,9 +318,28 @@ test("set-key rejects a nonexistent span, a tick outside the span, and an invali
     expect(() => setKey(source, { span: 0, property: "accel", key })).toThrow("value");
 });
 
-test("set-key rejects unknown key members", () => {
-    const key = { tick: 25, value: -1, ease: "hold", easing: "linear" } as const;
-    expect(() => setKey(openRide(text), { span: 0, property: "normal", key })).toThrow("easing: unknown member");
+test("set-key rejects unknown and missing key members", () => {
+    const source = openRide(text);
+    const apply = (key: Parameters<typeof setKey>[1]["key"]) => setKey(source, { span: 0, property: "normal", key });
+    expect(() => apply(JSON.parse('{"tick":25,"value":-1,"ease":"hold","easing":"linear"}')))
+        .toThrow("easing: unknown member");
+    expect(() => apply(JSON.parse('{"tick":25,"value":-1}'))).toThrow("ease: missing member");
+});
+
+test.each([false, true])("set-key rejects a tick getter without reading it (unknown member: %s)", extra => {
+    const source = openRide(text);
+    let reads = 0;
+    const key = {
+        get tick() { reads++; Reflect.deleteProperty(this, "easing"); return 25; },
+        value: -1,
+        ease: "hold" as const,
+        ...(extra ? { easing: "linear" } : {}),
+    };
+    expect(() => setKey(source, { span: 0, property: "normal", key }))
+        .toThrow(extra ? "easing: unknown member" : "tick: expected an enumerable data property");
+    expect(reads).toBe(0);
+    expect(Object.hasOwn(key, "easing")).toBe(extra);
+    expect(saveRide(source)).toBe(text);
 });
 
 const keyAt = (property: "target" | "accel" | "normal", tick: number, value: number, ease: "hold" | "linear" = "hold") =>
