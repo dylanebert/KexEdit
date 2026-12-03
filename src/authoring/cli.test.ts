@@ -72,6 +72,28 @@ test("create saves a vertical straight and a refusing prescription without a sou
     }
 });
 
+test("create accepts positive decimal durations through the safe integer boundary without solving", () => {
+    for (const ticks of [1, Number.MAX_SAFE_INTEGER]) {
+        const args = createArgs();
+        args[args.indexOf("--duration-ticks") + 1] = String(ticks);
+        const result = run(...args);
+        expect(result.exitCode).toBe(0);
+        expect(result.stderr.toString()).toBe("");
+        expect(openRide(result.stdout.toString()).spans[0].end).toBe(ticks);
+    }
+});
+
+test("create rejects fractional, unsafe or non-decimal durations without stdout", () => {
+    for (const ticks of ["100.000000000000001", "1.5", "9007199254740992", "0", "-1", "1e2", "0x64"]) {
+        const args = createArgs();
+        args[args.indexOf("--duration-ticks") + 1] = ticks;
+        const result = run(...args);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout.toString()).toBe("");
+        expect(result.stderr.toString()).toContain("--duration-ticks: expected a positive safe integer in decimal");
+    }
+});
+
 test("create rejects bad prescriptions, options and operands without stdout", () => {
     const args = createArgs();
     const position = args.indexOf("--position-m");

@@ -51,7 +51,17 @@ function createRide([shape, energy, ...args]: string[]): Result {
         if (values.length !== count || values.some(value => value.startsWith("--"))) {
             throw new Error(`${option}: expected ${count} numeric operand(s)`);
         }
-        options.set(option, values.map(value => numberArg(value, option)));
+        if (option === "--duration-ticks") {
+            const text = values[0];
+            if (!/^[0-9]+$/.test(text)) throw new Error(`${option}: expected a positive safe integer in decimal`);
+            const ticks = Number(text);
+            if (!Number.isSafeInteger(ticks) || ticks <= 0) {
+                throw new Error(`${option}: expected a positive safe integer in decimal`);
+            }
+            options.set(option, [ticks]);
+        } else {
+            options.set(option, values.map(value => numberArg(value, option)));
+        }
         i += count;
     }
     const read = (option: keyof typeof arities) => {
