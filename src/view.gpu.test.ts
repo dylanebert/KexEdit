@@ -5,7 +5,9 @@ import { attachTexture, captureTexture } from "@dylanebert/shallot/rendering";
 import { openGpuApp } from "@dylanebert/shallot/testing/gpu";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { EditorScene, editorWorld } from "./world";
+import { EditorScene, editorWorld, projectRideDocument } from "./world";
+import { openRide } from "./authoring/document";
+import { setKey } from "./authoring/commands";
 import { PathGeometry } from "./path/view";
 import { TrainAppearance } from "./presentation";
 import { readRide } from "./ride";
@@ -135,11 +137,58 @@ test("a new integrated generation updates the retained path without registering 
     const view = world.resource(PathGeometry).get(scene.ride)!;
     if (!world.has(scene.path, Gizmo)) world.add(scene.path, Gizmo, { handle: pathHandle });
     const before = await frame(), asset = view.asset, generation = view.generation;
-    const ride = readRide(world, scene.ride).ride;
+    const ride = readRide(world, scene.ride).ride!;
     ride.setInitial({ ...RIDE_START, position: [2, 0, 0] });
     ride.pass();
     const after = await frame();
     expect(view.generation).toBe(generation + 1);
     expect(view.asset).toBe(asset);
     expect(different(before, after)).toBeGreaterThan(50);
+}, TIMEOUT.gpu);
+
+test("Dawn redraws equal-generation saved projections and clears the retained path at tick zero", async () => {
+    const { world } = app, scene = world.resource(EditorScene);
+    const entities = { ...scene };
+    const view = world.resource(PathGeometry).get(scene.ride)!;
+    const asset = view.asset;
+    world.remove(scene.train, MeshInstance);
+    world.remove(scene.grid, Grid);
+    const gizmos = world.storage(Gizmo);
+    const handle = gizmos.handle.get(scene.path);
+    world.remove(scene.path, Gizmo);
+    const clear = await frame();
+    world.add(scene.path, Gizmo, { handle, width: 2 });
+    const document = openRide(await Bun.file(new URL("./authoring/straight.ride.json", import.meta.url)).text());
+    const refuseAt = (tick: number) => setKey(document, {
+        span: 0, property: "normal", key: { tick, value: -1, ease: "hold" },
+    }).document;
+
+    projectRideDocument(world, document);
+    const full = await frame();
+    const fullRide = view.ride!;
+    expect(fullRide.path().path.header.length).toBeCloseTo(6, 5);
+    const fullCount = asset.segments.count;
+
+    projectRideDocument(world, refuseAt(25));
+    const prefix = await frame();
+    expect(view.ride).not.toBe(fullRide);
+    expect(view.generation).toBe(fullRide.generation());
+    expect(view.ride!.path().path.header.length).toBeCloseTo(1.5, 5);
+    expect(asset.segments.count).toBeLessThan(fullCount);
+    expect(different(full, prefix)).toBeGreaterThan(10);
+
+    projectRideDocument(world, refuseAt(0));
+    const zero = await frame();
+    expect(asset.segments.count).toBe(0);
+    expect(different(prefix, zero)).toBeGreaterThan(10);
+    expect(zero).toEqual(clear);
+
+    projectRideDocument(world, document);
+    expect(await frame()).toEqual(full);
+    expect(asset.segments.count).toBe(fullCount);
+    expect(world.resource(EditorScene)).toBe(scene);
+    expect(scene).toEqual(entities);
+    for (const eid of Object.values(entities)) expect(world.exists(eid)).toBe(true);
+    expect(gizmos.handle.get(scene.path)).toBe(handle);
+    expect(world.resource(PathGeometry).get(scene.ride)?.asset).toBe(asset);
 }, TIMEOUT.gpu);

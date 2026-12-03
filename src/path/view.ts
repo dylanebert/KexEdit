@@ -2,6 +2,7 @@ import { type Plugin, type System } from "@dylanebert/shallot";
 import { drawLine, GizmoAsset, LinesPlugin } from "@dylanebert/shallot/extras";
 import { poseAt, readPath, rotate, type Path } from "./path";
 import { RideExecutions, RideHeader, RidePlugin } from "../ride";
+import type { Ride } from "../trajectory/execution";
 
 export const PATH_BYTES = { chord: 0xebdbb2, lateral: 0xcc241d, normal: 0x6b9d65 } as const;
 
@@ -25,15 +26,22 @@ export function pathGizmo(source: Path, asset = new GizmoAsset()): GizmoAsset {
     return asset;
 }
 
-export const PathGeometry = { create: () => new Map<number, { asset: GizmoAsset; generation: number }>() };
+export const PathGeometry = { create: () => new Map<number, { asset: GizmoAsset; ride?: Ride; generation: number }>() };
 export const PathSyncSystem: System = {
     name: "KexEditPathSync", group: "simulation",
     update(world) {
         for (const [eid, view] of world.resource(PathGeometry)) {
-            const execution = world.resource(RideExecutions).get(eid);
-            if (!execution || view.generation === execution.ride.generation()) continue;
-            const published = execution.ride.path();
+            const ride = world.exists(eid) ? world.resource(RideExecutions).get(eid)?.ride : undefined;
+            if (!ride) {
+                view.asset.segments.count = 0;
+                view.ride = undefined;
+                view.generation = 0;
+                continue;
+            }
+            if (view.ride === ride && view.generation === ride.generation()) continue;
+            const published = ride.path();
             pathGizmo(published.path, view.asset);
+            view.ride = ride;
             view.generation = published.generation;
             world.storage(RideHeader).generation.set(eid, published.generation);
         }

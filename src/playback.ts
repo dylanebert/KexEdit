@@ -23,10 +23,9 @@ export const TrainSystem: System = {
         const trains = world.storage(Train), transforms = world.storage(Transform);
         for (const eid of world.query([Train, Transform])) {
             const rideEid = trains.ride.get(eid);
-            const record = world.resource(RideExecutions).get(rideEid);
-            if (!record || !world.exists(rideEid)) continue;
+            if (!world.exists(rideEid) || !world.resource(RideExecutions).has(rideEid)) continue;
             const ride = readRide(world, rideEid);
-            const { position, rotation } = placeAt(record.ride.trajectory(), ride.transport.playhead, trains.offset.get(eid));
+            const { position, rotation } = placeAt(ride.trajectory, ride.transport.playhead, trains.offset.get(eid));
             transforms.translation.set(eid, ...position);
             transforms.rotation.set(eid, ...rotation);
         }

@@ -15,9 +15,14 @@ export const Transport = component("KexEditTransport", {
 }, { defaults: () => ({ playhead: 0, playing: 0, rate: 1, loop: 1 }) });
 export const Train = component("KexEditTrain", { ride: entity, offset: f32 });
 
-/** Execution memory and refusals belong to the world, including when eids coincide across apps. */
+type Evaluation = ReturnType<typeof evaluateRide>;
+type RideRecord = { refusal?: Refusal } & (
+    { ride: ExecutionRide } | { ride?: undefined; trajectory: Trajectory }
+);
+
+/** Evaluations belong to the world, including when eids coincide across apps. */
 export const RideExecutions = { create(world: World) {
-    const records = new Map<number, { ride: ExecutionRide; refusal?: Refusal }>();
+    const records = new Map<number, RideRecord>();
     world.onDispose(() => records.clear());
     return records;
 } };
@@ -29,22 +34,33 @@ export interface RideHeaderValue {
 
 export interface RideEntity {
     eid: number; header: RideHeaderValue; transport: TransportValue;
-    ride: ExecutionRide; trajectory: Trajectory; refusal?: Refusal;
+    ride?: ExecutionRide; trajectory: Trajectory; refusal?: Refusal;
 }
 
 /** March named motion intents and attach their execution and last-good prefix to an entity. */
 export function createRideEntity(world: World, source: RideSource): number {
-    const { ride, trajectory, refusal } = evaluateRide(source);
-    if (!ride) throw new Error("ride inputs: expected at least one row");
+    const evaluation = evaluateRide(source);
     const eid = world.create();
+    attachEvaluation(world, eid, source, evaluation);
+    world.add(eid, Transport);
+    return eid;
+}
+
+/** Evaluate before replacing motion so errors leave the retained ride and transport intact. */
+export function replaceRideEntity(world: World, eid: number, source: RideSource): void {
+    if (!world.exists(eid) || !world.has(eid, RideHeader) || !world.has(eid, Transport))
+        throw new Error(`ride ${eid}: expected a live ride with transport`);
+    attachEvaluation(world, eid, source, evaluateRide(source));
+}
+
+function attachEvaluation(world: World, eid: number, source: RideSource, evaluation: Evaluation): void {
+    const { ride, trajectory, refusal } = evaluation;
     world.add(eid, RideHeader, {
         length: source.length, count: trajectory.header.count, rate: source.rate,
         endReason: END_REASONS.indexOf(trajectory.header.endReason), endTick: trajectory.header.endTick,
-        generation: ride.generation(),
+        generation: ride?.generation() ?? 0,
     });
-    world.add(eid, Transport);
-    world.resource(RideExecutions).set(eid, { ride, refusal });
-    return eid;
+    world.resource(RideExecutions).set(eid, ride ? { ride, refusal } : { trajectory, refusal });
 }
 
 export function readRide(world: World, eid: number): RideEntity {
@@ -60,6 +76,6 @@ export function readRide(world: World, eid: number): RideEntity {
             endReason, endTick: h.endTick.get(eid), generation: h.generation.get(eid) },
         transport: { playhead: t.playhead.get(eid), playing: t.playing.get(eid) !== 0,
             rate: t.rate.get(eid), loop: t.loop.get(eid) !== 0 },
-        ride: record.ride, trajectory: record.ride.trajectory(), refusal: record.refusal,
+        ride: record.ride, trajectory: record.ride ? record.ride.trajectory() : record.trajectory, refusal: record.refusal,
     };
 }

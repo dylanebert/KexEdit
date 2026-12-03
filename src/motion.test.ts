@@ -6,6 +6,9 @@ import { TrainAppearance, TrainAppearanceSystem } from "./presentation";
 import { MotionPlugin } from "./playback";
 import { createTransport, TransportObservationPlugin } from "./transport";
 import { createRideEntity, readRide, RideExecutions, Train } from "./ride";
+import { openRide } from "./authoring/document";
+import { setKey } from "./authoring/commands";
+import { EditorScene, projectRideDocument } from "./world";
 import { RIDE_CONSTANTS, RIDE_INTENTS_STALLED, RIDE_RATE, RIDE_START } from "./trajectory/ride.fixture";
 
 async function straightEditor(presentation = true) {
@@ -53,7 +56,7 @@ test("transport steps authored ticks and places a constant-speed straight analyt
 test("CPU presentation enabled or removed cannot change published motion", async () => {
     const shown = await straightEditor(), bare = await straightEditor(false);
     try {
-        const execution = readRide(shown.world, shown.ride).ride;
+        const execution = readRide(shown.world, shown.ride).ride!;
         // Exercise a retained path asset, not just an empty drawing query.
         const asset = pathGizmo(execution.path().path);
         asset.segments.count = 0;
@@ -74,7 +77,7 @@ test("CPU presentation enabled or removed cannot change published motion", async
         expect(shown.world.storage(MeshMaterial).material.get(shown.train)).toBe(7);
         expect(bare.world.has(bare.train, MeshMaterial)).toBe(false);
         for (const app of [shown, bare]) {
-            const ride = readRide(app.world, app.ride).ride;
+            const ride = readRide(app.world, app.ride).ride!;
             expect(ride.trajectory()).toEqual(before.trajectory);
             expect(ride.path()).toEqual(before.path);
         }
@@ -84,10 +87,10 @@ test("CPU presentation enabled or removed cannot change published motion", async
 test("path drawing consumes a new publication and synchronizes the world generation", async () => {
     const app = await straightEditor();
     try {
-        const ride = readRide(app.world, app.ride).ride;
+        const ride = readRide(app.world, app.ride).ride!;
         const published = ride.path();
         const asset = pathGizmo(published.path);
-        const view = { asset, generation: published.generation };
+        const view = { asset, ride, generation: published.generation };
         app.world.resource(PathGeometry).set(app.ride, view);
         ride.setInitial({ ...RIDE_START, speed: 2, position: [2, 0, 0] });
         ride.pass();
@@ -102,7 +105,7 @@ test("coexisting editors isolate coincident eids, execution memory, transport an
     const a = await straightEditor(), b = await straightEditor();
     try {
         expect(a.ride).toBe(b.ride);
-        expect(readRide(a.world, a.ride).ride.memory).not.toBe(readRide(b.world, b.ride).ride.memory);
+        expect(readRide(a.world, a.ride).ride!.memory).not.toBe(readRide(b.world, b.ride).ride!.memory);
         a.transport.scrub(30);
         expect(b.transport.snapshot()?.playhead).toBe(0);
         const records = a.world.resource(RideExecutions);
@@ -137,5 +140,48 @@ test("a refused ride keeps its authored tail and holds the last good train pose"
         expect(transport.snapshot()?.held).toBe(true);
         expect(app.world.storage(Transform).translation.read(train, new Float32Array(4))).toEqual(last);
         expect(transport.snapshot()?.length).toBe(RIDE_INTENTS_STALLED.length);
+    } finally { app.dispose(); }
+});
+
+test("saved projection keeps the authored transport and propagates evaluation errors without replacing motion", async () => {
+    const document = openRide(await Bun.file(new URL("./authoring/straight.ride.json", import.meta.url)).text());
+    const edit = (property: "normal" | "lateral", tick: number, value: number) => setKey(document, {
+        span: 0, property, key: { tick, value, ease: "hold" },
+    }).document;
+    const app = await straightEditor();
+    const { world, ride, train, transport } = app;
+    try {
+        world.resource(EditorScene).ride = ride;
+        transport.scrub(100);
+        transport.setRate(2);
+        const transportBefore = readRide(world, ride).transport;
+        const check = (endTick: number, z: number) => {
+            world.step(0);
+            const current = readRide(world, ride);
+            const endReason = endTick === 100 ? "complete" : "unsatisfiable";
+            expect(current.header).toMatchObject({ length: 100, rate: 100, count: endTick + 1, endTick, endReason });
+            expect(current.trajectory.header).toMatchObject({ count: endTick + 1, endTick, endReason });
+            expect(current.transport).toEqual(transportBefore);
+            expect(transport.snapshot()).toMatchObject({ length: 100, held: endTick < 100 });
+            expect(world.storage(Transform).translation.z.get(train)).toBeCloseTo(z, 5);
+            if (endTick === 100) expect(current.refusal).toBeUndefined();
+            else expect(current.refusal).toMatchObject({ tick: endTick, lane: "forces", reason: endReason });
+            return current;
+        };
+        projectRideDocument(world, document);
+        const full = check(100, -6);
+        projectRideDocument(world, edit("normal", 25, -1));
+        const prefix = check(25, -1.5);
+        expect(prefix.ride).not.toBe(full.ride);
+        expect(prefix.header.generation).toBe(full.header.generation);
+        expect(() => projectRideDocument(world, edit("lateral", 25, 1e308))).toThrow("trajectory position");
+        expect(check(25, -1.5)).toEqual(prefix);
+        projectRideDocument(world, edit("normal", 0, -1));
+        const zero = check(0, 0);
+        expect(zero.ride).toBeUndefined();
+        expect(zero.header.generation).toBe(0);
+        expect(Array.from(world.storage(Transform).rotation.read(train, new Float32Array(4)))).toEqual([...document.initial.rotation]);
+        projectRideDocument(world, document);
+        expect(check(100, -6).ride).not.toBe(full.ride);
     } finally { app.dispose(); }
 });

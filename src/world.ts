@@ -8,7 +8,8 @@ import { Grid, GridPlugin } from "@dylanebert/shallot-grid";
 import { PathGeometry, pathGizmo } from "./path/view";
 import { PresentationPlugin, TrainAppearance } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
-import { createRideEntity, readRide, Train } from "./ride";
+import { createRideEntity, readRide, replaceRideEntity, Train } from "./ride";
+import { type RideDocument, resolveRide } from "./authoring/document";
 import { RIDE_CONSTANTS, RIDE_INTENTS, RIDE_INTENTS_STALLED, RIDE_RATE, RIDE_START } from "./trajectory/ride.fixture";
 
 export const EditorScene = { create: () => ({ camera: -1, ride: -1, train: -1, path: -1, grid: -1 }) };
@@ -18,6 +19,11 @@ function gizmo(world: World, asset: GizmoAsset): number {
     world.add(eid, Gizmo, { handle: registerGizmo(world, asset), width: 2 });
     world.add(eid, Transform);
     return eid;
+}
+
+/** Project a validated saved document into the existing scene; presentation updates on the next step. */
+export function projectRideDocument(world: World, document: RideDocument): void {
+    replaceRideEntity(world, world.resource(EditorScene).ride, resolveRide(document));
 }
 
 /** The retained editor scene: integrated motion, frame ticks, a box train and an orbit camera. */
@@ -37,10 +43,11 @@ export function editorWorld(stalled = false): Plugin {
             scene.ride = createRideEntity(world, {
                 length: intents.length, intents, initial: RIDE_START, rate: RIDE_RATE, constants: RIDE_CONSTANTS,
             });
-            const published = readRide(world, scene.ride).ride.path();
-            const asset = pathGizmo(published.path);
+            const ride = readRide(world, scene.ride).ride;
+            const published = ride?.path();
+            const asset = published ? pathGizmo(published.path) : new GizmoAsset();
             scene.path = gizmo(world, asset);
-            world.resource(PathGeometry).set(scene.ride, { asset, generation: published.generation });
+            world.resource(PathGeometry).set(scene.ride, { asset, ride, generation: published?.generation ?? 0 });
             scene.grid = world.create();
             world.add(scene.grid, Grid);
             const materials = world.resource(Materials);
