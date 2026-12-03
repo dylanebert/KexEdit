@@ -320,6 +320,11 @@ test("set-key rejects a nonexistent span, a tick outside the span, and an invali
     expect(() => setKey(source, { span: 0, property: "accel", key })).toThrow("value");
 });
 
+test("set-key rejects unknown key members", () => {
+    const key = { tick: 25, value: -1, ease: "hold", easing: "linear" } as const;
+    expect(() => setKey(openRide(text), { span: 0, property: "normal", key })).toThrow("easing: unknown member");
+});
+
 const keyAt = (property: "target" | "accel" | "normal", tick: number, value: number, ease: "hold" | "linear" = "hold") =>
     ({ span: 0, property, key: { tick, value, ease } });
 

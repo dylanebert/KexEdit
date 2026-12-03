@@ -39,6 +39,23 @@ test("two clients conditionally edit and undo one canonical authored history", (
     expect(observed).toHaveLength(4);
 });
 
+test("an unknown key member does not publish, advance revision or consume undo", () => {
+    const initial = openRide(straight);
+    const live = createLiveDocument(initial);
+    const observed: LiveSnapshot[] = [];
+    live.subscribe(snapshot => observed.push(snapshot));
+    const key = { tick: 25, value: -1, ease: "hold" } as const;
+    const edit = { kind: "set-key", span: 0, property: "normal", key } as const;
+    expect(live.edit(0, edit)).toMatchObject({ status: "committed", revision: 1 });
+    const unknownKey = { ...key, value: 2, easing: "linear" };
+    expect(live.edit(1, { ...edit, key: unknownKey })).toMatchObject({ status: "invalid", revision: 1 });
+    expect(observed).toHaveLength(1);
+    expect(live.snapshot()).toEqual(observed[0]);
+    expect(live.undo(1)).toMatchObject({ status: "committed", revision: 2 });
+    expect(saveRide(observed[1].document)).toBe(saveRide(initial));
+    expect(live.undo(2)).toEqual({ status: "empty", revision: 2 });
+});
+
 test("a changing tick getter publishes only the addressed key replacement and its undo", () => {
     const initial = openRide(straight);
     initial.spans[0].normal.push({ tick: 25, value: 2, ease: "hold" }, { tick: 40, value: 3, ease: "hold" });

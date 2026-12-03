@@ -34,8 +34,8 @@ function changeKey(source: RideDocument, { span, property }: KeyLane, tick: numb
 /** Set one authored key without mutating the source; return the data needed to undo it. */
 export function setKey(source: RideDocument, { span, property, key }: SetKey) {
     const lane = { span, property };
-    const { tick, value, ease } = key;
-    const authoredKey = { tick, value, ease };
+    // Snapshot once but keep unknown JSON members for validateRide to reject.
+    const authoredKey = { ...key };
     const document = changeKey(source, lane, authoredKey.tick, authoredKey);
     const previous = source.spans[span][property].find(item => item.tick === authoredKey.tick);
     const undo: SetKeyUndo = { ...lane, tick: authoredKey.tick,
