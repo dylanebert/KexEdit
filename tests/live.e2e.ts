@@ -4,22 +4,28 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import type { LiveSnapshot } from "../src/authoring/live-document";
 
 // The file and Authorization header must never enter a recorded browser artifact.
 test.use({ trace: "off", video: "off", screenshot: "off" });
 
 const cli = "src/authoring/cli.ts";
 const events = "/__kexedit/live/events";
+const fixture = "src/authoring/straight.ride.json";
 
-async function edit(...args: string[]) {
-    await promisify(execFile)("bun", [cli, "live", ...args]);
+function edit(...args: string[]) {
+    return promisify(execFile)("bun", [cli, "live", ...args]);
+}
+
+async function readLive(handle: string, verb: "snapshot" | "solve") {
+    return JSON.parse((await edit(verb, handle)).stdout);
 }
 
 async function withSession(use: (origin: string, handle: string, stop: () => Promise<void>) => Promise<void>) {
     const dir = await mkdtemp(join(tmpdir(), "kexedit-browser-"));
     const handle = join(dir, "session.json");
-    const host = spawn("bun", [cli, "live", "serve", "src/authoring/straight.ride.json", "--handle", handle],
+    const host = spawn("bun", [cli, "live", "serve", fixture, "--handle", handle],
         { stdio: "ignore" });
     const exited = once(host, "exit");
     try {
@@ -35,6 +41,143 @@ async function withSession(use: (origin: string, handle: string, stop: () => Pro
         await rm(dir, { recursive: true, force: true });
     }
 }
+
+async function openStepped(page: Page, origin: string, handle: string) {
+    await page.goto(`${origin}/?live&stepped`);
+    await page.getByLabel("Session handle").setInputFiles(handle);
+    const normal = page.getByLabel(/Normal force \(g\).*tick 0/);
+    await expect(normal).toBeEnabled();
+    return {
+        normal,
+        apply: page.getByRole("button", { name: "Apply", exact: true }),
+        undo: page.getByRole("button", { name: "Undo", exact: true }),
+        revision: page.locator('[data-region="context"] small'),
+    };
+}
+
+async function inspectAtEnd(page: Page) {
+    await page.keyboard.press("End");
+    return page.evaluate(async () => {
+        const subject = window.kexeditSubject!;
+        await subject.step(0);
+        return subject.inspectRide();
+    });
+}
+
+test("attended live edit and cross-client undo retain the committed prefix and mounted scene", ({ page }) =>
+    withSession(async (origin, handle) => {
+        const saved = await readFile(fixture, "utf8");
+        const { normal, apply, undo, revision } = await openStepped(page, origin, handle);
+        const canvas = (await page.locator("canvas").elementHandle())!;
+        const app = await page.evaluateHandle(() => window.kexeditSubject!.app);
+        const deadTail = page.locator('[data-region="dead-tail"]');
+        const ruler = page.getByRole("slider", { name: "Timeline playhead" });
+        const normalKeys = async (rev: number) => {
+            const snapshot: LiveSnapshot = await readLive(handle, "snapshot");
+            expect(snapshot.revision).toBe(rev);
+            expect(snapshot.document.spans[0]!.end).toBe(100);
+            return snapshot.document.spans[0]!.normal.map(({ tick, value }) => [tick, value]);
+        };
+        const solve = async (revision: number, endTick: number, distance: number) => {
+            const result = await readLive(handle, "solve");
+            expect(result).toMatchObject({ revision, length: 100, endTick,
+                endReason: endTick === 100 ? "complete" : "unsatisfiable" });
+            expect(result.endpoint.position[2]).toBeCloseTo(-distance, 5);
+        };
+
+        await normal.fill("-1"); // Pin the draft to revision 0 before another author writes.
+        await edit("key", "set", handle, "--rev", "0", "0", "normal", "25", "-1", "hold");
+        await expect(revision).toHaveText("Revision 1 · editing revision 0");
+        await apply.click();
+        await expect(page.getByText("Ride changed. Edit not applied; review the current value.")).toBeVisible();
+        await expect(normal).toHaveValue("1");
+        expect(await normalKeys(1)).toEqual([[0, 1], [25, -1]]);
+        await solve(1, 25, 1.5);
+        const prefix = await inspectAtEnd(page);
+        expect(prefix).toMatchObject({ endTick: 25, length: 100, held: true });
+        expect(prefix.trainZ).toBeCloseTo(-1.5, 5);
+        expect(prefix.segments).toBeGreaterThan(0);
+        await expect(deadTail).toBeVisible();
+        await expect(ruler).toHaveAttribute("aria-valuemax", "100");
+
+        await normal.fill("-1");
+        await apply.click();
+        await expect(revision).toHaveText("Revision 2");
+        expect(await normalKeys(2)).toEqual([[0, -1], [25, -1]]);
+        await solve(2, 0, 0);
+        expect(await inspectAtEnd(page)).toMatchObject({ endReason: "unsatisfiable", endTick: 0,
+            length: 100, segments: 0, trainZ: 0, held: true });
+        await expect(deadTail).toBeVisible();
+
+        await edit("undo", handle, "--rev", "2");
+        await expect(revision).toHaveText("Revision 3");
+        expect(await normalKeys(3)).toEqual([[0, 1], [25, -1]]);
+        expect(await inspectAtEnd(page)).toEqual(prefix);
+        await undo.click();
+        await expect(revision).toHaveText("Revision 4");
+        expect((await readLive(handle, "snapshot")).document).toEqual(JSON.parse(saved));
+        await solve(4, 100, 6);
+        const restored = await inspectAtEnd(page);
+        expect(restored).toMatchObject({ endReason: "complete", endTick: 100, held: false });
+        expect(restored.trainZ).toBeCloseTo(-6, 5);
+        expect(restored.segments).toBeGreaterThan(prefix.segments);
+        await expect(deadTail).toHaveCount(0);
+        expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);
+        expect(await page.evaluate(app => window.kexeditSubject!.app === app, app)).toBe(true);
+        expect(await readFile(fixture, "utf8")).toBe(saved);
+    }));
+
+test("browser-only authoring recovers a lost receipt by reading before shared Undo", ({ page }) =>
+    withSession(async (origin, handle) => {
+        const saved = await readFile(fixture, "utf8");
+        await page.addInitScript(events => {
+            const original = window.fetch.bind(window);
+            let posts = 0;
+            const send = new Promise<void>(resolve => window.addEventListener("test-send", () => resolve(), { once: true }));
+            const refreshed = new Promise<void>(resolve => window.addEventListener("test-refresh", () => resolve(), { once: true }));
+            window.fetch = async (path, init) => {
+                if (path === events && posts > 0) await refreshed;
+                if (path === "/__kexedit/live/edit") {
+                    document.documentElement.dataset.posts = String(++posts);
+                    await send;
+                    const response = await original(path, init);
+                    if (posts === 1) {
+                        await response.text(); // The real host has committed; lose only the acknowledgement.
+                        throw new TypeError("Lost response");
+                    }
+                    return response;
+                }
+                return original(path, init);
+            };
+        }, events);
+        const { normal, apply, undo, revision } = await openStepped(page, origin, handle);
+        await normal.fill("-1");
+        await apply.click();
+        await expect(page.locator("html")).toHaveAttribute("data-posts", "1");
+        await expect(undo).toBeDisabled();
+        await expect(revision).toHaveText("Revision 0");
+        expect(await inspectAtEnd(page)).toMatchObject({ endTick: 100, endReason: "complete" });
+        await page.evaluate(() => window.dispatchEvent(new Event("test-send")));
+        await expect(page.getByText(/Edit outcome unknown/)).toBeVisible();
+        await expect(normal).toBeDisabled();
+        await expect(apply).toBeDisabled();
+        await expect(undo).toBeDisabled();
+        await expect(page.locator("html")).toHaveAttribute("data-posts", "1");
+        const committed: LiveSnapshot = await readLive(handle, "snapshot");
+        expect(committed.revision).toBe(1);
+        expect(committed.document.spans[0]!.normal).toEqual([{ tick: 0, value: -1, ease: "hold" }]);
+        await page.evaluate(() => window.dispatchEvent(new Event("test-refresh")));
+        await expect(undo).toBeEnabled();
+        await expect(revision).toHaveText("Revision 1");
+        await expect(normal).toHaveValue("-1");
+        expect(await inspectAtEnd(page)).toMatchObject({ endTick: 0, segments: 0 });
+        await undo.click();
+        await expect(revision).toHaveText("Revision 2");
+        await expect(page.locator("html")).toHaveAttribute("data-posts", "2");
+        expect(await readLive(handle, "snapshot")).toEqual({ revision: 2, document: JSON.parse(saved) });
+        expect((await inspectAtEnd(page)).trainZ).toBeCloseTo(-6, 5);
+        expect(await readFile(fixture, "utf8")).toBe(saved);
+    }));
 
 test("built live editor follows CLI refusals, catches up after a broken stream, and retains its frame on shutdown", ({ page }) =>
     withSession(async (origin, handle, stop) => {
@@ -90,6 +233,7 @@ test("built live editor follows CLI refusals, catches up after a broken stream, 
         expect(laterEnd).toBeGreaterThan(firstEnd);
         await page.evaluate(() => window.dispatchEvent(new Event("test-live-offline")));
         await expect(status).toContainText("disconnected");
+        await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
         await edit("undo", handle, "--rev", "3");
         await expect(deadTail).toBeVisible();
         await page.evaluate(() => window.dispatchEvent(new Event("test-live-online")));
@@ -133,5 +277,6 @@ test("loss of the mounted renderer's device ends live presentation without stopp
     await edit("key", "set", handle, "--rev", "0", "0", "normal", "25", "-1", "hold");
     await expect(failure).toBeVisible();
     await expect(status).toBeEmpty();
+    await expect(page.getByRole("button", { name: "Undo", includeHidden: true })).toBeDisabled();
     await expect(page.getByRole("slider", { name: "Timeline playhead" })).toHaveCount(0);
 }));

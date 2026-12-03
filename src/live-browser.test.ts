@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import document from "./authoring/straight.ride.json";
-import { followLiveRide, liveBearer, liveFrames, type LiveConnection } from "./live-browser";
+import { followLiveRide, liveBearer, liveFrames, mutateLiveRide, type BrowserMutation, type LiveConnection } from "./live-browser";
 
 const origin = "http://127.0.0.1:43210";
 const token = "a".repeat(43);
@@ -22,6 +22,26 @@ async function waitFor(condition: () => boolean) {
     while (!condition() && Date.now() < end) await Bun.sleep(5);
     expect(condition()).toBe(true);
 }
+
+test("browser edits send the captured revision once and require a recognized receipt", async () => {
+    const edit: BrowserMutation = { kind: "set-key", revision: 4, span: 0, property: "normal",
+        key: { tick: 0, value: -1, ease: "hold" } };
+    for (const [code, status, revision, recognized] of [
+        [200, "committed", 5, true], [409, "stale", 8, true], [400, "invalid", 4, true],
+        [200, "committed", 4, false], [200, "empty", 4, false], [500, "committed", 5, false],
+    ] as const) {
+        const fetch = installFetch(async () => Response.json({ status, revision }, { status: code }));
+        expect(await mutateLiveRide(token, edit, new AbortController().signal)).toEqual(recognized ? { status, revision } : undefined);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetch.mock.calls[0]).toMatchObject(["/__kexedit/live/edit", {
+            method: "POST", mode: "same-origin", credentials: "omit", redirect: "error",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(edit),
+        }]);
+    }
+    const lost = installFetch(async () => { throw new TypeError("network error"); });
+    expect(await mutateLiveRide(token, { kind: "undo", revision: 5 }, new AbortController().signal)).toBeUndefined();
+    expect(lost).toHaveBeenCalledTimes(1);
+});
 
 test("handles must name the exact published loopback origin", () => {
     const handle = JSON.stringify({ origin, token });

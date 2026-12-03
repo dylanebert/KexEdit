@@ -8,10 +8,12 @@
     import Status from "./Status.svelte";
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
-    import { followLiveRide, liveBearer, type LiveConnection } from "./live-browser";
+    import { followLiveRide, liveBearer, mutateLiveRide, type BrowserMutation } from "./live-browser";
+    import type { LiveSnapshot } from "./authoring/live-document";
     import type { RideDocument } from "./authoring/document";
+    import LiveNormal from "./LiveNormal.svelte";
 
-    const live = location.search === "?live";
+    const live = new URLSearchParams(location.search).has("live");
     const liveMessages = {
         choose: "Choose the handle file created by live serve.",
         "wrong-handle": "Choose the handle created by live serve for this address.",
@@ -25,10 +27,59 @@
     let liveStatus = $state<keyof typeof liveMessages>("choose");
     let hasRide = $state(false);
     const presentationFailed = $derived(liveStatus === "presentation-failed");
-    let latest: RideDocument;
+    let latest = $state.raw<LiveSnapshot>();
     let project: ((document: RideDocument) => void) | undefined;
     let stopLive: (() => void) | undefined;
+    let bearer: string | undefined;
+    const lifetime = new AbortController();
     let selection = 0;
+    let shellReady = $state(false);
+    let writing = $state(false);
+    let awaitingRevision = $state(0);
+    let editMessage = $state("");
+    const writable = $derived(shellReady && liveStatus === "connected" && !writing &&
+        latest !== undefined && latest.revision >= awaitingRevision);
+
+    function connect(token: string) {
+        stopLive?.();
+        stopLive = followLiveRide(token, frame => {
+            if (latest && frame.revision < latest.revision) throw new Error("Live revision went backwards");
+            if (frame.revision === latest?.revision) return;
+            project?.(frame.document);
+            latest = frame;
+            hasRide = true;
+        }, status => { liveStatus = status; });
+    }
+
+    function closeLive() {
+        stopLive?.();
+        bearer = undefined;
+        lifetime.abort();
+    }
+
+    async function mutate(edit: BrowserMutation) {
+        if (!writable || !bearer) return;
+        writing = true;
+        editMessage = "";
+        const result = await mutateLiveRide(bearer, edit, lifetime.signal);
+        if (!bearer || lifetime.signal.aborted) return;
+        if (result) {
+            awaitingRevision = result.revision;
+            editMessage = {
+                committed: edit.kind === "undo" ? "Undone." : "Normal force updated.",
+                stale: "Ride changed. Edit not applied; review the current value.",
+                busy: "Ride is busy. No change applied.",
+                invalid: "Edit rejected.",
+                unchanged: "No change.",
+                empty: "Nothing to undo.",
+            }[result.status];
+        } else {
+            editMessage = "Edit outcome unknown. Review the refreshed ride before editing again.";
+            // Reopen the feed for a fresh full snapshot, even if the old feed was healthy.
+            if (liveStatus !== "invalid-feed" && liveStatus !== "unauthorized") connect(bearer);
+        }
+        writing = false;
+    }
 
     async function selectHandle(event: Event) {
         const input = event.currentTarget as HTMLInputElement;
@@ -39,16 +90,13 @@
         stopLive?.();
         stopLive = undefined;
         liveStatus = "connecting";
-        let bearer: string | undefined;
-        try { if (file.size <= 4096) bearer = liveBearer(await file.text(), location.origin); }
+        let token: string | undefined;
+        try { if (file.size <= 4096) token = liveBearer(await file.text(), location.origin); }
         catch { /* Do not report file details. */ }
         if (selection !== selected) return;
-        if (!bearer) { liveStatus = "wrong-handle"; return; }
-        stopLive = followLiveRide(bearer, ({ document }) => {
-            project?.(document);
-            latest = document;
-            hasRide = true;
-        }, (status: LiveConnection) => { liveStatus = status; });
+        if (!token) { liveStatus = "wrong-handle"; return; }
+        bearer = token;
+        connect(token);
     }
 
     let shell: HTMLElement;
@@ -85,7 +133,7 @@
         observer.observe(shell);
         return () => {
             ++selection;
-            stopLive?.();
+            closeLive();
             project = undefined;
             observer.disconnect();
             shell.removeEventListener('pointerdown', preventFocus, true);
@@ -93,7 +141,6 @@
         };
     });
 
-    let shellReady = $state(false);
     let entranceArmed = $state(false);
     let capability = $state<CapabilityOutcome | null>(null);
 
@@ -131,15 +178,17 @@
     inert={presentationFailed}
 >
     <Panel title="Context" region="context">
-        <div></div>
+        {#if live && latest}
+            <LiveNormal snapshot={latest} {writable} message={editMessage} {mutate} />
+        {/if}
     </Panel>
     <Panel title="View" region="view">
         {#if !live || hasRide}
             <View
-                liveRide={live ? () => latest : undefined}
+                liveRide={live ? () => latest!.document : undefined}
                 onProject={(apply) => (project = apply)}
-                onFailure={live ? () => { stopLive?.(); liveStatus = "presentation-failed"; } : undefined}
-                onCapability={(outcome) => { capability = outcome; if (outcome.status === "block") stopLive?.(); }}
+                onFailure={live ? () => { closeLive(); liveStatus = "presentation-failed"; } : undefined}
+                onCapability={(outcome) => { capability = outcome; if (outcome.status === "block") closeLive(); }}
                 onReady={() => (shellReady = true)}
             />
         {/if}

@@ -60,6 +60,35 @@ cmp "$dir/created.ride.json" "$dir/restored.ride.json"
 
 For a live ride, `live snapshot` reads the shared document rather than the source file. Pass that snapshot’s revision to an edit or undo. If a response is lost, read the current document before deciding whether another edit is needed: the host may already have committed the first one. Live undo uses shared history, not a saved-file receipt.
 
+### Inspect the live normal-force edit
+
+Run from the repository root in one shell:
+
+```bash
+bun run build
+session=$(mktemp -d)
+handle=$session/session.json
+bun src/authoring/cli.ts live serve src/authoring/straight.ride.json --handle "$handle" &
+host=$!
+trap 'kill "$host" 2>/dev/null; wait "$host" 2>/dev/null; rm -rf "$session"' EXIT
+while [ ! -s "$handle" ] && kill -0 "$host" 2>/dev/null; do sleep 0.1; done
+bun -e 'console.log((await Bun.file(process.argv[1]).json()).origin + "/?live")' "$handle"
+```
+
+Open the printed live URL in a WebGPU browser and choose `$handle` in the file picker. Keep the handle out of captures and traces. With the original straight visible, run:
+
+```bash
+bun run kexedit live key set "$handle" --rev 0 0 normal 25 -1 hold
+bun run kexedit live solve "$handle"
+```
+
+1. At revision 1, press End to scrub into the unsolved tail. The train holds at −1.5 m while the authored timeline still ends at tick 100.
+2. Enter `-1` in **Normal force (g) · tick 0**, then click **Apply**. At revision 2 the train holds at its initial pose and the path clears. `live snapshot` shows both authored keys; `live solve` reports refusal at tick 0.
+3. Run `bun run kexedit live undo "$handle" --rev 2`. The prefix returns at revision 3. Click **Undo** in the panel: revision 4 restores the full 6 m straight. The saved fixture is unchanged.
+4. To inspect without a CLI edit, start a fresh session with the same fixture and use only **Apply** with `-1`, then **Undo**.
+
+`bunx playwright test tests/live.e2e.ts --workers=1` replays these round trips on a built page using private, temporary handles and no browser recordings.
+
 ## Tests
 
 - `bun run test` runs cheap and GPU checks using Shallot's testing timeouts

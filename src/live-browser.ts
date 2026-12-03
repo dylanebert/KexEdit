@@ -1,5 +1,39 @@
 import { validateRide } from "./authoring/document";
-import type { LiveSnapshot } from "./authoring/live-document";
+import type { LiveEdit, LiveSnapshot } from "./authoring/live-document";
+
+export type BrowserMutation = (Extract<LiveEdit, { kind: "set-key" }> | { kind: "undo" }) & { revision: number };
+
+function liveRequest(path: "events" | "edit", bearer: string, init: RequestInit) {
+    return fetch(`/__kexedit/live/${path}`, {
+        ...init, headers: { ...init.headers, Authorization: `Bearer ${bearer}` },
+        mode: "same-origin", credentials: "omit", redirect: "error",
+        cache: "no-store", referrerPolicy: "no-referrer",
+    });
+}
+
+type MutationReceipt = {
+    status: "committed" | "unchanged" | "empty" | "stale" | "busy" | "invalid";
+    revision: number;
+};
+
+/** Submit once. A missing or unrecognized receipt requires a fresh authoritative read. */
+export async function mutateLiveRide(bearer: string, edit: BrowserMutation,
+    signal: AbortSignal): Promise<MutationReceipt | undefined> {
+    try {
+        const response = await liveRequest("edit", bearer, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+        });
+        const { revision, status } = await response.json();
+        if (!Number.isSafeInteger(revision) || revision < 0) return;
+        const same = revision === edit.revision;
+        if (response.status === 200 && ((status === "committed" && revision === edit.revision + 1) ||
+            (same && status === (edit.kind === "undo" ? "empty" : "unchanged")))) return { status, revision };
+        if (response.status === 409 && ((status === "stale" && revision > edit.revision) ||
+            (status === "busy" && same))) return { status, revision };
+        if (response.status === 400 && status === "invalid" && same) return { status, revision };
+    } catch { /* Outcome unknown. Do not retry or report untrusted response contents. */ }
+}
 
 export type LiveConnection = "connecting" | "connected" | "disconnected" | "unauthorized" | "invalid-feed";
 
@@ -65,11 +99,7 @@ export function followLiveRide(bearer: string, apply: (frame: LiveSnapshot) => v
     async function connect() {
         let reader: typeof activeReader;
         try {
-            const response = await fetch("/__kexedit/live/events", {
-                headers: { Authorization: `Bearer ${bearer}` }, signal,
-                mode: "same-origin", credentials: "omit", redirect: "error",
-                cache: "no-store", referrerPolicy: "no-referrer",
-            });
+            const response = await liveRequest("events", bearer, { signal });
             if (signal.aborted || !response.ok || response.headers.get("Content-Type") !== "text/event-stream") {
                 void response.body?.cancel().catch(() => {});
                 if (signal.aborted) return;
