@@ -306,7 +306,7 @@ export function createTargetTransition(source: RideDocument, { start, end }: Cre
 export function undoCreateTargetTransition(source: RideDocument, undo: CreateTargetTransitionUndo): RideDocument {
     const { document, index } = matchTransition(source, undo);
     const targetTransitions = document.targetTransitions.filter((_, i) => i !== index);
-    if (undo.previousVersion === 1 && targetTransitions.length === 0) {
+    if (undo.previousVersion === 1 && targetTransitions.length === 0 && !document.rollTransitions?.length) {
         const { initial, constants, spans } = document;
         return validateRide({ version: 1, initial, constants, spans });
     }

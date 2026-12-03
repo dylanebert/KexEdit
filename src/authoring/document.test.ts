@@ -5,6 +5,16 @@ import { openRide, openSavedRide, resolveRide, saveRide, solveRide, targetAt } f
 
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
 
+test("resolved roll holds the transition destination until the next roll key", () => {
+    const base = openRide(text);
+    base.spans[0].roll = [{ tick: 0, value: 1, ease: "hold" }, { tick: 80, value: 0, ease: "hold" }];
+    const { intents } = resolveRide(openRide(JSON.stringify({ ...base, version: 2, targetTransitions: [],
+        rollTransitions: [{ start: 30, end: 60, destination: 2, shape: "cubic" }],
+    })));
+    expect(intents[79].shape).toMatchObject({ kind: "forces", roll: 2 });
+    expect(intents[80].shape).toMatchObject({ kind: "forces", roll: 0 });
+});
+
 function reverseMembers(value: unknown): unknown {
     if (Array.isArray(value)) return value.map(reverseMembers);
     if (value && typeof value === "object") {

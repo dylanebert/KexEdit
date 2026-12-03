@@ -75,6 +75,8 @@ export interface TargetTransition {
     keys?: TargetKey[];
 }
 
+export type RollTransition = Pick<TargetTransition, "start" | "end" | "destination"> & { shape: "cubic" };
+
 type RideState = {
     initial: { position: Vec3; rotation: Quat; speed: number };
     constants: RideConstants;
@@ -83,7 +85,7 @@ type RideBase = RideState & { spans: RideSpan[] };
 
 /** Force/driven motion at 100 Hz. Spans own [start, end) input ticks. */
 export type RideDocument = RideBase & (
-    { version: 1 } | { version: 2; targetTransitions: TargetTransition[] }
+    { version: 1 } | { version: 2; targetTransitions: TargetTransition[]; rollTransitions?: RollTransition[] }
 );
 
 /** One constant body-rate span at 100 Hz, with an independent energy prescription. */
@@ -198,6 +200,48 @@ function readBase(doc: Record<string, unknown>): RideBase {
     return { ...state, spans };
 }
 
+type TransitionProperty = "target" | "roll";
+
+function readTransitionBounds(entry: Record<string, unknown>, at: string) {
+    const start = tick(entry.start, `${at}.start`);
+    const end = tick(entry.end, `${at}.end`);
+    if (end <= start) invalid(at, "expected end after start");
+    return { start, end };
+}
+
+function checkTransitionPlacement({ start, end }: Pick<TargetTransition, "start" | "end">, at: string,
+    spans: readonly RideSpan[], property: TransitionProperty, previousEnd: number) {
+    const span = spans.find(span => span.start < start && end < span.end);
+    if (!span) invalid(at, "start and end must be inside one span");
+    if (start <= previousEnd) invalid(at, "transitions must be ordered and cannot share ticks");
+    const keys = span[property];
+    const next = keys.findIndex(key => key.tick >= start);
+    if (next !== -1) {
+        if (keys[next].tick <= end) invalid(at, `conflicts with a ${property} key`);
+        if (keys[next - 1].ease === "linear") invalid(at, `conflicts with ${property} interpolation`);
+    }
+}
+
+/** Read one strict cubic roll entry; placement is validated against the ride separately. */
+export function readRollTransition(value: unknown, at: string): RollTransition {
+    const entry = fields(value, at, ["start", "end", "destination", "shape"]);
+    const { start, end } = readTransitionBounds(entry, at);
+    if (entry.shape !== "cubic") invalid(`${at}.shape`, "expected cubic");
+    return { start, end, destination: finite(entry.destination, `${at}.destination`), shape: "cubic" };
+}
+
+function readRollTransitions(value: unknown, spans: readonly RideSpan[]): RollTransition[] {
+    if (!Array.isArray(value)) invalid("rollTransitions", "expected an array");
+    let previousEnd = -1;
+    return Array.from(value, (item, i) => {
+        const at = `rollTransitions[${i}]`;
+        const entry = readRollTransition(item, at);
+        checkTransitionPlacement(entry, at, spans, "roll", previousEnd);
+        previousEnd = entry.end;
+        return entry;
+    });
+}
+
 function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): TargetTransition[] {
     if (!Array.isArray(value)) invalid("targetTransitions", "expected an array");
     let previousEnd = -1;
@@ -220,24 +264,16 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
             if (shape !== "cubic") invalid(`${at}.bias`, "requires explicit cubic shape");
             if (!isTargetBias(bias)) invalid(`${at}.bias`, "expected a finite number in [-1, 1]");
         }
-        const start = tick(entry.start, `${at}.start`);
-        const end = tick(entry.end, `${at}.end`);
-        if (end <= start) invalid(at, "expected end after start");
+        const bounds = readTransitionBounds(entry, at);
+        const { start, end } = bounds;
         let pins: TargetKey[] | undefined;
         if (hasKeys) {
             if (shape !== "custom" || !isTargetKeys(entry.keys, end - start))
                 invalid(`${at}.keys`, "expected custom shape with ordered interior integer offsets and finite values");
             pins = entry.keys.map(({ offset, value }) => ({ offset, value }));
         }
-        const span = spans.find(span => span.start < start && end < span.end);
-        if (!span) invalid(at, "start and end must be inside one span");
-        if (start <= previousEnd) invalid(at, "transitions must be ordered and cannot share ticks");
+        checkTransitionPlacement(bounds, at, spans, "target", previousEnd);
         previousEnd = end;
-        const next = span.target.findIndex(key => key.tick >= start);
-        if (next !== -1) {
-            if (span.target[next].tick <= end) invalid(at, "conflicts with a target key");
-            if (span.target[next - 1].ease === "linear") invalid(at, "conflicts with target interpolation");
-        }
         return { start, end, destination: finite(entry.destination, `${at}.destination`),
             ...(isTargetShape(shape) ? { shape } : {}), ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}),
             ...(isTargetSeed(seed) ? { seed: [...seed] } : {}),
@@ -323,9 +359,12 @@ export function validateRide(value: unknown): RideDocument {
     switch (object(value, "root").version) {
         case 1: return { version: 1, ...readBase(fields(value, "root", names)) };
         case 2: {
-            const doc = fields(value, "root", [...names, "targetTransitions"]);
+            const hasRoll = Object.hasOwn(object(value, "root"), "rollTransitions");
+            const doc = fields(value, "root", [...names, "targetTransitions", ...(hasRoll ? ["rollTransitions"] : [])]);
             const base = readBase(doc);
-            return { version: 2, ...base, targetTransitions: readTargetTransitions(doc.targetTransitions, base.spans) };
+            const targetTransitions = readTargetTransitions(doc.targetTransitions, base.spans);
+            const rollTransitions = hasRoll ? readRollTransitions(doc.rollTransitions, base.spans) : [];
+            return { version: 2, ...base, targetTransitions, ...(rollTransitions.length ? { rollTransitions } : {}) };
         }
         case 3: return invalid("version", "body-rates documents are not supported here; expected version 1 or 2");
         default: return invalid("version", "unsupported version; expected 1 or 2");
@@ -436,28 +475,41 @@ function sampler(keys: readonly SamplingKey[]) {
 }
 
 // Derive sampling keys without modifying or serializing the legacy keys.
-function targetKeys(document: RideDocument, span: RideSpan): readonly SamplingKey[] {
-    if (document.version === 1) return span.target;
+function transitionKeys(document: RideDocument, span: RideSpan, property: TransitionProperty): readonly SamplingKey[] {
+    const base = span[property];
+    if (document.version === 1) return base;
+    const transitions: readonly TargetTransition[] | undefined =
+        property === "target" ? document.targetTransitions : document.rollTransitions;
+    if (!transitions?.length) return base;
     const keys: SamplingKey[] = [];
     let i = 0;
-    for (const { start, end, destination, shape, bias, seed, keys: pins } of document.targetTransitions) {
+    for (const { start, end, destination, shape, bias, seed, keys: pins } of transitions) {
         if (start < span.start) continue;
         if (start >= span.end) break;
-        while (i < span.target.length && span.target[i].tick < start) keys.push(span.target[i++]);
+        while (i < base.length && base[i].tick < start) keys.push(base[i++]);
         // A legacy last key with linear ease had no endpoint; keep it holding.
         const incoming = keys[keys.length - 1];
         if (incoming.ease === "linear") keys[keys.length - 1] = { ...incoming, ease: "hold" };
         keys.push({ tick: start, value: incoming.value, ease: shape ?? "linear", bias, seed, pins },
             { tick: end, value: destination, ease: "hold" });
     }
-    return keys.concat(span.target.slice(i));
+    return keys.concat(base.slice(i));
 }
 
 /** Sample the prescribed target at an owned tick of a validated document. */
 export function targetAt(document: RideDocument, time: number): number {
+    return prescribedAt(document, "target", time);
+}
+
+/** Sample the prescribed roll rate in rad/s at an owned tick. */
+export function rollAt(document: RideDocument, time: number): number {
+    return prescribedAt(document, "roll", time);
+}
+
+function prescribedAt(document: RideDocument, property: TransitionProperty, time: number): number {
     const span = document.spans.find(span => span.start <= time && time < span.end);
-    if (!span || !Number.isSafeInteger(time)) throw new Error("target tick: expected an owned integer tick");
-    return sampler(targetKeys(document, span))(time);
+    if (!span || !Number.isSafeInteger(time)) throw new Error(`${property} tick: expected an owned integer tick`);
+    return sampler(transitionKeys(document, span, property))(time);
 }
 
 /** Resolve a validated document to one existing policy intent per owned tick. */
@@ -478,7 +530,7 @@ export function resolveRide(document: SavedRideDocument): RideSource {
     }
     for (const span of document.spans) {
         const [normal, lateral, roll, target, accel] = parameters.map(name =>
-            sampler(name === "target" ? targetKeys(document, span) : span[name]));
+            sampler(name === "target" || name === "roll" ? transitionKeys(document, span, name) : span[name]));
         for (let tick = span.start; tick < span.end; tick++) {
             intents.push({
                 shape: { kind: "forces", normal: normal(tick), lateral: lateral(tick), roll: roll(tick) },

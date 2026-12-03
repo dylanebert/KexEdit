@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { tickAt } from "../trajectory/trajectory";
+import { editRollTransition, inspectRollTransition, undoRollTransition } from "./roll-transition";
 import { createForceDrivenRide, createTargetTransition, deleteTargetTransition, inspectTargetTransition, moveTargetTransition, replaceSavedEnergy,
     resizeTargetTransition, setSavedKey, setSavedRate, setSavedSpanParameter, setTargetDestination, setTargetKey, setTargetShape,
     undoSavedEnergy, undoSavedKey, undoSavedRate, undoSavedSpanParameter, undoTargetTransition } from "./commands";
@@ -22,7 +23,15 @@ const createUsage = `  create force driven                     Write a new ride 
     --target-speed-mps SPEED --accel-limit-mps2 LIMIT
     All options are required. Rotation is a unit quaternion.`;
 
-const help = `usage: bun run kexedit COMMAND\n\n${createUsage}\n  solve RIDE                              Evaluate motion through completion or refusal\n  energy replace RIDE free                Coast from tick zero (v3)\n  energy replace RIDE driven M/S M/S²     Drive toward a target speed with an acceleration limit (v3)\n  span set RIDE SPAN PARAMETER VALUE     Set one named force or geometry parameter (v4)\n  rates set RIDE SPAN pitch|yaw|roll RAD/S    Set one local body rate on a v3 span\n  key set RIDE SPAN PROPERTY TICK VALUE hold|linear\n  target create RIDE START END            Create a speed target with cubic ease-in-out\n  target set RIDE START M/S               Change its destination speed\n  target shape RIDE START linear          Use a constant rate of target change\n  target shape RIDE START cubic [BIAS]    Ease in and out; bias ranges from -1 (later) to +1 (earlier)\n  target shape RIDE START custom          Convert to a custom curve without changing its values\n  target key RIDE START TICK M/S          Set the prescribed speed between the two edges of a custom transition\n  target inspect RIDE START [TICK]        Show settings and prescribed speed (m/s) at TICK\n                                          TICK defaults to START; both endpoints are valid\n  target move RIDE START NEW_START        Move it without changing its duration\n  target resize RIDE START start|end TICK Move one edge; keep the destination\n  target delete RIDE START                Remove one transition without shifting others\n  undo RIDE RECEIPT                       Reverse a recorded saved-file edit\n  live serve RIDE --handle NEW_FILE       Serve an in-memory copy on loopback (requires a build)\n  live snapshot HANDLE                    Read the document and its revision\n  live solve HANDLE                       Solve the current revision\n  live key set HANDLE --rev N SPAN PROPERTY TICK VALUE hold|linear\n  live target set HANDLE --rev N START M/S\n  live undo HANDLE --rev N                Undo the last shared edit\n\nKeep the session handle private: it grants read and edit access.\nFor a live edit or undo, use the revision you read. If stale, read the document again.\nTimes are ticks (100/s). Address an existing transition by its start tick. SPAN is a zero-based index.\nKey properties: normal and lateral (g), roll (rad/s), target (m/s), accel (m/s²).\nSaved-file edits write the new ride to stdout. Redirect to a different file, never the input.\nSaved energy, key, rate, span, and target edits accept --receipt NEW_FILE. Undo does not issue a receipt.\n`;
+const rollUsage = `  roll create RIDE START END              Create a cubic transition in roll rate about local forward
+  roll set RIDE START RAD/S               Set its absolute destination roll rate
+  roll inspect RIDE START [TICK]          Show settings and prescribed roll rate (rad/s)
+                                          TICK defaults to START; both endpoints are valid
+  roll move RIDE START NEW_START          Move it without changing its duration
+  roll resize RIDE START start|end TICK   Move one edge; keep the destination
+  roll delete RIDE START                  Remove one transition without shifting others`;
+
+const help = `usage: bun run kexedit COMMAND\n\n${createUsage}\n  solve RIDE                              Evaluate motion through completion or refusal\n  energy replace RIDE free                Coast from tick zero (v3)\n  energy replace RIDE driven M/S M/S²     Drive toward a target speed with an acceleration limit (v3)\n  span set RIDE SPAN PARAMETER VALUE     Set one named force or geometry parameter (v4)\n  rates set RIDE SPAN pitch|yaw|roll RAD/S    Set one local body rate on a v3 span\n  key set RIDE SPAN PROPERTY TICK VALUE hold|linear\n  target create RIDE START END            Create a speed target with cubic ease-in-out\n  target set RIDE START M/S               Change its destination speed\n  target shape RIDE START linear          Use a constant rate of target change\n  target shape RIDE START cubic [BIAS]    Ease in and out; bias ranges from -1 (later) to +1 (earlier)\n  target shape RIDE START custom          Convert to a custom curve without changing its values\n  target key RIDE START TICK M/S          Set the prescribed speed between the two edges of a custom transition\n  target inspect RIDE START [TICK]        Show settings and prescribed speed (m/s) at TICK\n                                          TICK defaults to START; both endpoints are valid\n  target move RIDE START NEW_START        Move it without changing its duration\n  target resize RIDE START start|end TICK Move one edge; keep the destination\n  target delete RIDE START                Remove one transition without shifting others\n${rollUsage}\n  undo RIDE RECEIPT                       Reverse a recorded saved-file edit\n  live serve RIDE --handle NEW_FILE       Serve an in-memory copy on loopback (requires a build)\n  live snapshot HANDLE                    Read the document and its revision\n  live solve HANDLE                       Solve the current revision\n  live key set HANDLE --rev N SPAN PROPERTY TICK VALUE hold|linear\n  live target set HANDLE --rev N START M/S\n  live undo HANDLE --rev N                Undo the last shared edit\n\nKeep the session handle private: it grants read and edit access.\nFor a live edit or undo, use the revision you read. If stale, read the document again.\nTimes are ticks (100/s). Address an existing transition by its start tick. SPAN is a zero-based index.\nKey properties: normal and lateral (g), roll (rad/s), target (m/s), accel (m/s²).\nSaved-file edits write the new ride to stdout. Redirect to a different file, never the input.\nSaved energy, key, rate, span, target, and roll edits accept --receipt NEW_FILE. Undo does not issue a receipt.\n`;
 
 function receiptArg(args: string[], count: number): string | undefined {
     return args.length === count + 2 && args[count] === "--receipt" ? args[count + 1] : undefined;
@@ -82,6 +91,13 @@ function createRide([shape, energy, ...args]: string[]): Result {
     })) };
 }
 
+function rollTick(text: string, label: string): number {
+    const value = Number(text);
+    if (!/^[0-9]+$/.test(text) || !Number.isSafeInteger(value))
+        throw new Error(`roll ${label}: expected a nonnegative safe integer in decimal`);
+    return value;
+}
+
 async function run(argv: string[]): Promise<Result> {
     if (argv.length === 1 && argv[0] === "--help") return { stdout: help };
     if (argv.length === 5 && argv[0] === "live" && argv[1] === "serve" && argv[3] === "--handle") {
@@ -93,7 +109,7 @@ async function run(argv: string[]): Promise<Result> {
     if (argv[0] === "live") return runLive(argv.slice(1));
     const [verb, ...rest] = argv;
     if (verb === "create") return createRide(rest);
-    const grouped = verb === "target" || verb === "key" || verb === "rates" || verb === "energy" || verb === "span";
+    const grouped = verb === "target" || verb === "roll" || verb === "key" || verb === "rates" || verb === "energy" || verb === "span";
     const action = grouped ? rest[0] : undefined;
     const [file, ...args] = grouped ? rest.slice(1) : rest;
     if (verb === "solve" && file && args.length === 0) {
@@ -137,15 +153,16 @@ async function run(argv: string[]): Promise<Result> {
             return savedEdit(setSavedKey(source, command), receipt);
         }
     }
-    if (verb === "target" && action === "inspect" && file && (args.length === 1 || args.length === 2)) {
+    if ((verb === "target" || verb === "roll") && action === "inspect" && file && (args.length === 1 || args.length === 2)) {
         const source = openRide(await Bun.file(file).text());
-        const start = numberArg(args[0], "start tick");
-        const tick = args.length === 2 ? numberArg(args[1], "tick") : start;
-        return { stdout: `${JSON.stringify(inspectTargetTransition(source, start, tick))}\n` };
+        const readTick = verb === "roll" ? rollTick : numberArg;
+        const start = readTick(args[0], "start tick");
+        const tick = args.length === 2 ? readTick(args[1], verb === "roll" ? "inspection tick" : "tick") : start;
+        return json(verb === "roll" ? inspectRollTransition(source, start, tick) : inspectTargetTransition(source, start, tick));
     }
-    if (verb === "target" && file &&
-        (action === "create" || action === "set" || action === "shape" || action === "move" ||
-            action === "resize" || action === "delete" || action === "key")) {
+    if ((verb === "target" || verb === "roll") && file &&
+        (action === "create" || action === "set" || action === "move" || action === "resize" || action === "delete" ||
+            (verb === "target" && (action === "shape" || action === "key")))) {
         const hasBias = action === "shape" && args[2] !== undefined && args[2] !== "--receipt";
         const count = action === "delete" ? 1 : action === "resize" || action === "key" || hasBias ? 3 : 2;
         const receipt = receiptArg(args, count);
@@ -154,8 +171,18 @@ async function run(argv: string[]): Promise<Result> {
             if (action === "resize" && edge !== "start" && edge !== "end") {
                 throw new Error("edge: expected start or end");
             }
-            const start = numberArg(args[0], "start tick");
+            const start = (verb === "roll" ? rollTick : numberArg)(args[0], "start tick");
             const source = openRide(await Bun.file(file).text());
+            if (verb === "roll") {
+                switch (action) {
+                    case "create": return savedEdit(editRollTransition(source, { action, start, end: rollTick(args[1], "end tick") }), receipt);
+                    case "set": return savedEdit(editRollTransition(source, { action, start, destination: numberArg(args[1], "roll rate") }), receipt);
+                    case "move": return savedEdit(editRollTransition(source, { action, start, newStart: rollTick(args[1], "new start tick") }), receipt);
+                    case "resize": return savedEdit(editRollTransition(source, { action, start, edge: edge === "start" ? "start" : "end",
+                        tick: rollTick(args[2], "edge tick") }), receipt);
+                    case "delete": return savedEdit(editRollTransition(source, { action, start }), receipt);
+                }
+            }
             const edit = () => {
                 switch (action) {
                     case "delete":
@@ -196,6 +223,7 @@ async function run(argv: string[]): Promise<Result> {
         if (kind === "replace-energy") return { stdout: saveRide(undoSavedEnergy(source, receipt)) };
         if (kind === "set-rate") return { stdout: saveRide(undoSavedRate(source, receipt)) };
         if (source.version === 3) throw new Error("ride document version: body-rates documents are not supported here; expected version 1 or 2");
+        if (kind === "edit-roll-transition") return { stdout: saveRide(undoRollTransition(source, receipt)) };
         return { stdout: saveRide(kind === "set-key" ? undoSavedKey(source, receipt) : undoTargetTransition(source, receipt)) };
     }
     throw new Error(help);
