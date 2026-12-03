@@ -115,7 +115,7 @@ test("create rejects bad prescriptions, options and operands without stdout", ()
         expect(result.stdout.toString()).toBe("");
         expect(result.stderr.toString()).toContain(diagnostic);
     }
-});
+}, { timeout: 1000 });
 
 test("saved CLI solves the body-rate fixture but legacy commands reject it", () => {
     const file = fileURLToPath(new URL("./body-rates.ride.json", import.meta.url));
