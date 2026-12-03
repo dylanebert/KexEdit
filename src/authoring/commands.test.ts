@@ -40,6 +40,75 @@ test("biased easing survives local edits and their serialized inverses", () => {
 
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
 
+test("custom entry preserves each preset polynomial with live unequal endpoints", () => {
+    const base = openRide(text);
+    const start = 23, end = 62, destination = 3.25;
+    const neighbor = { start: 2, end: 7, destination: 6, shape: "cubic", bias: 0.25 } as const;
+    for (const preset of [{}, { shape: "linear" }, { shape: "cubic" },
+        { shape: "cubic", bias: 0.375 }, { shape: "cubic", bias: -0.625 },
+        { shape: "cubic", bias: -1 }, { shape: "cubic", bias: 1 }] as const) {
+        const source = validateRide({ ...base, version: 2, targetTransitions: [neighbor, { start, end, destination, ...preset }] });
+        const { document, undo } = setTargetShape(source, { start, shape: "custom" });
+        const saved = openRide(saveRide(document));
+        const bias = preset.bias ?? 0;
+        const seed = preset.shape === "cubic" ? [0, 0, (1 + bias) / 2, 1, 1] as const : [0, 0.25, 0.5, 0.75, 1] as const;
+        expect(saved).toEqual({ ...source, version: 2, targetTransitions: [neighbor, { start, end, destination, shape: "custom", seed }] });
+        const receipt = JSON.parse(JSON.stringify(undo));
+        expect(saveRide(undoTargetTransition(saved, receipt))).toBe(saveRide(source));
+        const upstream = { span: 0, property: "target", key: { tick: 14, value: 8.75, ease: "hold" } } as const;
+        const edited = setKey(saved, upstream).document;
+        expect(saveRide(undoTargetTransition(edited, receipt))).toBe(saveRide(setKey(source, upstream).document));
+        for (const [ride, incoming] of [[source, 6], [saved, 6], [edited, 8.75]] as const) {
+            const resolved = resolveRide(ride);
+            for (let tick = 0; tick < resolved.length; tick++) {
+                const u = (tick - start) / (end - start);
+                const progress = preset.shape === "cubic" ? (3 + 3 * bias) * u ** 2 +
+                    (-2 - 6 * bias) * u ** 3 + 3 * bias * u ** 4 : u;
+                const expected = tick < start ? (tick < 14 ? 6 : incoming) : tick >= end ? destination :
+                    incoming + (destination - incoming) * progress;
+                expect(targetAt(ride, tick)).toBeCloseTo(expected, 12);
+                const { energy } = resolved.intents[tick];
+                if (energy.kind !== "driven") throw new Error("expected driven intent");
+                expect(energy.target).toBeCloseTo(expected, 12);
+            }
+        }
+    }
+});
+
+test("custom edits keep the saved seed and match the entire curve on undo", () => {
+    const start = 20;
+    const entry = { start, end: 30, destination: 5, shape: "custom", seed: [0, 0.125, 0.25, 0.875, 1] as const };
+    const raw = { ...openRide(text), version: 2, targetTransitions: [entry] };
+    const source = validateRide(raw);
+    const bytes = saveRide(source);
+    for (const extra of [{ seed: undefined }, { seed: [0, 1, 2, 1, 1] }, { shape: "linear" },
+        { bias: 0 }, { keys: [] }]) {
+        expect(() => validateRide({ ...raw, targetTransitions: [{ ...entry, ...extra }] })).toThrow();
+    }
+    expect(() => setKey(source, { span: 0, property: "target", key: { tick: 25, value: 7, ease: "hold" } }))
+        .toThrow("conflicts with a target key");
+    const created = createTargetTransition(source, { start: 40, end: 50 });
+    expect(saveRide(undoTargetTransition(created.document, created.undo))).toBe(bytes);
+    for (const shape of ["linear", "cubic", "custom"] as const) {
+        expect(() => setTargetShape(source, { start, shape })).toThrow("cannot replace a custom curve");
+    }
+    for (const edit of [setTargetDestination(source, { start, destination: 8 }),
+        moveTargetTransition(source, { start, newStart: 40 }),
+        resizeTargetTransition(source, { start, edge: "right", tick: 35 }), deleteTargetTransition(source, { start })]) {
+        expect(edit.undo.seed).toEqual(entry.seed);
+        const saved = openRide(saveRide(edit.document));
+        const receipt = JSON.parse(JSON.stringify(edit.undo));
+        expect(saveRide(undoTargetTransition(saved, receipt))).toBe(bytes);
+        if (edit.undo.kind === "delete-target-transition") continue;
+        expect(inspectTargetTransition(saved, edit.undo.start).transition.seed).toEqual(entry.seed);
+        expect(() => undoTargetTransition(saved, { ...receipt, seed: [0, 0.125, 0.5, 0.875, 1] })).toThrow("do not match");
+    }
+    expect(() => undoTargetTransition(source, { kind: "set-target-shape", ...entry, previousShape: "linear" }))
+        .toThrow("malformed inverse");
+    const changed = setTargetDestination(source, { start, destination: 8 }).document;
+    expect(targetAt(changed, 25)).toBe(6 + 2 * (1 + 4 * 0.125 + 6 * 0.25 + 4 * 0.875) / 16);
+});
+
 test("target inspection is limited to the selected transition's inclusive bounds", () => {
     const first = createTargetTransition(openRide(text), { start: 20, end: 24 }).document;
     const edited = setTargetDestination(first, { start: 20, destination: 5 }).document;

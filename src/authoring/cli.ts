@@ -72,7 +72,7 @@ async function run(argv: string[]): Promise<Result> {
                     case "set":
                         return setTargetDestination(source, { start, destination: numberArg(args[1], "destination") });
                     case "shape":
-                        if (!isTargetShape(args[1])) throw new Error("shape: expected linear or cubic");
+                        if (!isTargetShape(args[1])) throw new Error("shape: expected linear, cubic or custom");
                         return setTargetShape(source, { start, shape: args[1],
                             bias: hasBias ? numberArg(args[2], "bias") : undefined });
                     case "move":

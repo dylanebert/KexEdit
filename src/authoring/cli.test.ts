@@ -354,7 +354,7 @@ test("saved shapes solve analytically, and undo distinguishes shaped and legacy 
         expect(output("target", "shape", biased, "20", "cubic", "0")).toBe(cubicBytes);
         expect(output("target", "shape", biased, "20", "linear")).toBe(linearBytes);
         const failed = join(dir, "failed.receipt.json");
-        reject("expected linear or cubic", "target", "shape", cubic, "20", "hold", "--receipt", failed);
+        reject("expected linear, cubic or custom", "target", "shape", cubic, "20", "hold", "--receipt", failed);
         for (const [shape, bias] of [["linear", "0"], ["cubic", "1.01"], ["cubic", "NaN"]]) {
             reject("bias", "target", "shape", cubic, "20", shape, bias, "--receipt", failed);
         }
@@ -367,6 +367,50 @@ test("saved shapes solve analytically, and undo distinguishes shaped and legacy 
         await rm(dir, { recursive: true, force: true });
     }
 }, { timeout: 1000 });
+
+test("CLI custom shape roundtrips saved curves and their receipts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-custom-"));
+    try {
+        async function save(name: string, bytes: string) {
+            const path = join(dir, `${name}.json`);
+            await Bun.write(path, bytes);
+            return path;
+        }
+        function output(...args: string[]) {
+            const result = run(...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            return result.stdout.toString();
+        }
+        const entry = { start: 20, end: 24, destination: 5 };
+        const base = { ...openRide(await fixture.text()), version: 2 };
+        for (const [name, preset, seed, midpoint] of [
+            ["legacy", {}, [0, 0.25, 0.5, 0.75, 1], 5.5],
+            ["biased", { shape: "cubic", bias: -0.5 }, [0, 0, 0.25, 1, 1], 5.59375],
+        ] as const) {
+            const bytes = `${JSON.stringify({ ...base, targetTransitions: [{ ...entry, ...preset }] }, null, 2)}\n`;
+            const source = await save(name, bytes);
+            const receipt = join(dir, `${name}.receipt.json`);
+            const customBytes = output("target", "shape", source, "20", "custom", "--receipt", receipt);
+            const custom = await save(`${name}-custom`, customBytes);
+            expect(JSON.parse(output("target", "inspect", custom, "20", "22"))).toEqual({
+                transition: { ...entry, shape: "custom", seed }, tick: 22, targetMps: midpoint,
+            });
+            expect(output("undo", custom, receipt)).toBe(bytes);
+            const editReceipt = join(dir, `${name}.destination.json`);
+            const changed = await save(`${name}-changed`, output("target", "set", custom, "20", "4", "--receipt", editReceipt));
+            expect(output("undo", changed, editReceipt)).toBe(customBytes);
+            const deletion = join(dir, `${name}.deletion.json`);
+            const deleted = await save(`${name}-deleted`, output("target", "delete", custom, "20", "--receipt", deletion));
+            expect(output("undo", deleted, deletion)).toBe(customBytes);
+            const rejected = run("target", "shape", custom, "20", "linear");
+            expect(rejected.exitCode).toBe(1);
+            expect(rejected.stdout.toString()).toBe("");
+            expect(rejected.stderr.toString()).toContain("cannot replace a custom curve");
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, { timeout: 2000 });
 
 const overflowCases = [
     ["normal", "-1e308", "normal discriminant"],

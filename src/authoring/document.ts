@@ -21,10 +21,17 @@ export interface RideKey {
 
 export type RideSpan = { start: number; end: number } & Record<Parameter, RideKey[]>;
 
-export type TargetShape = "linear" | "cubic";
+export type TargetShape = "linear" | "cubic" | "custom";
+export type TargetSeed = readonly [0, number, number, number, 1];
+
+/** Normalized quartic Bernstein controls, independent of the transition endpoints. */
+export function isTargetSeed(value: unknown): value is TargetSeed {
+    return Array.isArray(value) && value.length === 5 && value[0] === 0 && value[4] === 1 &&
+        [value[1], value[2], value[3]].every(n => typeof n === "number" && n >= 0 && n <= 1);
+}
 
 export function isTargetShape(value: unknown): value is TargetShape {
-    return value === "linear" || value === "cubic";
+    return value === "linear" || value === "cubic" || value === "custom";
 }
 
 export function isTargetBias(value: unknown): value is number {
@@ -39,6 +46,7 @@ export interface TargetTransition {
     shape?: TargetShape;
     /** Nonzero cubic bias; positive advances progress toward the destination. */
     bias?: number;
+    seed?: TargetSeed;
 }
 
 type RideBase = {
@@ -157,9 +165,13 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
         const record = object(item, at);
         if (Object.hasOwn(record, "shape")) names.push("shape");
         if (Object.hasOwn(record, "bias")) names.push("bias");
+        if (Object.hasOwn(record, "seed")) names.push("seed");
         const entry = fields(record, at, names);
-        const { shape, bias } = entry;
-        if (Object.hasOwn(entry, "shape") && !isTargetShape(shape)) invalid(`${at}.shape`, "expected linear or cubic");
+        const { shape, bias, seed } = entry;
+        if (Object.hasOwn(entry, "shape") && !isTargetShape(shape)) invalid(`${at}.shape`, "expected linear, cubic or custom");
+        if (shape === "custom") {
+            if (!isTargetSeed(seed)) invalid(`${at}.seed`, "expected [0, a, b, c, 1] with controls in [0, 1]");
+        } else if (Object.hasOwn(entry, "seed")) invalid(`${at}.seed`, "requires custom shape");
         if (Object.hasOwn(entry, "bias")) {
             if (shape !== "cubic") invalid(`${at}.bias`, "requires explicit cubic shape");
             if (!isTargetBias(bias)) invalid(`${at}.bias`, "expected a finite number in [-1, 1]");
@@ -177,7 +189,8 @@ function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): Targ
             if (span.target[next - 1].ease === "linear") invalid(at, "conflicts with target interpolation");
         }
         return { start, end, destination: finite(entry.destination, `${at}.destination`),
-            ...(isTargetShape(shape) ? { shape } : {}), ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}) };
+            ...(isTargetShape(shape) ? { shape } : {}), ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}),
+            ...(isTargetSeed(seed) ? { seed: [...seed] } : {}) };
     });
 }
 
@@ -211,7 +224,7 @@ export function saveRide(document: RideDocument): string {
     return `${JSON.stringify(validateRide(document), null, 2)}\n`;
 }
 
-type SamplingKey = Omit<RideKey, "ease"> & { ease: "hold" | TargetShape; bias?: number };
+type SamplingKey = Omit<RideKey, "ease"> & { ease: "hold" | TargetShape; bias?: number; seed?: TargetSeed };
 
 // Called at increasing ticks inside one span. A key at end can be the right endpoint only.
 function sampler(keys: readonly SamplingKey[]) {
@@ -223,7 +236,11 @@ function sampler(keys: readonly SamplingKey[]) {
         if (a.ease === "hold" || !b || tick === a.tick) return a.value;
         const u = (tick - a.tick) / (b.tick - a.tick);
         let t = a.ease === "cubic" ? u * u * (3 - 2 * u) : u;
-        if (a.bias) t += 3 * a.bias * (u * (1 - u)) ** 2;
+        if (a.seed) {
+            const [, p1, p2, p3] = a.seed;
+            const v = 1 - u;
+            t = u ** 4 + 4 * p1 * u * v ** 3 + 6 * p2 * u ** 2 * v ** 2 + 4 * p3 * u ** 3 * v;
+        } else if (a.bias) t += 3 * a.bias * (u * (1 - u)) ** 2;
         return (1 - t) * a.value + t * b.value;
     };
 }
@@ -233,14 +250,14 @@ function targetKeys(document: RideDocument, span: RideSpan): readonly SamplingKe
     if (document.version === 1) return span.target;
     const keys: SamplingKey[] = [];
     let i = 0;
-    for (const { start, end, destination, shape, bias } of document.targetTransitions) {
+    for (const { start, end, destination, shape, bias, seed } of document.targetTransitions) {
         if (start < span.start) continue;
         if (start >= span.end) break;
         while (i < span.target.length && span.target[i].tick < start) keys.push(span.target[i++]);
         // A legacy last key with linear ease had no endpoint; keep it holding.
         const incoming = keys[keys.length - 1];
         if (incoming.ease === "linear") keys[keys.length - 1] = { ...incoming, ease: "hold" };
-        keys.push({ tick: start, value: incoming.value, ease: shape ?? "linear", bias },
+        keys.push({ tick: start, value: incoming.value, ease: shape ?? "linear", bias, seed },
             { tick: end, value: destination, ease: "hold" });
     }
     return keys.concat(span.target.slice(i));
