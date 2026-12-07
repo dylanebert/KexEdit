@@ -4,14 +4,14 @@
     import { getContext, onMount } from "svelte";
     import { assessWebGpu, blockCapability, type CapabilityOutcome } from "./capability";
     import { TRANSPORT_CONTEXT, type EditorTransport } from "./transport";
-    import { EditorScene, editorWorld, liveRideStartup } from "./world";
-    import type { RideDocument } from "./authoring/document";
+    import { EditorScene, editorWorld, liveRideStartup, projectRideDocument } from "./world";
+    import type { RideDocument, SavedRideDocument } from "./authoring/document";
     import { pageSubject } from "./page-subject";
 
     let { onCapability, onReady, liveRide, onProject, onFailure }: {
         onCapability: (outcome: CapabilityOutcome) => void; onReady: () => void;
         liveRide?: () => RideDocument;
-        onProject: (apply: ((document: RideDocument) => void) | undefined) => void;
+        onProject: (apply: ((document: SavedRideDocument) => void) | undefined) => void;
         onFailure?: () => void;
     } = $props();
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
@@ -54,6 +54,7 @@
                         attachCanvas(world, world.resource(EditorScene).camera, canvas);
                         transport.bind(world);
                         if (liveRide) void world.gpu.device.lost.then(fail);
+                        else onProject(document => projectRideDocument(world, document));
                     },
                     systems: [...(liveRide ? [liveRideStartup(() => {
                         const document = initial;

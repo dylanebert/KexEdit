@@ -172,6 +172,21 @@ body {
     flex: 1;
 }
 
+.open-saved {
+    margin: 0.75rem;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--pane-border);
+    border-radius: 4px;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+}
+
+.open-saved:hover {
+    background: #3c3836;
+}
+
 .view-surface {
     position: relative;
     width: 100%;

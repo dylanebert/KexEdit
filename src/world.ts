@@ -9,7 +9,7 @@ import { PathGeometry, pathGizmo } from "./path/view";
 import { PresentationPlugin, TrainAppearance } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
 import { createRideEntity, readRide, replaceRideEntity, Train } from "./ride";
-import { type RideDocument, resolveRide } from "./authoring/document";
+import { type RideDocument, type SavedRideDocument, resolveRide } from "./authoring/document";
 import { RIDE_CONSTANTS, RIDE_INTENTS, RIDE_INTENTS_STALLED, RIDE_RATE, RIDE_START } from "./trajectory/ride.fixture";
 
 export const EditorScene = { create: () => ({ camera: -1, ride: -1, train: -1, path: -1, grid: -1 }) };
@@ -22,20 +22,20 @@ function gizmo(world: World, asset: GizmoAsset): number {
 }
 
 /** Project a validated saved document into the existing scene; presentation updates on the next step. */
-export function projectRideDocument(world: World, document: RideDocument): void {
+export function projectRideDocument(world: World, document: SavedRideDocument): void {
     replaceRideEntity(world, world.resource(EditorScene).ride, resolveRide(document));
 }
 
 /** Bind the newest startup document before the first simulation and draw, after renderer warmup. */
 export function liveRideStartup(initial: () => RideDocument | undefined, latest: () => RideDocument,
-    bind: (apply: (document: RideDocument) => void) => void, active: () => boolean,
+    bind: (apply: (document: SavedRideDocument) => void) => void, active: () => boolean,
     fail: (error: unknown) => void): System {
     let started = false;
     return {
         name: "KexEditLiveStartup", group: "setup", update(world) {
             if (started || !active()) return;
             started = true;
-            const apply = (document: RideDocument) => {
+            const apply = (document: SavedRideDocument) => {
                 if (active()) projectRideDocument(world, document);
             };
             try {

@@ -28,7 +28,7 @@ test('readonly text remains selectable and copyable without accepting edits', as
     await page.locator('.shell').evaluate(el => {
         el.insertAdjacentHTML('beforeend', '<div style="position:fixed;top:40px;left:30px;z-index:99999"><input readonly value="diagnostics"><textarea readonly>diagnostics</textarea></div>');
     });
-    for (const selector of ['input', 'textarea']) {
+    for (const selector of ['input[readonly]', 'textarea[readonly]']) {
         const field = page.locator(selector);
         await field.dblclick();
         await expect(field).toBeFocused();

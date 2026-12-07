@@ -3,14 +3,15 @@
     import { onMount, setContext } from "svelte";
     import Splitter from "./Splitter.svelte";
     import { createTransport, TRANSPORT_CONTEXT } from "./transport";
-    setContext(TRANSPORT_CONTEXT, createTransport());
+    const transport = createTransport();
+    setContext(TRANSPORT_CONTEXT, transport);
     import Panel from "./Panel.svelte";
     import Status from "./Status.svelte";
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
     import { followLiveRide, liveBearer, mutateLiveRide, type BrowserMutation } from "./live-browser";
     import type { LiveSnapshot } from "./authoring/live-document";
-    import type { RideDocument } from "./authoring/document";
+    import { openSavedRide, type SavedRideDocument } from "./authoring/document";
     import LiveNormal from "./LiveNormal.svelte";
 
     const live = new URLSearchParams(location.search).has("live");
@@ -28,7 +29,7 @@
     let hasRide = $state(false);
     const presentationFailed = $derived(liveStatus === "presentation-failed");
     let latest = $state.raw<LiveSnapshot>();
-    let project: ((document: RideDocument) => void) | undefined;
+    let project: ((document: SavedRideDocument) => void) | undefined;
     let stopLive: (() => void) | undefined;
     let bearer: string | undefined;
     const lifetime = new AbortController();
@@ -37,6 +38,32 @@
     let writing = $state(false);
     let awaitingRevision = $state(0);
     let editMessage = $state("");
+    let savedPicker = $state<HTMLInputElement>();
+    let savedName = $state<string>();
+    let savedError = $state(false);
+    const savedStatus = $derived([
+        savedError ? "Could not open saved ride." : undefined,
+        savedName ? `${savedName} · Read-only` : undefined,
+    ].filter(Boolean).join(" ") || undefined);
+
+    async function selectSavedRide(event: Event) {
+        const input = event.currentTarget as HTMLInputElement;
+        const file = input.files?.[0];
+        input.value = "";
+        if (!file) return;
+        const selected = ++selection;
+        try {
+            const text = await file.text();
+            if (selected !== selection || !project) return;
+            project(openSavedRide(text));
+            transport.setPlaying(false);
+            transport.scrub(0);
+            savedName = file.name;
+            savedError = false;
+        } catch {
+            if (selected === selection) savedError = true;
+        }
+    }
     const writable = $derived(shellReady && liveStatus === "connected" && !writing &&
         latest !== undefined && latest.revision >= awaitingRevision);
 
@@ -180,6 +207,9 @@
     <Panel title="Context" region="context">
         {#if live && latest}
             <LiveNormal snapshot={latest} {writable} message={editMessage} {mutate} />
+        {:else if !live}
+            <button class="open-saved" type="button" onclick={() => savedPicker?.click()}>Open saved ride…</button>
+            <input type="file" hidden bind:this={savedPicker} onchange={selectSavedRide} />
         {/if}
     </Panel>
     <Panel title="View" region="view">
@@ -202,7 +232,7 @@
     <Splitter orientation="horizontal" value={timelineHeight} min={160} max={timelineMax}
         label="Timeline height" controls="pane-timeline" onresize={resizeTimeline}
         ondrag={(active) => dragging = active ? "horizontal" : null} />
-    <Status message={live && shellReady && !presentationFailed ? liveMessages[liveStatus] : undefined} />
+    <Status message={live ? (shellReady && !presentationFailed ? liveMessages[liveStatus] : undefined) : savedStatus} />
 </main>
 
 {#if live && (!shellReady || presentationFailed) && capability?.status !== "block"}
