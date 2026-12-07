@@ -185,12 +185,16 @@
         }
     }
 
-    function isIgnoredKeyTarget(target: EventTarget | null): boolean {
-        return target instanceof HTMLElement && (target.matches('button, input, textarea, select, [role="separator"]') || target.isContentEditable);
+    function isIgnoredKeyTarget({ target, key }: KeyboardEvent): boolean {
+        // Keep native button activation without blocking editor navigation.
+        return target instanceof HTMLElement && (
+            target.matches('input, textarea, select, [role="separator"]') || target.isContentEditable ||
+            (key === " " && target.closest("button") !== null)
+        );
     }
 
     function handleKeydown(event: KeyboardEvent): void {
-        if (isIgnoredKeyTarget(event.target) || !snapshot) return;
+        if (isIgnoredKeyTarget(event) || !snapshot) return;
         if (event.key === " ") {
             event.preventDefault();
             if (event.repeat) return;
@@ -222,7 +226,7 @@
     }
 
     function handleKeyup(event: KeyboardEvent): void {
-        if (event.key !== " " || isIgnoredKeyTarget(event.target)) return;
+        if (event.key !== " " || isIgnoredKeyTarget(event)) return;
         event.preventDefault();
         if (!spaceHeld) return;
         const used = spaceChordUsed;

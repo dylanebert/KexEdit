@@ -11,13 +11,17 @@ test("open a saved v4 ride and reopen the same filename after a CLI edit", async
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
     const status = page.locator('[data-region="status"]');
     const deadTail = page.locator('[data-region="dead-tail"]');
-    const open = async (buffer: Buffer) => {
+    const opener = page.getByRole("button", { name: "Open saved ride…" });
+    const open = async (buffer: Buffer, viaKeyboard = false) => {
         const chosen = page.waitForEvent("filechooser", { timeout: 5000 });
-        await page.getByRole("button", { name: "Open saved ride…" }).click({ timeout: 5000 });
+        if (viaKeyboard) await page.keyboard.press("Space");
+        else await opener.click({ timeout: 5000 });
         await (await chosen).setFiles({ name: "handoff.ride.json", mimeType: "application/json", buffer });
     };
     const inspectAtEnd = async () => {
+        await expect(opener).toBeFocused();
         await page.keyboard.press("End");
+        await expect(ruler).toHaveAttribute("aria-valuenow", "75");
         return page.evaluate(async () => {
             const subject = window.kexeditSubject!;
             await subject.step(0);
@@ -34,7 +38,7 @@ test("open a saved v4 ride and reopen the same filename after a CLI edit", async
     await expect(deadTail).toHaveCount(0);
 
     const edited = execFileSync("bun", ["run", "kexedit", "span", "set", fixture, "2", "normalG", "-10"]);
-    await open(edited);
+    await open(edited, true);
     await expect(ruler).toHaveAttribute("aria-valuenow", "0");
     const reopened = await inspectAtEnd();
     expect(reopened).toMatchObject({ endReason: "unsatisfiable", endTick: 50, length: 75, held: true });
