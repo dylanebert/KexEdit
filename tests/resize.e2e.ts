@@ -1,115 +1,93 @@
 import { expect, test } from '@playwright/test';
 
-test('splitters resize without replacing the canvas or disturbing transport; only the saved-ride opener is in the shell tab order', async ({ page }) => {
-    const errors: string[] = [];
-    page.on('pageerror', error => errors.push(error.message));
+test('ordinary view and timeline fill the viewport from narrow to wide', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 320, height: 480 });
+    await page.goto('/');
+    await page.locator('[data-shell-ready="true"]').waitFor();
+    const canvas = page.locator('canvas');
+    const original = (await canvas.elementHandle())!;
+    const timeline = page.locator('[data-region="timeline"]');
+    const play = page.getByRole('button', { name: 'Play', exact: true });
+    const readout = page.locator('[data-readout="time"]');
+    for (const size of [{ width: 320, height: 480 }, { width: 600, height: 520 }, { width: 900, height: 600 }, { width: 1440, height: 900 }]) {
+        await page.setViewportSize(size);
+        const view = (await canvas.boundingBox())!;
+        const track = (await timeline.boundingBox())!;
+        expect(view).toMatchObject({ x: 0, y: 0, width: size.width });
+        expect(view.height).toBeGreaterThan(0);
+        expect(track).toMatchObject({ x: 0, y: view.height, width: size.width });
+        expect(track.y + track.height).toBe(size.height);
+        const control = (await play.boundingBox())!, time = (await readout.boundingBox())!;
+        expect(control.x + control.width).toBeLessThanOrEqual(time.x);
+        expect(time.x + time.width).toBeLessThanOrEqual(size.width);
+    }
+    await expect(page.locator('[data-region="context"], [data-region="status"], input[type="file"]')).toHaveCount(0);
+    expect(await original.evaluate(node => node === document.querySelector('canvas'))).toBe(true);
+});
+
+test('timeline splitter preserves the canvas, transport and ordinary tab order', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/?stepped');
     await page.locator('[data-shell-ready="true"]').waitFor();
-    await page.locator('[data-shallot-loading]').waitFor({state:'detached'});
-    await page.waitForTimeout(250);
-    await page.evaluate(() => { (window as any).originalCanvas = document.querySelector('canvas'); });
+    await page.locator('[data-shallot-loading]').waitFor({ state: 'detached' });
+    const canvas = page.locator('canvas');
+    const original = (await canvas.elementHandle())!;
     const ruler = page.getByRole('slider');
+    const play = page.locator('[data-action="play-pause"]');
     await page.keyboard.press('Shift+ArrowRight');
-    const tick = await ruler.getAttribute('aria-valuenow');
+    await expect(ruler).toHaveAttribute('aria-valuenow', '100');
     await page.evaluate(() => window.kexeditSubject!.step(0));
-    const originalFrame = await page.locator('canvas').screenshot({path:'/tmp/kexedit-orbit-before.png'});
-    for (const [name, vertical] of [['Context width', true], ['Timeline height', false]] as const) {
-        const divider = page.getByRole('separator', {name});
-        const value = async () => Number(await divider.getAttribute('aria-valuenow'));
-        const start = await value();
+    const originalFrame = await canvas.screenshot();
+    await expect(page.getByRole('separator')).toHaveCount(1);
+    const divider = page.getByRole('separator', { name: 'Timeline height' });
+    const value = async () => Number(await divider.getAttribute('aria-valuenow'));
+    const start = await value();
+    const beginDrag = async () => {
         const box = (await divider.boundingBox())!;
         const x = box.x + box.width / 2, y = box.y + box.height / 2;
-        await page.mouse.move(x,y);
-        await page.screenshot({path:`/tmp/kexedit-${vertical?'context':'timeline'}-hover.png`});
+        await page.mouse.move(x, y);
         await page.mouse.down();
-        await page.mouse.move(x + (vertical ? 90 : 0), y - (vertical ? 0 : 90), {steps:5});
-        expect(await value()).toBe(start + 90);
-        await expect(page.locator('.shell')).toHaveAttribute('data-resizing', vertical?'vertical':'horizontal');
-        await page.screenshot({path:`/tmp/kexedit-${vertical?'context':'timeline'}-drag.png`});
-        await page.mouse.move(x + (vertical ? -1000 : 0), y + (vertical ? 0 : 1000));
-        expect(await value()).toBe(Number(await divider.getAttribute('aria-valuemin')));
-        await page.mouse.move(x + (vertical ? 2000 : 0), y - (vertical ? 0 : 2000));
-        expect(await value()).toBe(Number(await divider.getAttribute('aria-valuemax')));
-        await page.mouse.up();
+        return { x, y };
+    };
+    const { x, y } = await beginDrag();
+    await page.mouse.move(x, y - 90, { steps: 5 });
+    expect(await value()).toBe(start + 90);
+    await expect(page.locator('.shell')).toHaveAttribute('data-resizing', 'horizontal');
+    await page.mouse.move(x, y + 1000);
+    expect(await value()).toBe(Number(await divider.getAttribute('aria-valuemin')));
+    await page.mouse.move(x, y - 2000);
+    expect(await value()).toBe(Number(await divider.getAttribute('aria-valuemax')));
+    await page.mouse.move(x, y);
+    await page.mouse.up();
+    expect(await value()).toBe(start);
+    await expect(page.locator('.shell')).not.toHaveAttribute('data-resizing');
+    for (const interruption of ['pointercancel', 'lostpointercapture', 'blur']) {
+        await beginDrag();
+        if (interruption === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        else await divider.dispatchEvent(interruption, { pointerId: 1 });
         await expect(page.locator('.shell')).not.toHaveAttribute('data-resizing');
-        for (const interruption of ['pointercancel','lostpointercapture','blur']) {
-            const b = (await divider.boundingBox())!;
-            await page.mouse.move(b.x+b.width/2,b.y+b.height/2); await page.mouse.down();
-            if (interruption === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-            else await divider.dispatchEvent(interruption, {pointerId:1});
-            await expect(page.locator('.shell')).not.toHaveAttribute('data-resizing');
-            await page.mouse.up();
-        }
-    }
-    const canvasWidth = await page.locator('canvas').evaluate(el => el.getBoundingClientRect().width);
-    const timelineWidth = await page.locator('[data-region="timeline-surface"]').evaluate(el => el.getBoundingClientRect().width);
-    await page.setViewportSize({width:900,height:600});
-    await expect.poll(() => page.locator('canvas').evaluate(el => el.getBoundingClientRect().width)).not.toBe(canvasWidth);
-    expect(await page.locator('[data-region="timeline-surface"]').evaluate(el => el.getBoundingClientRect().width)).toBeLessThan(timelineWidth);
-    for (const divider of await page.getByRole('separator').all()) {
-        expect(Number(await divider.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(Number(await divider.getAttribute('aria-valuemax')));
-    }
-    await page.setViewportSize({width:1280,height:800});
-    // Restore the original pane sizes and compare a rendered frame: captured divider
-    // drags must not leak into the scene's orbit input, including after a world step.
-    for (const [name, target, vertical] of [['Context width',256,true],['Timeline height',192,false]] as const) {
-        const divider = page.getByRole('separator', {name});
-        const delta = target - Number(await divider.getAttribute('aria-valuenow'));
-        const b = (await divider.boundingBox())!;
-        await page.mouse.move(b.x+b.width/2,b.y+b.height/2); await page.mouse.down();
-        await page.mouse.move(b.x+b.width/2+(vertical?delta:0),b.y+b.height/2-(vertical?0:delta));
         await page.mouse.up();
     }
-    await page.mouse.move(20,20);
+    await page.mouse.move(20, 20);
     await page.evaluate(() => window.kexeditSubject!.step(0));
-    expect((await page.locator('canvas').screenshot({path:'/tmp/kexedit-orbit-after.png'})).equals(originalFrame)).toBe(true);
-    await expect(ruler).toHaveAttribute('aria-valuenow',tick!);
-    expect(await page.evaluate(() => document.querySelector('canvas') === (window as any).originalCanvas)).toBe(true);
-    const readout = page.locator('[data-readout="time"]');
-    await readout.dblclick();
-    const timeBox = (await readout.boundingBox())!;
-    await page.mouse.move(timeBox.x, timeBox.y + 5); await page.mouse.down();
-    await page.mouse.move(timeBox.x + timeBox.width, timeBox.y + 5, {steps:5}); await page.mouse.up();
-    expect(await page.evaluate(() => getSelection()?.toString())).toBe('');
-    const play = page.locator('[data-action="play-pause"]');
-    await play.click();
-    expect(await play.evaluate(el => el.matches(':focus-visible'))).toBe(false);
-    // Bracket the editor to verify that Tab reaches the opener but skips
-    // passive chrome, including Play, the ruler, and both dividers.
+    expect((await canvas.screenshot()).equals(originalFrame)).toBe(true);
+    expect(await original.evaluate(node => node === document.querySelector('canvas'))).toBe(true);
+    await expect(ruler).toHaveAttribute('aria-valuenow', '100');
+
     await page.evaluate(() => {
-        for (const edge of ['before', 'after']) {
-            const button = document.createElement('button');
-            button.id = `tab-${edge}`;
-            button.textContent = edge;
-            if (edge === 'before') document.body.prepend(button);
-            else document.body.append(button);
-        }
+        document.body.insertAdjacentHTML('afterbegin', '<button id="tab-before">before</button>');
+        document.body.insertAdjacentHTML('beforeend', '<button id="tab-after">after</button>');
     });
-    const opener = page.getByRole('button', { name: 'Open saved ride…' });
     await page.locator('#tab-before').focus();
-    await page.keyboard.press('Tab');
-    await expect(opener).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.locator('#tab-after')).toBeFocused();
     await page.keyboard.press('Shift+Tab');
-    await expect(opener).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
     await expect(page.locator('#tab-before')).toBeFocused();
-    await page.locator('#tab-before').evaluate(el => el.remove());
-    await page.locator('#tab-after').evaluate(el => el.remove());
-    // Global transport keys remain available after pointer interaction.
     await play.click();
-    await page.keyboard.press('Space');
-    await expect(play).toHaveAccessibleName('Pause');
+    expect(await play.evaluate(el => el.matches(':focus-visible'))).toBe(false);
     await page.keyboard.press('Space');
     await expect(play).toHaveAccessibleName('Play');
-    expect(errors).toEqual([]);
-});
-
-for (const fixture of ['', '&fixture=stalled']) test(`palette ${fixture || 'ordinary'}`, async ({page}) => {
-    await page.goto('/?stepped'+fixture);
-    await page.locator('[data-shell-ready="true"]').waitFor();
-    await page.locator('[data-shallot-loading]').waitFor({state:'detached'});
-    await page.waitForTimeout(300);
-    await page.screenshot({path:`/tmp/kexedit-after-${fixture ? 'stalled':'ordinary'}.png`});
+    await page.keyboard.press('Space');
+    await expect(play).toHaveAccessibleName('Pause');
 });

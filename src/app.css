@@ -12,8 +12,8 @@
     --timeline-post-end-ground: var(--darker-background-role);
     --shell-context-width: clamp(16rem, 18vw, 24rem);
     --shell-timeline-height: clamp(12rem, 18vh, 18rem);
-    --shell-status-height: 2rem;
-    --timeline-gutter-width: 15rem;
+    --shell-status-height: 0px;
+    --timeline-gutter-width: min(15rem, 20vw);
     color: #ebdbb2;
     background: var(--surface-pane);
     font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
@@ -35,8 +35,6 @@ body,
 }
 
 body {
-    min-width: 760px;
-    min-height: 520px;
     background: var(--surface-pane);
 }
 
@@ -54,10 +52,18 @@ body {
     display: grid;
     width: 100%;
     height: 100%;
-    grid-template-columns: var(--shell-context-width) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) var(--shell-timeline-height) var(--shell-status-height);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) var(--shell-timeline-height);
     gap: 0;
     background: var(--shell-ground);
+}
+
+.live-shell {
+    --shell-status-height: 2rem;
+    min-width: 760px;
+    min-height: 520px;
+    grid-template-columns: var(--shell-context-width) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) var(--shell-timeline-height) var(--shell-status-height);
 }
 
 .shell-booting {
@@ -144,10 +150,14 @@ body {
 }
 
 .panel-view {
-    grid-column: 2;
+    grid-column: 1;
     grid-row: 1;
-    border-left: 1px solid var(--pane-border);
     background: var(--surface-canvas);
+}
+
+.live-shell .panel-view {
+    grid-column: 2;
+    border-left: 1px solid var(--pane-border);
 }
 
 .panel-timeline {
@@ -170,21 +180,6 @@ body {
     min-width: 0;
     min-height: 0;
     flex: 1;
-}
-
-.open-saved {
-    margin: 0.75rem;
-    padding: 0.4rem 0.6rem;
-    border: 1px solid var(--pane-border);
-    border-radius: 4px;
-    color: inherit;
-    background: transparent;
-    font: inherit;
-    cursor: pointer;
-}
-
-.open-saved:hover {
-    background: #3c3836;
 }
 
 .view-surface {
@@ -278,6 +273,21 @@ canvas {
     font: 500 12px/1 "JetBrains Mono", ui-monospace, monospace;
     white-space: nowrap;
     transform: translateY(-50%);
+}
+
+@media (max-width: 600px) {
+    .transport-control-viewport {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-inline: 4px;
+    }
+
+    .transport-playback,
+    .transport-readout {
+        position: static;
+        transform: none;
+    }
 }
 
 .transport-time-total {

@@ -37,12 +37,8 @@ test("built stepped page presents the editor, accepts transport, timeline and or
     await expect(page.locator("canvas")).toHaveCount(1);
     const canvas = page.locator("canvas");
     const view = await canvas.boundingBox();
-    const context = await page.locator('[data-region="context"]').boundingBox();
-    const timeline = await page.locator('[data-region="timeline"]').boundingBox();
-    const status = await page.locator('[data-region="status"]').boundingBox();
-    expect(context!.x + context!.width).toBeLessThanOrEqual(view!.x);
-    expect(timeline!.y).toBeGreaterThan(view!.y);
-    expect(status!.y).toBeGreaterThanOrEqual(timeline!.y + timeline!.height);
+    await expect(page.locator('[data-region="context"], [data-region="status"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open saved ride…' })).toHaveCount(0);
     const frame = await canvasPixels(page);
     expect(frame.width).toBeGreaterThan(400);
     expect(frame.height).toBeGreaterThan(200);

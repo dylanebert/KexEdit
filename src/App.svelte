@@ -1,3 +1,18 @@
+<script module lang="ts">
+    import type { TransportSnapshot } from "./transport";
+    import type { SavedRideDocument } from "./authoring/document";
+
+    declare global {
+        interface Window {
+            kexedit?: {
+                openRide(source: string | File): Promise<
+                    Pick<TransportSnapshot, "length" | "endReason" | "endTick"> & { version: SavedRideDocument["version"] }
+                >;
+            };
+        }
+    }
+</script>
+
 <script lang="ts">
     import type { CapabilityOutcome } from "./capability";
     import { onMount, setContext } from "svelte";
@@ -11,7 +26,7 @@
     import View from "./View.svelte";
     import { followLiveRide, liveBearer, mutateLiveRide, type BrowserMutation } from "./live-browser";
     import type { LiveSnapshot } from "./authoring/live-document";
-    import { openSavedRide, type SavedRideDocument } from "./authoring/document";
+    import { openSavedRide } from "./authoring/document";
     import LiveNormal from "./LiveNormal.svelte";
 
     const live = new URLSearchParams(location.search).has("live");
@@ -38,31 +53,18 @@
     let writing = $state(false);
     let awaitingRevision = $state(0);
     let editMessage = $state("");
-    let savedPicker = $state<HTMLInputElement>();
-    let savedName = $state<string>();
-    let savedError = $state(false);
-    const savedStatus = $derived([
-        savedError ? "Could not open saved ride." : undefined,
-        savedName ? `${savedName} · Read-only` : undefined,
-    ].filter(Boolean).join(" ") || undefined);
-
-    async function selectSavedRide(event: Event) {
-        const input = event.currentTarget as HTMLInputElement;
-        const file = input.files?.[0];
-        input.value = "";
-        if (!file) return;
+    /** Open saved JSON text or a File read-only, and return the projected ride's verdict. */
+    async function openRide(source: string | File) {
+        if (!shellReady || !project) throw new Error("KexEdit view is not ready");
         const selected = ++selection;
-        try {
-            const text = await file.text();
-            if (selected !== selection || !project) return;
-            project(openSavedRide(text));
-            transport.setPlaying(false);
-            transport.scrub(0);
-            savedName = file.name;
-            savedError = false;
-        } catch {
-            if (selected === selection) savedError = true;
-        }
+        const text = typeof source === "string" ? source : await source.text();
+        if (!project || selected !== selection) throw new Error("Ride open was superseded");
+        const document = openSavedRide(text);
+        project(document);
+        transport.setPlaying(false);
+        transport.scrub(0);
+        const { length, endReason, endTick } = transport.snapshot()!;
+        return { version: document.version, length, endReason, endTick };
     }
     const writable = $derived(shellReady && liveStatus === "connected" && !writing &&
         latest !== undefined && latest.revision >= awaitingRevision);
@@ -127,40 +129,43 @@
     }
 
     let shell: HTMLElement;
-    let savedOpener = $state<HTMLButtonElement>();
     let width = $state(1280);
     let height = $state(800);
     let contextWidth = $state(256);
     let timelineHeight = $state(192);
     let dragging = $state<"vertical" | "horizontal" | null>(null);
     const contextMax = $derived(Math.max(192, Math.min(480, width - 400)));
-    const timelineMax = $derived(Math.max(160, height - 272));
+    const timelineMin = $derived(Math.min(160, Math.floor(height / 2)));
+    const timelineMax = $derived(Math.max(timelineMin, height - (live ? 272 : 240)));
     const resizeContext = (value: number) => contextWidth = Math.min(contextMax, Math.max(192, value));
-    const resizeTimeline = (value: number) => timelineHeight = Math.min(timelineMax, Math.max(160, value));
+    const resizeTimeline = (value: number) => timelineHeight = Math.min(timelineMax, Math.max(timelineMin, value));
     onMount(() => {
+        const controls = { openRide };
+        if (!live) window.kexedit = controls;
         const textContent = (target: EventTarget | null) => target instanceof HTMLElement &&
             (target.isContentEditable || target.matches('textarea:not(:disabled), input:not(:disabled):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="tel"], [type="password"], [type="number"])'));
         const preventFocus = (event: PointerEvent) => {
-            if (event.target instanceof Element && !savedOpener?.contains(event.target) && !textContent(event.target) &&
+            if (event.target instanceof Element && !textContent(event.target) &&
                 event.target.closest('button, input, select, [tabindex], canvas')) {
                 event.preventDefault();
                 if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
             }
         };
         const releaseFocus = (event: FocusEvent) => {
-            if (event.target instanceof HTMLElement && event.target !== savedOpener && !textContent(event.target)) event.target.blur();
+            if (event.target instanceof HTMLElement && !textContent(event.target)) event.target.blur();
         };
         shell.addEventListener('pointerdown', preventFocus, true);
         shell.addEventListener('focusin', releaseFocus);
         const observer = new ResizeObserver(([entry]) => {
             width = entry!.contentRect.width;
             height = entry!.contentRect.height;
-            resizeContext(contextWidth);
+            if (live) resizeContext(contextWidth);
             resizeTimeline(timelineHeight);
         });
         observer.observe(shell);
         return () => {
             ++selection;
+            if (window.kexedit === controls) delete window.kexedit;
             closeLive();
             project = undefined;
             observer.disconnect();
@@ -198,6 +203,7 @@
     bind:this={shell}
     style={`--shell-context-width: ${contextWidth}px; --shell-timeline-height: ${timelineHeight}px`}
     data-resizing={dragging}
+    class:live-shell={live}
     class={`shell${shellReady ? "" : " shell-booting"}${entranceArmed ? " shell-entrance-armed" : ""}`}
     data-region="shell"
     data-shell-ready={shellReady}
@@ -205,14 +211,13 @@
     aria-hidden={!shellReady || presentationFailed}
     inert={presentationFailed}
 >
-    <Panel title="Context" region="context">
-        {#if live && latest}
-            <LiveNormal snapshot={latest} {writable} message={editMessage} {mutate} />
-        {:else if !live}
-            <button bind:this={savedOpener} class="open-saved" type="button" onclick={() => savedPicker?.click()}>Open saved ride…</button>
-            <input type="file" hidden bind:this={savedPicker} onchange={selectSavedRide} />
-        {/if}
-    </Panel>
+    {#if live}
+        <Panel title="Context" region="context">
+            {#if latest}
+                <LiveNormal snapshot={latest} {writable} message={editMessage} {mutate} />
+            {/if}
+        </Panel>
+    {/if}
     <Panel title="View" region="view">
         {#if !live || hasRide}
             <View
@@ -227,13 +232,15 @@
     <Panel title="Timeline" region="timeline">
         <Timeline />
     </Panel>
-    <Splitter orientation="vertical" value={contextWidth} min={192} max={contextMax}
-        label="Context width" controls="pane-context" onresize={resizeContext}
-        ondrag={(active) => dragging = active ? "vertical" : null} />
-    <Splitter orientation="horizontal" value={timelineHeight} min={160} max={timelineMax}
+    {#if live}
+        <Splitter orientation="vertical" value={contextWidth} min={192} max={contextMax}
+            label="Context width" controls="pane-context" onresize={resizeContext}
+            ondrag={(active) => dragging = active ? "vertical" : null} />
+        <Status message={shellReady && !presentationFailed ? liveMessages[liveStatus] : undefined} />
+    {/if}
+    <Splitter orientation="horizontal" value={timelineHeight} min={timelineMin} max={timelineMax}
         label="Timeline height" controls="pane-timeline" onresize={resizeTimeline}
         ondrag={(active) => dragging = active ? "horizontal" : null} />
-    <Status message={live ? (shellReady && !presentationFailed ? liveMessages[liveStatus] : undefined) : savedStatus} />
 </main>
 
 {#if live && (!shellReady || presentationFailed) && capability?.status !== "block"}

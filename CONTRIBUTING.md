@@ -10,7 +10,7 @@ KexEdit is a Vite and Svelte app using Shallot as a library. The project owns `i
 
 `src/path/path.ts` defines the derived spatial artifact. Its frame is Shallot's: right-handed, `-Z` forward, `+Y` up, `+X` right. A rotation is a unit quaternion stored `(x, y, z, w)`; roll is derived, never stored. Strides and WGSL structs come from the typegpu schemas, never typed by hand. Check physics against analytic fixtures or independent integration, not the march's own arithmetic.
 
-Layout is view right, context panel left, timeline bottom, one reserved status line.
+The ordinary editor contains the view and the timeline, including transport. Live editing is separate at `?live`.
 
 Chrome and canvas are not page content: no text selection, tap highlight, drag, long-press callout or keyboard focus. Passive chrome uses the default cursor. Editor bindings own keyboard access. Enabled text fields, including readonly fields, retain focus and selection; other copyable content, such as diagnostics, retains selection.
 
@@ -83,6 +83,25 @@ cmp "$dir/created.ride.json" "$dir/restored.ride.json"
 `solve` prints JSON and exits 0 for completion or a physical refusal. File or argument errors exit 1; evaluation errors exit 2. Errors print a diagnostic to stderr instead of a solve result.
 
 For a live ride, `live snapshot` reads the shared document rather than the source file. Pass that snapshot’s revision to an edit or undo. If a response is lost, read the current document before deciding whether another edit is needed: the host may already have committed the first one. Live undo uses shared history, not a saved-file receipt.
+
+### Inspect a saved ride in the browser
+
+Run `bun run dev`, open the printed URL in Chrome or Chromium, and wait for the view to appear. In DevTools Console on that page (no query string), run:
+
+```js
+await kexedit.openRide(await (await showOpenFilePicker())[0].getFile())
+```
+
+Choose `src/authoring/geometric-handoff.ride.json`. The command returns `{version: 4, length: 75, endReason: "complete", endTick: 75}`. It also accepts JSON text: `await kexedit.openRide(jsonText)`.
+
+To reload a CLI edit, write the edit to a file and select it with the same command:
+
+```bash
+bun run kexedit span set src/authoring/geometric-handoff.ride.json 2 normalG -10 > handoff.ride.json
+bun run kexedit solve handoff.ride.json
+```
+
+Choose `handoff.ride.json` again after each CLI edit, even if its name hasn't changed. A successful open pauses at tick zero without writing to the file. This edit returns `endReason: "unsatisfiable"` and `endTick: 50`; the timeline keeps all 75 authored ticks and marks the unsolved tail. Invalid input rejects in the console and leaves the current ride in place.
 
 ### Inspect the live normal-force edit
 
