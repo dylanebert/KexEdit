@@ -127,6 +127,7 @@
     }
 
     let shell: HTMLElement;
+    let savedOpener = $state<HTMLButtonElement>();
     let width = $state(1280);
     let height = $state(800);
     let contextWidth = $state(256);
@@ -140,14 +141,14 @@
         const textContent = (target: EventTarget | null) => target instanceof HTMLElement &&
             (target.isContentEditable || target.matches('textarea:not(:disabled), input:not(:disabled):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="tel"], [type="password"], [type="number"])'));
         const preventFocus = (event: PointerEvent) => {
-            if (event.target instanceof Element && !textContent(event.target) &&
+            if (event.target instanceof Element && !savedOpener?.contains(event.target) && !textContent(event.target) &&
                 event.target.closest('button, input, select, [tabindex], canvas')) {
                 event.preventDefault();
                 if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
             }
         };
         const releaseFocus = (event: FocusEvent) => {
-            if (event.target instanceof HTMLElement && !textContent(event.target)) event.target.blur();
+            if (event.target instanceof HTMLElement && event.target !== savedOpener && !textContent(event.target)) event.target.blur();
         };
         shell.addEventListener('pointerdown', preventFocus, true);
         shell.addEventListener('focusin', releaseFocus);
@@ -208,7 +209,7 @@
         {#if live && latest}
             <LiveNormal snapshot={latest} {writable} message={editMessage} {mutate} />
         {:else if !live}
-            <button class="open-saved" type="button" onclick={() => savedPicker?.click()}>Open saved ride…</button>
+            <button bind:this={savedOpener} class="open-saved" type="button" onclick={() => savedPicker?.click()}>Open saved ride…</button>
             <input type="file" hidden bind:this={savedPicker} onchange={selectSavedRide} />
         {/if}
     </Panel>

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('splitters resize without replacing the canvas or disturbing transport; chrome stays outside sequential keyboard navigation', async ({ page }) => {
+test('splitters resize without replacing the canvas or disturbing transport; only the saved-ride opener is in the shell tab order', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('/?stepped');
@@ -74,8 +74,8 @@ test('splitters resize without replacing the canvas or disturbing transport; chr
     const play = page.locator('[data-action="play-pause"]');
     await play.click();
     expect(await play.evaluate(el => el.matches(':focus-visible'))).toBe(false);
-    // Bracket the editor with focusable sentinels so real traversal proves that
-    // neither direction stops on Play, the ruler, or either divider.
+    // Bracket the editor to verify that Tab reaches the opener but skips
+    // passive chrome, including Play, the ruler, and both dividers.
     await page.evaluate(() => {
         for (const edge of ['before', 'after']) {
             const button = document.createElement('button');
@@ -85,9 +85,14 @@ test('splitters resize without replacing the canvas or disturbing transport; chr
             else document.body.append(button);
         }
     });
+    const opener = page.getByRole('button', { name: 'Open saved ride…' });
     await page.locator('#tab-before').focus();
     await page.keyboard.press('Tab');
+    await expect(opener).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(page.locator('#tab-after')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(opener).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(page.locator('#tab-before')).toBeFocused();
     await page.locator('#tab-before').evaluate(el => el.remove());
