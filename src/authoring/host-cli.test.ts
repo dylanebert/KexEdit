@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmod, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 
@@ -205,6 +205,32 @@ test("an edit whose ride write fails is refused and the host keeps the file's do
         expect((await run("stop", "--target", target)).code).toBe(0);
     } finally {
         await chmod(dir, 0o700);
+        if (host.exitCode === null) host.kill();
+        await host.exited;
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 5_000);
+
+test("a relative capture output names the client's directory, not the host's", async () => {
+    const dir = await mkdtemp("/tmp/kex-relative-");
+    const target = join(dir, "sock");
+    const ride = join(dir, "ride.json");
+    const hostDir = join(dir, "host"), clientDir = join(dir, "client");
+    await Promise.all([mkdir(hostDir), mkdir(clientDir), writeFile(ride, await readFile(fixture))]);
+    await writeFile(join(clientDir, "shot.png"), "old artifact");
+    // bunfig.toml is found from the working directory, so the host outside the repository names its preload.
+    const host = Bun.spawn([process.execPath, "--preload", join(import.meta.dir, "preload.ts"), cli,
+        "host", ride, "--target", target], { cwd: hostDir, stdout: "pipe", stderr: "pipe" });
+    try {
+        await waitForSocket(target);
+        // Only the client's shot.png can refuse this before rendering; the host's directory is empty.
+        const client = Bun.spawn([process.execPath, cli, "capture", "--target", target, "--output", "shot.png"],
+            { cwd: clientDir, stdout: "pipe", stderr: "pipe" });
+        expect(await result(client)).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("already exists") });
+        expect(await readFile(join(clientDir, "shot.png"), "utf8")).toBe("old artifact");
+        expect(await readdir(hostDir)).toEqual([]);
+        expect((await run("stop", "--target", target)).code).toBe(0);
+    } finally {
         if (host.exitCode === null) host.kill();
         await host.exited;
         await rm(dir, { recursive: true, force: true });
