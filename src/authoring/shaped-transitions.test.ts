@@ -78,3 +78,42 @@ test("joint dispatch preserves all three lane prescriptions and rejects unqualif
     expect(() => resolveLaneIntent(0, { ...tick, speed: { quantity: "speedMps", value: 7 } }, energy))
         .toThrow("tick 0: unsupported lane combination (normalG, lateralG, rollRadPerSecond, speedMps)");
 });
+
+const step = (u: number, from: number, to: number) => u === 0 ? from : u === 1 ? to : NaN;
+const refusals: [string, () => unknown, string][] = [
+    ["non-positive length", () => evaluateLanes(0, [], builtInShapes, initial),
+        "expected a positive integer tick length"],
+    ["unknown lane", () => sample({ ...upstream, lane: "heave" } as unknown as ShapedTransition),
+        "unknown lane heave"],
+    ["transition without an initial value", () => sample({ ...upstream, lane: "speed", quantity: "speedMps" }),
+        "speed: missing initial value"],
+    ["initial quantity outside its lane", () => evaluateLanes(12, [], builtInShapes, {
+        pitch: { quantity: "lateralG", value: 0 },
+    } as unknown as LaneValues), "pitch: invalid initial prescription"],
+    ["non-finite initial value", () => evaluateLanes(12, [], builtInShapes, {
+        pitch: { quantity: "normalG", value: NaN },
+    }), "pitch: invalid initial prescription"],
+    ["end past the ride", () => sample({ ...upstream, end: 13 }), "pitch [1, 13): invalid tick bounds"],
+    ["empty span", () => sample({ ...upstream, start: 3, end: 3 }), "pitch [3, 3): invalid tick bounds"],
+    ["negative start", () => sample({ ...upstream, start: -1 }), "pitch [-1, 3): invalid tick bounds"],
+    ["fractional start", () => sample({ ...upstream, start: 1.5 }), "pitch [1.5, 3): invalid tick bounds"],
+    ["non-finite destination", () => sample({ ...upstream, to: Infinity }),
+        "pitch [1, 3): non-finite destination"],
+    ["unknown shape", () => sample({ ...upstream, shape: { id: "nope", params: null } }),
+        "pitch [1, 3): unknown shape nope"],
+    ["destination endpoint just outside 1e-12", () => evaluateLanes(12, [{ ...upstream, shape: { id: "off", params: null } }], {
+        off: () => (u, from, to) => u === 1 ? to + 1.01e-12 : (1 - u) * from + u * to,
+    }, initial), "pitch [1, 3): shape off violates destination endpoint"],
+    ["non-finite interior sample", () => evaluateLanes(12, [{ ...upstream, shape: { id: "step", params: null } }], {
+        step: () => step,
+    }, initial), "pitch [1, 3): shape step is non-finite at tick 1"],
+];
+for (const [name, run, message] of refusals) {
+    test(`refuses ${name}`, () => expect(run).toThrow(message));
+}
+
+test("destination endpoint error just inside 1e-12 is accepted", () => {
+    expect(() => evaluateLanes(12, [{ ...upstream, shape: { id: "off", params: null } }], {
+        off: () => (u, from, to) => u === 1 ? to + 0.99e-12 : (1 - u) * from + u * to,
+    }, initial)).not.toThrow();
+});
