@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createConnection, createServer, type Server } from "node:net";
+import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 
 const cli = join(import.meta.dir, "cli.ts");
@@ -145,6 +145,42 @@ test("a lost mutation response is unknown and the client does not resend", async
         expect(requests.map(request => JSON.parse(request))).toEqual([["apply", ops]]);
     } finally {
         await new Promise<void>(resolve => { server.close(() => resolve()); });
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 5_000);
+
+test("an edit queued behind stop is refused and not committed", async () => {
+    const dir = await mkdtemp("/tmp/kex-stop-");
+    const target = join(dir, "sock");
+    const ride = join(dir, "ride.json");
+    await writeFile(ride, await readFile(fixture));
+    const host = spawn(["host", ride, "--target", target]);
+    try {
+        await waitForSocket(target);
+        const connect = () => new Promise<Socket>((resolve, reject) => {
+            const peer = createConnection(target, () => resolve(peer));
+            peer.once("error", reject);
+        });
+        const reply = (peer: Socket) => new Promise<{ stdout?: string; error?: string }>(resolve => {
+            let response = "";
+            peer.setEncoding("utf8").on("data", chunk => { response += chunk; });
+            peer.once("close", () => resolve(JSON.parse(response)));
+        });
+        const peers = await Promise.all([connect(), connect(), connect()]);
+        const replies = peers.map(reply);
+        // The first edit awaits its file write, so stop and the second edit both queue behind it.
+        peers[0].end(JSON.stringify(["apply", '[{"p":["length"],"od":650,"oi":651}]']));
+        peers[1].end(JSON.stringify(["stop"]));
+        peers[2].end(JSON.stringify(["apply", '[{"p":["length"],"od":651,"oi":652}]']));
+        const [first, stop, queued] = await Promise.all(replies);
+        expect(first.stdout).toBeString();
+        expect(stop).toEqual({ stdout: "" });
+        expect(queued.error).toContain("host is stopping");
+        expect((await result(host)).code).toBe(0);
+        expect(JSON.parse(await readFile(ride, "utf8")).length).toBe(651);
+    } finally {
+        if (host.exitCode === null) host.kill();
+        await host.exited;
         await rm(dir, { recursive: true, force: true });
     }
 }, 5_000);
