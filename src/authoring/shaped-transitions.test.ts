@@ -22,15 +22,15 @@ test("holds initial and destination values and samples half-open spans at tick c
     const values = sample(cubic, upstream);
     expect(values.slice(0, 5), "initial, tick centers, and gap hold").toEqual([0, 0.5, 1.5, 2, 2]);
     expect(values.slice(7), "final destination hold").toEqual([6, 6, 6, 6, 6]);
-    const smooth = sample({ ...upstream, shape: { id: "smooth", params: null } });
-    expect(smooth.slice(1, 3), "smoothstep centers").toEqual([0.3125, 1.6875]);
+    const smoothstep = sample({ ...upstream, shape: { id: "smoothstep", params: null } });
+    expect(smoothstep.slice(1, 3), "smoothstep centers").toEqual([0.3125, 1.6875]);
 });
 
 const presetCases = {
-    sine: (u: number, from: number, to: number) => from + (to - from) * Math.sin(Math.PI * u / 2) ** 2,
-    quadraticIn: (u: number, from: number, to: number) => from + (to - from) * u ** 2,
-    quadraticOut: (u: number, from: number, to: number) => to - (to - from) * (1 - u) ** 2,
-    quintic: (u: number, from: number, to: number) => from + (to - from) * (6 * u ** 5 - 15 * u ** 4 + 10 * u ** 3),
+    sineInOut: (u: number, from: number, to: number) => from + (to - from) * Math.sin(Math.PI * u / 2) ** 2,
+    quadIn: (u: number, from: number, to: number) => from + (to - from) * u ** 2,
+    quadOut: (u: number, from: number, to: number) => to - (to - from) * (1 - u) ** 2,
+    smootherstep: (u: number, from: number, to: number) => from + (to - from) * (6 * u ** 5 - 15 * u ** 4 + 10 * u ** 3),
 };
 
 for (const [id, closedForm] of Object.entries(presetCases)) {

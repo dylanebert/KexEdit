@@ -10,11 +10,11 @@ const preset = (id: string, ease: (u: number) => number): ShapeDefinition => par
 /** `null` for the presets; `[c1, c2]` in absolute property units for the cubic. */
 export const builtInShapes: ShapeDefinitions = {
     linear: preset("linear", u => u),
-    smooth: preset("smooth", u => u * u * (3 - 2 * u)),
-    sine: preset("sine", u => (1 - Math.cos(Math.PI * u)) / 2),
-    quadraticIn: preset("quadraticIn", u => u * u),
-    quadraticOut: preset("quadraticOut", u => 1 - (1 - u) ** 2),
-    quintic: preset("quintic", u => u * u * u * (10 + u * (-15 + 6 * u))),
+    smoothstep: preset("smoothstep", u => u * u * (3 - 2 * u)),
+    sineInOut: preset("sineInOut", u => (1 - Math.cos(Math.PI * u)) / 2),
+    quadIn: preset("quadIn", u => u * u),
+    quadOut: preset("quadOut", u => 1 - (1 - u) ** 2),
+    smootherstep: preset("smootherstep", u => u * u * u * (10 + u * (-15 + 6 * u))),
     bezier: params => {
         if (!Array.isArray(params) || params.length !== 2 ||
             !Number.isFinite(params[0]) || !Number.isFinite(params[1]))
