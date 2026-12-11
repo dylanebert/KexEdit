@@ -168,6 +168,9 @@ const refusals: [string, () => unknown, string][] = [
     }), "pitch [1, 3): shape bezier: bezier expects two finite absolute controls"],
     ["bezier with a string control", () => sample({ ...upstream, shape: { id: "bezier", params: ["1", 2] } }),
         "pitch [1, 3): shape bezier: bezier expects two finite absolute controls"],
+    ["bezier with a non-finite second control", () => sample({
+        ...upstream, shape: { id: "bezier", params: [1, Infinity] },
+    }), "pitch [1, 3): shape bezier: bezier expects two finite absolute controls"],
     ["a preset with parameters", () => sample({ ...upstream, shape: { id: "linear", params: 1 } }),
         "pitch [1, 3): shape linear: linear expects null parameters"],
     ["resolving pitch angle as normal force", () => resolveLaneIntent(0, {
