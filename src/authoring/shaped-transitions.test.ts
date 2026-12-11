@@ -42,11 +42,12 @@ for (const [id, closedForm] of Object.entries(presetCases)) {
             Math.abs((value ?? NaN) - closedForm((k + 0.5) / (end - start), from, to)));
         expect(Math.max(...errors), `${id} maximum tick-center error`).toBeLessThan(1e-12);
     });
+    // 0.7 + (0.1 - 0.7) rounds away from 0.1, so only an exact endpoint blend passes.
     test(`preset ${id} returns the incoming endpoint exactly`, () => {
-        expect(builtInShapes[id](null)(0, from, to)).toBe(from);
+        expect(builtInShapes[id](null)(0, 0.7, 0.1)).toBe(0.7);
     });
     test(`preset ${id} returns the destination endpoint exactly`, () => {
-        expect(builtInShapes[id](null)(1, from, to)).toBe(to);
+        expect(builtInShapes[id](null)(1, 0.7, 0.1)).toBe(0.1);
     });
 }
 
