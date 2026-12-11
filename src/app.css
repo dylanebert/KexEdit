@@ -14,7 +14,8 @@
     --shell-timeline-height: clamp(12rem, 18vh, 18rem);
     --shell-status-height: 0px;
     --timeline-gutter-width: min(15rem, 20vw);
-    color: #ebdbb2;
+    --foreground-role: #ebdbb2;
+    color: var(--foreground-role);
     background: var(--surface-pane);
     font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
     font-synthesis: none;
@@ -374,6 +375,7 @@ canvas {
 }
 
 .timeline-lane {
+    position: relative;
     min-width: 0;
     min-height: 0;
     border-bottom: 1px solid rgb(60 56 54 / 72%);
@@ -382,6 +384,31 @@ canvas {
 .timeline-lane:nth-of-type(4) {
     border-bottom: 0;
 }
+
+.timeline-span {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 10px;
+    padding: 0;
+    border: 0;
+    background: var(--span-hue, var(--foreground-role));
+    opacity: 0.75;
+    cursor: pointer;
+}
+
+.timeline-span[data-kind="transition"] {
+    box-shadow: inset -1px 0 rgb(0 0 0 / 45%);
+}
+
+.timeline-span[data-kind="hold"] { height: 2px; }
+.timeline-span[aria-pressed="true"] { opacity: 1; }
+.timeline-span[data-quantity="normalG"] { --span-hue: #83a598; }
+.timeline-span[data-quantity="lateralG"] { --span-hue: #b8bb26; }
+.timeline-span:is([data-quantity="rollRadPerSecond"], [data-quantity="rollRad"]) { --span-hue: #fb4934; }
+.timeline-span:is([data-quantity="pitchRadPerSecond"], [data-quantity="pitchRad"]) { --span-hue: #8ec07c; }
+.timeline-span:is([data-quantity="yawRadPerSecond"], [data-quantity="yawRad"]) { --span-hue: #fabd2f; }
 
 .timeline-lanes-grid {
     position: absolute;

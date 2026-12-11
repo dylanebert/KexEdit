@@ -28,6 +28,9 @@
     import type { LiveSnapshot } from "./authoring/live-document";
     import { openSavedRide } from "./authoring/document";
     import LiveNormal from "./LiveNormal.svelte";
+    import { projectLanes, type LaneSpan } from "./timeline/lanes";
+
+    let lanes = $state.raw<LaneSpan[][]>([]);
 
     const live = new URLSearchParams(location.search).has("live");
     const liveMessages = {
@@ -61,6 +64,7 @@
         if (!project || selected !== selection) throw new Error("Ride open was superseded");
         const document = openSavedRide(text);
         project(document);
+        lanes = document.version === 5 ? projectLanes(document) : [];
         transport.setPlaying(false);
         transport.scrub(0);
         const { length, endReason, endTick } = transport.snapshot()!;
@@ -230,7 +234,7 @@
         {/if}
     </Panel>
     <Panel title="Timeline" region="timeline">
-        <Timeline />
+        <Timeline {lanes} />
     </Panel>
     {#if live}
         <Splitter orientation="vertical" value={contextWidth} min={192} max={contextMax}

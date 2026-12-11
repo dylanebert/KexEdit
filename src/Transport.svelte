@@ -2,7 +2,10 @@
     import { Pause, Play } from "@lucide/svelte";
     import { getContext } from "svelte";
     import { TRANSPORT_CONTEXT, type EditorTransport, type TransportSnapshot } from "./transport";
+    import { laneOrder, type LaneSpan } from "./timeline/lanes";
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
+    let { lanes }: { lanes: LaneSpan[][] } = $props();
+    let selectedSpan = $state.raw<LaneSpan>();
     import {
         FIT_PADDING_PX,
         frameAll,
@@ -242,11 +245,11 @@
     }
 
     function position(seconds: number): number {
-        return viewport ? timeToPixel(viewport, widthForSurface(), seconds) : 0;
+        return viewport && surfaceWidth > 0 ? timeToPixel(viewport, surfaceWidth, seconds) : 0;
     }
 
     function intervalStyle(start: number, end: number): string | null {
-        if (!viewport || !(widthForSurface() > 0)) return null;
+        if (!viewport || !(surfaceWidth > 0)) return null;
         const visibleStart = Math.max(start, viewport.start);
         const visibleEnd = Math.min(end, viewport.start + viewport.span);
         if (visibleEnd <= visibleStart) return null;
@@ -343,8 +346,28 @@
         </div>
 
         <div class="timeline-lanes" data-region="reserved-lanes" aria-label="Reserved timeline lanes">
-            {#each [0, 1, 2, 3] as lane}
-                <div class="timeline-lane" data-region="timeline-lane" data-lane={lane}></div>
+            {#each laneOrder as name, lane}
+                <div class="timeline-lane" data-region="timeline-lane" data-lane={lane}>
+                    {#each lanes[lane] ?? [] as span (span)}
+                        {@const style = snapshot && intervalStyle(span.start / snapshot.headerRate, span.end / snapshot.headerRate)}
+                        {#if style}
+                            <button
+                                class="timeline-span"
+                                type="button"
+                                tabindex="-1"
+                                data-kind={span.kind}
+                                data-quantity={span.quantity}
+                                aria-label={`${name} ${span.kind}`}
+                                aria-pressed={selectedSpan === span}
+                                {style}
+                                onclick={() => {
+                                    selectedSpan = span;
+                                    transport.scrub(span.end);
+                                }}
+                            ></button>
+                        {/if}
+                    {/each}
+                </div>
             {/each}
             <div class="timeline-lanes-grid" aria-hidden="true">
                 {#each ticks as tick (tick.seconds)}

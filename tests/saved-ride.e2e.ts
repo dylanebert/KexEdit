@@ -6,6 +6,64 @@ import { expect, test } from "@playwright/test";
 
 const fixture = "src/authoring/geometric-handoff.ride.json";
 
+test("first-drop lane bars meet at the authored tick and selection follows the open ride", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await page.locator('[data-shell-ready="true"]').waitFor();
+    const open = (path: string) => page.evaluate(text => window.kexedit!.openRide(text), readFileSync(path, "utf8"));
+    const drop = "src/authoring/first-drop.ride.json";
+    expect(await open(drop)).toEqual({ version: 5, length: 650, endReason: "complete", endTick: 650 });
+    const surface = page.locator('[data-region="timeline-surface"]');
+    const pitch = surface.locator('[data-lane="0"] button');
+    const ruler = page.getByRole("slider", { name: "Timeline playhead" });
+    await expect(pitch).toHaveCount(2);
+    for (const bar of await pitch.all()) {
+        await expect(bar).toHaveAttribute("data-kind", "transition");
+        await expect(bar).toHaveCSS("background-color", "rgb(131, 165, 152)");
+        await expect(bar).toHaveCSS("height", "10px");
+    }
+    for (const [row, color] of [[1, "184, 187, 38"], [2, "251, 73, 52"], [3, "235, 219, 178"]] as const) {
+        const hold = surface.locator(`[data-lane="${row}"] button`);
+        await expect(hold).toHaveAttribute("data-kind", "hold");
+        await expect(hold).toHaveCSS("background-color", `rgb(${color})`);
+        await expect(hold).toHaveCSS("height", "2px");
+    }
+    const capture = async (name: string) => {
+        if (process.env.KEXEDIT_CAPTURE_DIR) {
+            await page.screenshot({ path: join(process.env.KEXEDIT_CAPTURE_DIR, `${name}.png`), animations: "disabled" });
+        }
+    };
+    const bounds = (await surface.boundingBox())!;
+    const first = (await pitch.first().boundingBox())!;
+    const second = (await pitch.last().boundingBox())!;
+    const fitWidth = bounds.width - 24;
+    expect(first.x - bounds.x).toBeCloseTo(0, 1);
+    expect(first.width).toBeCloseTo(fitWidth / 2, 1);
+    expect(second.x - bounds.x).toBeCloseTo(fitWidth / 2, 1);
+    expect(second.width).toBeCloseTo(fitWidth / 2, 1);
+    await capture("first-drop-default");
+
+    const fit = Number(await surface.getAttribute("data-view-span"));
+    await pitch.first().hover();
+    await page.mouse.wheel(0, -125);
+    await expect.poll(async () => Number(await surface.getAttribute("data-view-span"))).toBeLessThan(fit);
+    await pitch.first().click();
+    await expect(pitch.first()).toHaveAttribute("aria-pressed", "true");
+    await expect(pitch.first()).toHaveCSS("opacity", "1");
+    await expect(pitch.last()).toHaveCSS("opacity", "0.75");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "325");
+    const zoomed = (await pitch.first().boundingBox())!;
+    const playhead = (await surface.locator('[data-region="playhead"]').boundingBox())!;
+    expect(playhead.x + playhead.width / 2).toBeCloseTo(zoomed.x + zoomed.width, 1);
+    await capture("first-drop-selected");
+
+    await open(fixture);
+    await expect(surface.locator('[data-region="timeline-lane"] button')).toHaveCount(0);
+    await expect(ruler).toHaveAttribute("aria-valuenow", "0");
+    await open(drop);
+    await expect(pitch.first()).toHaveAttribute("aria-pressed", "false");
+});
+
 test("open saved v4 on the ordinary page and reload the same filename after a CLI edit", async ({ page }) => {
     await page.goto("/");
     await page.locator('[data-shell-ready="true"]').waitFor();
