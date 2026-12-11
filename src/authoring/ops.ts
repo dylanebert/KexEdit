@@ -1,5 +1,4 @@
 import { type LaneDocument, readLaneDocument } from "./document";
-import { quantities } from "./shaped-transitions";
 
 export type RideOp = { p: readonly (string | number)[] } & (
     | { oi: unknown; od?: unknown; li?: never; ld?: never }
@@ -36,15 +35,6 @@ function copyJson(value: unknown): unknown {
 }
 
 const reserved = new Set(["__proto__", "constructor", "prototype"]);
-const lanes = Object.keys(quantities);
-
-function precedes(a: unknown, b: unknown): boolean {
-    if (!object(a) || !object(b) || typeof a.start !== "number" || typeof b.start !== "number") return false;
-    if (typeof a.lane !== "string" || typeof b.lane !== "string") return false;
-    const left = lanes.indexOf(a.lane);
-    const right = lanes.indexOf(b.lane);
-    return left >= 0 && right >= 0 && (a.start < b.start || (a.start === b.start && left < right));
-}
 
 /** Apply JSON0 object edits and list insertions/deletions with plain JSON values to a canonical v5 ride. Components run in sequence; the final
  * ride is validated as a whole. Undo components run in reverse order against that ride.
@@ -78,15 +68,6 @@ export function applyOps(document: LaneDocument, ops: readonly RideOp[]): { docu
             }
             if (ld && !sameValue(parent[key], copyJson(op.ld))) stale();
             const inserted = li ? copyJson(op.li) : undefined;
-            // A delete must also be invertible as an insert at the same index.
-            const draft = root.document;
-            if (object(draft) && parent === draft.transitions) {
-                const entry = li ? inserted : parent[key];
-                if (parent.slice(0, key).some(before => precedes(entry, before))
-                    || parent.slice(key + Number(ld)).some(after => precedes(after, entry))) {
-                    fail("noncanonical transition order");
-                }
-            }
             if (li) {
                 parent.splice(key, 0, inserted);
                 inverse.push({ p: undoPath, ld: copyJson(inserted) });

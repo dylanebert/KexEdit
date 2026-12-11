@@ -69,19 +69,35 @@ test("a bounds edit may repair temporary disorder but may not commit reordered p
     ])).toThrow("noncanonical transition order");
 });
 
-test("inserting at the wrong index is refused even if the reader could sort it", () => {
+test("a result at the wrong index is refused even if the reader could sort it", () => {
     const yaw = { ...ride.transitions[0]!, lane: "yaw", quantity: "lateralG" };
     roundTrip([{ p: ["transitions", 1], li: yaw }]);
-    expect(() => applyOps(ride, [
-        { p: ["transitions", 0], li: yaw },
-        { p: ["transitions", 0], ld: yaw },
-    ])).toThrow("op 0: noncanonical transition order");
-    // Deleting an out-of-order entry would require just such an insertion to undo.
+    expect(() => applyOps(ride, [{ p: ["transitions", 0], li: yaw }]))
+        .toThrow("invalid result: noncanonical transition order");
+    expect(saveRide(ride)).toBe(bytes);
+});
+
+test("list ops, like object ops, are judged only by the final result", () => {
+    const yaw = { ...ride.transitions[0]!, lane: "yaw", quantity: "lateralG" };
     const original = ride.transitions[0]!;
-    expect(() => applyOps(ride, [
-        { p: ["transitions", 0, "start"], od: original.start, oi: 326 },
-        { p: ["transitions", 0], ld: { ...original, start: 326 } },
-    ])).toThrow("op 1: noncanonical transition order");
+    const finalValid: RideOp[][] = [
+        [{ p: ["transitions", 0], li: yaw }, { p: ["transitions", 0], ld: yaw }],
+        [
+            { p: ["transitions", 0, "start"], od: original.start, oi: 326 },
+            { p: ["transitions", 0], ld: { ...original, start: 326 } },
+        ],
+    ];
+    for (const ops of finalValid) {
+        const edited = applyOps(ride, ops);
+        expect(saveRide(applyOps(edited.document, edited.inverse).document)).toBe(bytes);
+    }
+    // Indices computed against the final layout: insert yaw@100 after pitch@325, then delete pitch@325.
+    const later = { lane: "yaw", quantity: "lateralG", start: 100, end: 350, to: 0.5, shape: { id: "linear", params: null } } as const;
+    const { document } = roundTrip([
+        { p: ["transitions", 2], li: later },
+        { p: ["transitions", 1], ld: ride.transitions[1] },
+    ]);
+    expect(document.transitions).toEqual([ride.transitions[0], later]);
     expect(saveRide(ride)).toBe(bytes);
 });
 
