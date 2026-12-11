@@ -61,6 +61,23 @@ test("solve distinguishes physical refusal, bad input and evaluation errors", as
     }
 });
 
+test("an op list with a repeated member is refused without editing the ride", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        const file = join(dir, "ride.json");
+        const bytes = await Bun.file(fixture("first-drop")).text();
+        await Bun.write(file, bytes);
+        // JSON.parse keeps only the last "oi"; the client must not choose one for the agent.
+        const ops = '[{"p":["initialLanes","yaw","value"],"od":0,"oi":0.25,"oi":0.5}]';
+        expect(run("apply", file, ops)).toMatchObject({
+            code: 1, stdout: "", stderr: 'ops: duplicate JSON member "oi"\n',
+        });
+        expect(await Bun.file(file).text()).toBe(bytes);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
 test("the CLI describes current arguments and rejects retired commands", () => {
     const described = run("describe");
     expect(described).toMatchObject({ code: 0, stderr: "" });

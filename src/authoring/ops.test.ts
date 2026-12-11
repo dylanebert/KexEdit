@@ -110,7 +110,18 @@ test("shared input objects are copied as independent JSON values so undo is not 
 
 test("stale values, bad paths and invalid results refuse the whole batch for distinct reasons", () => {
     const prefix: RideOp = { p: ["initial", "speed"], od: ride.initial.speed, oi: 8 };
+    const { transitions } = ride;
+    const appended = { ...transitions.at(-1)!, lane: "yaw", quantity: "lateralG", start: 600, end: 650 };
     const cases: [RideOp, string][] = [
+        // A misspelled component must not leave a delete behind.
+        [{ p: ["initialLanes", "yaw"], od: ride.initialLanes.yaw, o1: { quantity: "lateralG", value: 1 } } as never, "op 1: invalid op shape"],
+        [{ p: ["initial", "speed"], od: 8, oi: 9, li: 1 } as never, "op 1: invalid op shape"],
+        [{ p: ["initial", "speed"] } as never, "op 1: invalid op shape"],
+        [null as never, "op 1: invalid op shape"],
+        // An old list value with extra entries is stale, not a prefix match.
+        [{ p: ["transitions"], od: [...transitions, transitions[0]], oi: transitions.slice(0, 1) }, "op 1: stale old value"],
+        // An insert past the end would land at another index than its inverse names.
+        [{ p: ["transitions", transitions.length + 1], li: appended }, "op 1: bad path"],
         [{ p: ["initial", "speed"], od: ride.initial.speed, oi: 9 }, "op 1: stale old value"],
         [{ p: ["initial", "speed"], oi: 9 }, "op 1: stale old value"],
         [{ p: ["transitions", 0], ld: null }, "op 1: stale old value"],
