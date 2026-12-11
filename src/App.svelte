@@ -23,13 +23,13 @@
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
     import { openSavedRide } from "./authoring/document";
-    import { hostViewParam, hostViewRide } from "./authoring/host-view-route";
+    import { hostViewPage, hostViewRide } from "./authoring/host-view-route";
     import { projectLanes, type LaneSpan } from "./timeline/lanes";
     import type { projectRideDocument } from "./world";
 
     let lanes = $state.raw<LaneSpan[][]>([]);
     let project: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined;
-    const handle = new URLSearchParams(location.search).get(hostViewParam);
+    const hosted = location.pathname === hostViewPage;
     const lifetime = new AbortController();
     let poll: ReturnType<typeof setTimeout> | undefined;
     let selection = 0;
@@ -55,14 +55,11 @@
 
     async function viewReady() {
         shellReady = true;
-        if (!handle) return;
+        if (!hosted) return;
         let previous: string | undefined;
         const follow = async () => {
             try {
-                const response = await fetch(hostViewRide, {
-                    signal: lifetime.signal,
-                    headers: { Authorization: `Bearer ${handle}` },
-                });
+                const response = await fetch(hostViewRide, { signal: lifetime.signal });
                 if (!response.ok) throw new Error("Cannot read the host ride");
                 const text = await response.text();
                 if (lifetime.signal.aborted) return;
@@ -81,7 +78,7 @@
     let shell: HTMLElement;
     onMount(() => {
         const controls = { openRide };
-        if (!handle) window.kexedit = controls;
+        if (!hosted) window.kexedit = controls;
         const textContent = (target: EventTarget | null) => target instanceof HTMLElement &&
             (target.isContentEditable || target.matches('textarea:not(:disabled), input:not(:disabled):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="password"], [type="number"])'));
         const preventFocus = (event: PointerEvent) => {

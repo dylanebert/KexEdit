@@ -2,12 +2,13 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { lstat, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { preview } from "vite";
-import { hostViewParam, hostViewRide } from "./host-view-route";
+import { hostViewPage, hostViewRide } from "./host-view-route";
 
 /** Serve the built editor and a read-only snapshot of the host's committed document. */
 export async function serveHostView(readRide: () => Promise<string>, noOpen: boolean) {
-    const handle = randomBytes(32).toString("base64url");
-    const page = `/?${hostViewParam}=${handle}`;
+    const entry = `${hostViewPage}?token=${randomBytes(32).toString("base64url")}`;
+    let spent = false;
+    const session = randomBytes(32).toString("base64url");
     const matches = (value: string | undefined, expected: string) => {
         const bytes = Buffer.from(value ?? "");
         return bytes.length === expected.length && timingSafeEqual(bytes, Buffer.from(expected));
@@ -38,20 +39,31 @@ export async function serveHostView(readRide: () => Promise<string>, noOpen: boo
                         res.writeHead(405).end();
                         return;
                     }
+                    if (/^\/assets\/[\w.-]+\.(?:js|css)$/.test(req.url ?? "")) {
+                        next();
+                        return;
+                    }
+                    res.setHeader("Cache-Control", "no-store");
+                    const cookie = `kexedit-view-${req.socket.localPort}`;
+                    if (!spent && matches(req.url, entry)) {
+                        spent = true;
+                        res.writeHead(303, {
+                            Location: hostViewPage,
+                            "Set-Cookie": `${cookie}=${session}; HttpOnly; SameSite=Strict; Path=/`,
+                        }).end();
+                        return;
+                    }
+                    const authorized = req.headers.cookie?.split(/;\s*/).some(value => matches(value, `${cookie}=${session}`));
+                    if (!authorized) {
+                        res.writeHead(403).end();
+                        return;
+                    }
                     if (req.url === hostViewRide) {
-                        res.setHeader("Cache-Control", "no-store");
-                        if (!matches(req.headers.authorization, `Bearer ${handle}`)) {
-                            res.writeHead(403).end();
-                            return;
-                        }
                         void readRide().then(
                             text => res.writeHead(200, { "Content-Type": "application/json" }).end(text),
                             () => res.writeHead(500).end(),
                         );
-                    } else if (/^\/assets\/[\w.-]+\.(?:js|css)$/.test(req.url ?? "")) {
-                        next();
-                    } else if (matches(req.url, page)) {
-                        res.setHeader("Cache-Control", "no-store");
+                    } else if (req.url === hostViewPage) {
                         req.url = "/";
                         next();
                     } else {
@@ -66,7 +78,7 @@ export async function serveHostView(readRide: () => Promise<string>, noOpen: boo
         await server.close();
         throw new Error("host view did not bind to 127.0.0.1");
     }
-    const url = `http://127.0.0.1:${address.port}${page}`;
+    const url = `http://127.0.0.1:${address.port}${entry}`;
     process.stdout.write(`${url}\n`);
     if (!noOpen) {
         try {
