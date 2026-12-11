@@ -94,7 +94,6 @@ export type RideDocument = RideBase & (
 
 /** One constant body-rate span at 100 Hz, with an independent energy prescription. */
 export type BodyRateDocument = RideState & { version: 3; span: BodyRateSpan; energy: EnergyIntent };
-type EditableSavedRide = RideDocument | BodyRateDocument;
 type HandoffSpan = { start: number } & (
     Omit<ForceSpan, "start"> | Omit<ConstantSpan<typeof geometry.id, GeometryParameters>, "start">
 );
@@ -109,7 +108,7 @@ export type LaneDocument = RideState & {
     transitions: ShapedTransition[];
     energy: EnergyIntent;
 };
-export type SavedRideDocument = EditableSavedRide | HandoffDocument | LaneDocument;
+export type SavedRideDocument = RideDocument | BodyRateDocument | HandoffDocument | LaneDocument;
 
 function invalid(field: string, message: string): never {
     throw new Error(`ride document ${field}: ${message}`);
@@ -453,19 +452,13 @@ function parseRide(text: string): unknown {
     }
 }
 
-function validateEditableSavedRide(value: unknown, expected = "1, 2 or 3"): EditableSavedRide {
+function validateSavedRide(value: unknown): SavedRideDocument {
     switch (object(value, "root").version) {
         case 1: case 2: return validateRide(value);
         case 3: return readBodyRateDocument(value);
-        default: return invalid("version", `unsupported version; expected ${expected}`);
-    }
-}
-
-function validateSavedRide(value: unknown): SavedRideDocument {
-    switch (object(value, "root").version) {
         case 4: return readHandoffDocument(value);
         case 5: return readLaneDocument(value);
-        default: return validateEditableSavedRide(value, "1, 2, 3, 4 or 5");
+        default: return invalid("version", "unsupported version; expected 1, 2, 3, 4 or 5");
     }
 }
 
@@ -478,12 +471,7 @@ export function openSavedRide(text: string): SavedRideDocument {
     return validateSavedRide(value);
 }
 
-/** Open a saved v1–v3 document for commands that edit or undo. */
-export function openEditableSavedRide(text: string): EditableSavedRide {
-    return validateEditableSavedRide(parseRide(text));
-}
-
-/** Open a legacy force/driven document for editing or live use. */
+/** Open a legacy force/driven document. */
 export function openRide(text: string): RideDocument {
     return validateRide(parseRide(text));
 }

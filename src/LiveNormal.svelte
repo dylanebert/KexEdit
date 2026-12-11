@@ -1,6 +1,5 @@
 <script lang="ts">
-    import type { LiveSnapshot } from "./authoring/live-document";
-    import type { BrowserMutation } from "./live-browser";
+    import type { BrowserMutation, LiveSnapshot } from "./live-browser";
 
     let { snapshot, writable, message, mutate }: {
         snapshot: LiveSnapshot;

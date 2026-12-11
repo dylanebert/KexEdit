@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { rotate, type Vec3 } from "../path/path";
 import { tickAt } from "../trajectory/trajectory";
-import { setSavedSpanParameter, undoSavedSpanParameter } from "./commands";
 import { openSavedRide, resolveRide, saveRide, solveRide } from "./document";
 import { HELIX_GEOMETRY, helixForces, helixHandoff } from "./geometric-handoff.example";
 
@@ -63,18 +62,16 @@ test("saved handoff rejects malformed bounds, missing prescriptions and foreign 
     expect(openSavedRide(JSON.stringify({ ...fixture(), energy: { kind: "free" } })).version).toBe(4);
 });
 
-test("saved geometry roll edit owns exactly its inputs and reaches the analytic seam pose", () => {
+test("negative saved geometry roll reaches the analytic seam pose", () => {
     const source = fixture();
-    const { document, undo } = setSavedSpanParameter(source, 1, "rollRadPerMeter", -0.06);
-    const edited = openSavedRide(saveRide(document));
     const baseline = resolveRide(source);
+    Object.assign(source.spans[1].parameters, { rollRadPerMeter: -0.06 });
+    const edited = openSavedRide(saveRide(source));
     for (const [tick, input] of resolveRide(edited).intents.entries()) {
         expect(input, `input ${tick}`).toEqual(tick >= 20 && tick < 50
             ? { energy: source.energy, shape: { kind: "geometry", radiansPerMeter: [-0.048, 0.064, -0.06] } }
             : baseline.intents[tick]);
     }
-    expect(saveRide(source)).toBe(bytes);
-    expect(saveRide(undoSavedSpanParameter(edited, undo))).toBe(bytes);
 
     const result = solveRide(edited);
     expect(result.refusal).toBeUndefined();
@@ -108,26 +105,6 @@ test("saved geometry roll edit owns exactly its inputs and reaches the analytic 
     const { parallel, cross } = components(forward);
     near(pose.position, forward.map((x, i) => entryPosition[i] + 3 * parallel[i] +
         (x - parallel[i]) * 10 * Math.sin(0.3) + cross[i] * 10 * (1 - Math.cos(0.3))));
-});
-
-test("saved span inverse is strict and preserves sibling and neighbor edits", () => {
-    const source = fixture();
-    const { document, undo } = setSavedSpanParameter(source, 1, "rollRadPerMeter", -0.06);
-    const sibling = setSavedSpanParameter(document, 1, "yawRadPerMeter", 0.1).document;
-    const neighbor = setSavedSpanParameter(sibling, 2, "normalG", -10).document;
-    expect(undoSavedSpanParameter(neighbor, undo)).toEqual(setSavedSpanParameter(
-        setSavedSpanParameter(source, 1, "yawRadPerMeter", 0.1).document, 2, "normalG", -10).document);
-    for (const change of [
-        { kind: "set-rate" }, { version: 3 }, { span: 0 }, { span: 3 }, { span: 1.5 }, { definition: "forces" },
-        { start: 19 }, { end: 51 }, { parameter: "rollRadPerSecond" }, { value: 0.06 }, { value: "-0.06" },
-        { previous: null }, { previous: Infinity }, { extra: 1 },
-    ]) expect(() => undoSavedSpanParameter(document, { ...undo, ...change })).toThrow("span receipt:");
-    expect(() => undoSavedSpanParameter(source, undo)).toThrow("do not match");
-    expect(() => undoSavedSpanParameter(document, Object.create(undo))).toThrow("malformed inverse");
-    for (const [span, field, value] of [
-        [1, "rollRadPerSecond", 1], [2, "rollRadPerMeter", 1], [1, "constructor", 1], [1, "roll", 1],
-        [1, "rollRadPerMeter", NaN], [-1, "normalG", 1], [3, "normalG", 1],
-    ] as const) expect(() => setSavedSpanParameter(source, span, field, value)).toThrow("span set");
 });
 
 const zero = { pitchRadPerMeter: 0, yawRadPerMeter: 0, rollRadPerMeter: 0 };

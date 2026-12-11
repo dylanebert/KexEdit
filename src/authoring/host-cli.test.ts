@@ -1,0 +1,119 @@
+import { expect, test } from "bun:test";
+import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createConnection, createServer, type Server } from "node:net";
+import { join } from "node:path";
+
+const cli = join(import.meta.dir, "cli.ts");
+const spawn = (args: string[]) => Bun.spawn([process.execPath, cli, ...args], { stdout: "pipe", stderr: "pipe" });
+async function result(child: ReturnType<typeof spawn>) {
+    const [code, stdout, stderr] = await Promise.all([
+        child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+    ]);
+    return { code, stdout, stderr };
+}
+const run = (...args: string[]) => result(spawn(args));
+const fixture = join(import.meta.dir, "first-drop.ride.json");
+
+async function waitForSocket(path: string) {
+    for (let i = 0; i < 100; i++) {
+        if ((await lstat(path).catch(() => undefined))?.isSocket()) return;
+        await Bun.sleep(10);
+    }
+    throw new Error("host did not create its socket");
+}
+
+test("file and host verbs agree, stale edits cannot overwrite commits, and disconnect does not stop the host", async () => {
+    const dir = await mkdtemp("/tmp/kex-host-");
+    const target = join(dir, "sock");
+    const file = join(dir, "file.ride.json"), hosted = join(dir, "host.ride.json");
+    const opsFile = join(dir, "ops.json");
+    const canonical = await readFile(fixture, "utf8");
+    await Promise.all([writeFile(file, canonical), writeFile(hosted, canonical)]);
+    const host = spawn(["host", hosted, "--target", target]);
+    const local = (verb: string, ...args: string[]) => run(verb, file, ...args);
+    const remote = (verb: string, ...args: string[]) => run(verb, "--target", target, ...args);
+    const same = async (direct: ReturnType<typeof run>, live: ReturnType<typeof run>) => {
+        const [a, b] = await Promise.all([direct, live]);
+        expect(a.code, a.stderr).toBe(0);
+        expect(b).toEqual(a);
+        expect(await readFile(hosted, "utf8")).toBe(await readFile(file, "utf8"));
+        return a.stdout;
+    };
+    try {
+        await waitForSocket(target);
+        await same(local("describe"), remote("describe"));
+        expect(await same(local("get"), remote("get"))).toBe(canonical);
+        await same(local("solve"), remote("solve"));
+        const ops = '[{"p":["initialLanes","yaw","value"],"od":0,"oi":0.25}]';
+        await writeFile(opsFile, ops);
+        const inverse = await same(local("apply", ops), remote("apply", "--ops-file", opsFile));
+        expect(JSON.parse(await same(local("sample", "0"), remote("sample", "0")))).toMatchObject({
+            yaw: { quantity: "lateralG", value: 0.25 },
+        });
+        const edited = await same(local("get"), remote("get"));
+        expect(edited).not.toBe(canonical);
+        const [stale, directStale] = await Promise.all([remote("apply", ops), local("apply", ops)]);
+        expect(stale).toEqual(directStale);
+        expect(stale).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("stale old value") });
+        expect(await readFile(hosted, "utf8")).toBe(edited);
+        expect(await same(local("undo", inverse), remote("undo"))).toBe(canonical);
+        expect((await remote("undo")).stderr).toContain("no edit in history");
+
+        await new Promise<void>((resolve, reject) => {
+            const peer = createConnection(target, () => { peer.destroy(); });
+            peer.once("close", () => resolve());
+            peer.once("error", reject);
+        });
+        expect(await same(local("get"), remote("get"))).toBe(canonical);
+
+        // Concurrent edits based on the same old value cannot both succeed.
+        const [first, second] = await Promise.all([remote("apply", ops), remote("apply", ops.replace("0.25", "0.5"))]);
+        expect([first.code, second.code].sort()).toEqual([0, 1]);
+        expect((first.code ? first : second).stderr).toContain("stale old value");
+        expect((await remote("undo")).stdout).toBe(canonical);
+
+        const refused = await run("host", file, "--target", target);
+        expect(refused).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("target already exists") });
+        expect((await run("apply", hosted, ops)).code).toBe(1);
+        const idle = createConnection(target);
+        await new Promise<void>((resolve, reject) => {
+            idle.once("connect", resolve);
+            idle.once("error", reject);
+        });
+        idle.resume();
+        try {
+            expect(await remote("stop")).toEqual({ code: 0, stdout: "", stderr: "" });
+        } finally {
+            idle.destroy();
+        }
+        expect(await lstat(target).catch(error => error.code)).toBe("ENOENT");
+        expect(await lstat(`${hosted}.kexedit-lock`).catch(error => error.code)).toBe("ENOENT");
+        expect(await result(host)).toMatchObject({ code: 0, stdout: "", stderr: expect.stringContaining("host listening:") });
+    } finally {
+        if (host.exitCode === null) host.kill();
+        await host.exited;
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 10_000);
+
+test("a lost mutation response is unknown and the client does not resend", async () => {
+    const dir = await mkdtemp("/tmp/kex-lost-");
+    const target = join(dir, "sock");
+    const requests: string[] = [];
+    const server: Server = createServer({ allowHalfOpen: true }, socket => {
+        let request = "";
+        socket.setEncoding("utf8").on("data", chunk => { request += chunk; });
+        socket.on("end", () => { requests.push(request); socket.end(); });
+    });
+    try {
+        await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(target, resolve); });
+        const ops = '[{"p":["initial","speed"],"od":6.7,"oi":7}]';
+        expect(await run("apply", "--target", target, ops)).toMatchObject({
+            code: 1, stdout: "", stderr: expect.stringContaining("outcome_unknown"),
+        });
+        expect(requests.map(request => JSON.parse(request))).toEqual([["apply", ops]]);
+    } finally {
+        await new Promise<void>(resolve => { server.close(() => resolve()); });
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 5_000);

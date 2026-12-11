@@ -24,8 +24,7 @@
     import Status from "./Status.svelte";
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
-    import { followLiveRide, liveBearer, mutateLiveRide, type BrowserMutation } from "./live-browser";
-    import type { LiveSnapshot } from "./authoring/live-document";
+    import { followLiveRide, liveBearer, mutateLiveRide, type BrowserMutation, type LiveSnapshot } from "./live-browser";
     import { openSavedRide } from "./authoring/document";
     import { savedRidePage, savedRideRoute } from "./authoring/saved-ride-route";
     import LiveNormal from "./LiveNormal.svelte";

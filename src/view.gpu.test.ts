@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { EditorScene, editorWorld, projectRideDocument } from "./world";
 import { RIDE_CONSTANTS, RIDE_INTENTS, RIDE_RATE, RIDE_START } from "./trajectory/ride.fixture";
 import { openRide } from "./authoring/document";
-import { setKey } from "./authoring/commands";
+import { withHeldKey } from "./testing/legacy-ride";
 import { PathGeometry } from "./path/view";
 import { TrainAppearance } from "./presentation";
 import { readRide } from "./ride";
@@ -161,9 +161,7 @@ test("Dawn redraws equal-generation saved projections and clears the retained pa
     const clear = await frame();
     world.add(scene.path, Gizmo, { handle, width: 2 });
     const document = openRide(await Bun.file(new URL("./authoring/straight.ride.json", import.meta.url)).text());
-    const refuseAt = (tick: number) => setKey(document, {
-        span: 0, property: "normal", key: { tick, value: -1, ease: "hold" },
-    }).document;
+    const refuseAt = (tick: number) => withHeldKey(document, "normal", tick, -1);
 
     projectRideDocument(world, document);
     const full = await frame();

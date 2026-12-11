@@ -1,0 +1,111 @@
+import { mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { tickAt } from "../trajectory/trajectory";
+import { type SavedRideDocument, saveRide, solveRide } from "./document";
+import { checkJsonMembers } from "./json-members";
+import { applyOps, type RideOp } from "./ops";
+import { builtInShapes } from "./shape-definitions";
+import { evaluateLanes } from "./shaped-transitions";
+
+export const usage = `usage: bun run kexedit COMMAND
+  host RIDE --target SOCKET
+  get RIDE | get --target SOCKET
+  apply RIDE OPS_JSON | apply --target SOCKET OPS_JSON
+    Use --ops-file FILE instead of OPS_JSON to read an op list from a file.
+    Apply updates the ride and prints inverse ops.
+  undo RIDE INVERSE_JSON | undo --target SOCKET
+    Use --ops-file FILE instead of INVERSE_JSON. The host undoes its latest edit.
+    Undo updates the ride and prints the restored document.
+  solve RIDE | solve --target SOCKET
+  sample RIDE TICK | sample --target SOCKET TICK
+    Print v5 prescriptions at the center of a tick in [0, length).
+  describe [RIDE | --target SOCKET]
+  stop --target SOCKET
+  open RIDE [--no-open]
+`;
+
+export type Result = { stdout: string } | { code: 1 | 2; error: string };
+const json = (value: unknown): Result => ({ stdout: `${JSON.stringify(value)}\n` });
+export const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+export const failure = (error: unknown): Result => ({ code: 1, error: message(error) });
+export const mutates = (verb: string) => verb === "apply" || verb === "undo";
+
+function readOps(text: string): RideOp[] {
+    const value: unknown = JSON.parse(text);
+    checkJsonMembers(text, (_path, name) => { throw new Error(`ops: duplicate JSON member ${JSON.stringify(name)}`); });
+    if (!Array.isArray(value) || value.length === 0) throw new Error("ops: expected a nonempty JSON list");
+    return value;
+}
+
+async function replaceRide(file: string, bytes: string) {
+    const { mode } = await stat(file);
+    const staging = await mkdtemp(join(dirname(file), ".kexedit-"));
+    try {
+        const next = join(staging, "ride");
+        await writeFile(next, bytes, { mode });
+        await rename(next, file);
+    } finally {
+        await rm(staging, { recursive: true, force: true }).catch(() => {});
+    }
+}
+
+/** A file call uses a fresh session; a host keeps it across serialized requests. */
+export function rideSession(file: string, document: SavedRideDocument) {
+    const history: RideOp[][] = [];
+    return async (verb: string, args: string[]): Promise<Result> => {
+        try {
+            switch (verb) {
+                case "describe":
+                    if (args.length === 0) return { stdout: usage };
+                    break;
+                case "get":
+                    if (args.length === 0) return { stdout: saveRide(document) };
+                    break;
+                case "solve":
+                    if (args.length === 0) {
+                        try {
+                            const { length, trajectory, refusal } = solveRide(document);
+                            if (refusal && (!Number.isFinite(refusal.need) || !Number.isFinite(refusal.have))) {
+                                const quantity = refusal.lane === "forces" ? refusal.quantity : "energy";
+                                throw new Error(`${quantity}: nonfinite refusal values (need ${refusal.need}, have ${refusal.have})`);
+                            }
+                            const { endReason, endTick } = trajectory.header;
+                            return json({ length, endReason, endTick, endpoint: tickAt(trajectory, endTick), refusal: refusal ?? null });
+                        } catch (error) {
+                            return { code: 2, error: `evaluation error: ${message(error)}` };
+                        }
+                    }
+                    break;
+                case "sample": {
+                    if (args.length !== 1) break;
+                    if (document.version !== 5) throw new Error("sample requires a version 5 ride");
+                    const tick = Number(args[0]);
+                    if (!/^[0-9]+$/.test(args[0]) || !Number.isSafeInteger(tick) || tick >= document.length) {
+                        throw new Error(`sample tick: expected an integer in [0, ${document.length})`);
+                    }
+                    return json(evaluateLanes(document.length, document.transitions, builtInShapes, document.initialLanes)[tick]);
+                }
+                case "apply":
+                case "undo": {
+                    if (args.length > 1 || (verb === "apply" && args.length !== 1)) break;
+                    if (document.version !== 5) throw new Error(`${verb} requires a version 5 ride`);
+                    const ops = args.length ? readOps(args[0]) : history.at(-1);
+                    if (!ops) throw new Error("undo: no edit in history; file undo requires inverse ops");
+                    const next = applyOps(document, ops);
+                    const bytes = saveRide(next.document);
+                    await replaceRide(file, bytes);
+                    document = next.document;
+                    if (verb === "apply") {
+                        history.push(next.inverse);
+                        return json(next.inverse);
+                    }
+                    history.pop();
+                    return { stdout: bytes };
+                }
+            }
+            throw new Error(usage.trimEnd());
+        } catch (error) {
+            return failure(error);
+        }
+    };
+}

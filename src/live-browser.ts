@@ -1,7 +1,14 @@
-import { validateRide } from "./authoring/document";
-import type { LiveEdit, LiveSnapshot } from "./authoring/live-document";
+import { type Parameter, type RideDocument, type RideKey, validateRide } from "./authoring/document";
 
-export type BrowserMutation = (Extract<LiveEdit, { kind: "set-key" }> | { kind: "undo" }) & { revision: number };
+// Kept for the legacy editor client until the host view replaces it.
+export interface LiveSnapshot {
+    revision: number;
+    document: RideDocument;
+}
+
+export type BrowserMutation = (
+    { kind: "set-key"; span: number; property: Parameter; key: RideKey } | { kind: "undo" }
+) & { revision: number };
 
 function liveRequest(path: "events" | "edit", bearer: string, init: RequestInit) {
     return fetch(`/__kexedit/live/${path}`, {

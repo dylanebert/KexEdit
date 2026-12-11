@@ -6,7 +6,7 @@ import { PresentationPlugin } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
 import straight from "./authoring/straight.ride.json";
 import { resolveRide, validateRide, type RideDocument } from "./authoring/document";
-import { setKey } from "./authoring/commands";
+import { withHeldKey } from "./testing/legacy-ride";
 import { createRideEntity, readRide } from "./ride";
 import { EditorScene, editorWorld, liveRideStartup } from "./world";
 
@@ -29,7 +29,7 @@ test("a snapshot arriving during warmup is projected before simulation and the f
         world.addSystem({ name: group, group, update: () => observed.push(readRide(world, scene.ride).header.endTick) });
     }
     try {
-        latest = setKey(initial, { span: 0, property: "normal", key: { tick: 25, value: -1, ease: "hold" } }).document;
+        latest = withHeldKey(initial, "normal", 25, -1);
         expect(readRide(world, scene.ride).header.endReason).toBe("complete");
         world.step(0);
         expect(observed).toEqual([25, 25]);
