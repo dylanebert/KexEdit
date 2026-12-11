@@ -90,7 +90,7 @@ test("describe states the tick duration that a constant-speed solve travels by",
 
 test("describe names every built-in shape with params that apply and solve", async () => {
     const stated = /Shapes: ([^]*?)\.\n/.exec(run("describe").stdout)?.[1] ?? "";
-    const cubic = /(\w+) takes params \[c1, c2\], absolute cubic controls/.exec(stated)?.[1];
+    const cubic = /(\w+) takes params \[c1, c2\], absolute cubic controls in the transition's units;/.exec(stated)?.[1];
     const presets = /(\w+(?:, \w+)*) take params null/.exec(stated)?.[1].split(", ") ?? [];
     expect([cubic, ...presets].sort()).toEqual(Object.keys(builtInShapes).sort());
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
