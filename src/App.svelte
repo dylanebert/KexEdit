@@ -167,7 +167,8 @@
     data-ride-length={savedVerdict?.length}
     data-ride-end-tick={savedVerdict?.endTick}
     data-capability={capability?.status ?? "checking"}
-    aria-hidden={!shellReady}
+    aria-hidden={!shellReady || !!savedError}
+    inert={!!savedError}
 >
     <Panel title="View" region="view">
         <View onProject={(apply) => (project = apply)} onCapability={(outcome) => (capability = outcome)} onReady={viewReady} />
