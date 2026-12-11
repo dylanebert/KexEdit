@@ -59,7 +59,7 @@ test("solve distinguishes physical refusal, bad input and evaluation errors", as
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
-});
+}, 1_000);
 
 test("an op list with a repeated member is refused without editing the ride", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
@@ -76,7 +76,7 @@ test("an op list with a repeated member is refused without editing the ride", as
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
-});
+}, 250);
 
 test("the CLI describes current arguments and rejects retired commands", () => {
     const described = run("describe");
