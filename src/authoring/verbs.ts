@@ -14,6 +14,10 @@ export const usage = `usage: bun run kexedit COMMAND
   apply RIDE OPS_JSON | apply --target SOCKET OPS_JSON
     Use --ops-file FILE instead of OPS_JSON to read an op list from a file.
     Apply updates the ride and prints inverse ops.
+    OPS_JSON is a nonempty JSON list of json0 ops on the document get prints. Each op has a path "p" and,
+    for an object member, its old value "od" and new value "oi",
+    or for a list index, its old item "ld" or new item "li".
+    The edit is refused whole if any old value differs from the document.
   undo RIDE INVERSE_JSON | undo --target SOCKET
     Use --ops-file FILE instead of INVERSE_JSON. The host undoes its latest edit.
     Undo updates the ride and prints the restored document.
