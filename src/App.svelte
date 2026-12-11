@@ -39,7 +39,7 @@
     let savedVerdict = $state<Awaited<ReturnType<typeof openRide>>>();
     let savedError = $state("");
     /** Open saved JSON text or a File read-only, and return the projected ride's verdict. */
-    async function openRide(source: string | File) {
+    async function openRide(source: string | File, rewind = true) {
         if (!shellReady || !project) throw new Error("KexEdit view is not ready");
         const selected = ++selection;
         const text = typeof source === "string" ? source : await source.text();
@@ -47,8 +47,9 @@
         const document = openSavedRide(text);
         const samples = project(document);
         lanes = document.version === 5 && samples ? projectLanes(document, samples) : [];
-        transport.setPlaying(false);
-        transport.scrub(0);
+        // Opening starts paused at zero; a followed host edit keeps the person's playback.
+        if (rewind) transport.setPlaying(false);
+        transport.scrub(rewind ? 0 : transport.snapshot()!.playhead);
         const { length, endReason, endTick } = transport.snapshot()!;
         const verdict = { version: document.version, length, endReason, endTick };
         savedVerdict = verdict;
@@ -85,7 +86,7 @@
                 const text = await response.text();
                 if (lifetime.signal.aborted) return;
                 if (text !== previous) {
-                    await openRide(text);
+                    await openRide(text, previous === undefined);
                     previous = text;
                 }
                 if (!lifetime.signal.aborted) poll = setTimeout(follow, 250);
