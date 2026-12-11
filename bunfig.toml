@@ -1,4 +1,5 @@
 preload = ["./src/authoring/preload.ts"]
 
 [test]
-preload = ["./tests/preload.ts"]
+# Bun uses this list instead of the top-level preload for tests.
+preload = ["./src/authoring/preload.ts", "./tests/preload.ts"]
