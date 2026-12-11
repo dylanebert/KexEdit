@@ -56,6 +56,11 @@ test("file and host verbs agree, stale edits cannot overwrite commits, and disco
         expect(stale).toEqual(directStale);
         expect(stale).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("stale old value") });
         expect(await readFile(hosted, "utf8")).toBe(edited);
+        // The host undoes only its own history; an explicit inverse would pop an entry it did not apply.
+        expect(await remote("undo", inverse)).toMatchObject({
+            code: 1, stdout: "", stderr: expect.stringContaining("host undo takes no inverse argument"),
+        });
+        expect(await readFile(hosted, "utf8")).toBe(edited);
         expect(await same(local("undo", inverse), remote("undo"))).toBe(canonical);
         expect((await remote("undo")).stderr).toContain("no edit in history");
 
