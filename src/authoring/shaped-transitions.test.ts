@@ -26,6 +26,30 @@ test("holds initial and destination values and samples half-open spans at tick c
     expect(smooth.slice(1, 3), "smoothstep centers").toEqual([0.3125, 1.6875]);
 });
 
+const presetCases = {
+    sine: (u: number, from: number, to: number) => from + (to - from) * Math.sin(Math.PI * u / 2) ** 2,
+    quadraticIn: (u: number, from: number, to: number) => from + (to - from) * u ** 2,
+    quadraticOut: (u: number, from: number, to: number) => to - (to - from) * (1 - u) ** 2,
+    quintic: (u: number, from: number, to: number) => from + (to - from) * (6 * u ** 5 - 15 * u ** 4 + 10 * u ** 3),
+};
+
+for (const [id, closedForm] of Object.entries(presetCases)) {
+    const from = upstream.to, to = -3;
+    test(`preset ${id} matches its closed form at tick centers`, () => {
+        const start = 4, end = 12;
+        const values = sample(upstream, { ...upstream, start, end, to, shape: { id, params: null } });
+        const errors = values.slice(start, end).map((value, k) =>
+            Math.abs((value ?? NaN) - closedForm((k + 0.5) / (end - start), from, to)));
+        expect(Math.max(...errors), `${id} maximum tick-center error`).toBeLessThan(1e-12);
+    });
+    test(`preset ${id} returns the incoming endpoint exactly`, () => {
+        expect(builtInShapes[id](null)(0, from, to)).toBe(from);
+    });
+    test(`preset ${id} returns the destination endpoint exactly`, () => {
+        expect(builtInShapes[id](null)(1, from, to)).toBe(to);
+    });
+}
+
 test("an upstream edit changes only the cubic's incoming endpoint contribution", () => {
     const baseline = sample(upstream, cubic);
     const edited = sample({ ...upstream, to: 4 }, cubic);
