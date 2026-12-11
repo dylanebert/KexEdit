@@ -24,6 +24,15 @@ export type ShapedTransition = {
 /** Absolute tolerance in the prescribed quantity's units. */
 export const ENDPOINT_TOLERANCE = 1e-12;
 
+/** A thrown value's message; never throws, since the value is arbitrary user code's. */
+function describe(cause: unknown): string {
+    try {
+        return cause instanceof Error ? cause.message : String(cause);
+    } catch {
+        return "unprintable thrown value";
+    }
+}
+
 /** Evaluate [0, length) at tick centers. Unspecified lanes have no prescription;
  * a transition requires an initial value in its own quantity (handoffs are unsupported).
  * Invalid authoring throws before any physical solve.
@@ -61,8 +70,7 @@ export function evaluateLanes(
             if (!Number.isFinite(to)) throw new Error(`${where}: non-finite destination`);
             const { id, params } = shape;
             if (!Object.hasOwn(definitions, id)) throw new Error(`${where}: unknown shape ${id}`);
-            const fail = (cause: unknown) => new Error(
-                `${where}: shape ${id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+            const fail = (cause: unknown) => new Error(`${where}: shape ${id}: ${describe(cause)}`, { cause });
             let shaped: Shape;
             try { shaped = definitions[id](params); } catch (cause) { throw fail(cause); }
             const sample = (u: number) => {
