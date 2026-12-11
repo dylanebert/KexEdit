@@ -1,0 +1,2 @@
+stage: 5
+finding: Low — src/App.svelte:170–182: the opaque alert covers the last good ride visually, but the shell remains exposed to assistive technology (`aria-hidden` depends only on readiness), with its old verdict and live controls. The stale view is therefore still presented as current to nonvisual users during a hosted error.
