@@ -1,0 +1,65 @@
+import { expect, test } from "bun:test";
+import { resolveLaneIntent } from "./lane-resolution";
+import { builtInShapes } from "./shape-definitions";
+import { evaluateLanes, type LaneValues, type ShapedTransition } from "./shaped-transitions";
+
+const initial: LaneValues = {
+    pitch: { quantity: "normalG", value: 0 },
+    yaw: { quantity: "lateralG", value: 0.25 },
+    roll: { quantity: "rollRadPerSecond", value: -0.5 },
+};
+const upstream = {
+    lane: "pitch", quantity: "normalG", start: 1, end: 3, to: 2,
+    shape: { id: "linear", params: null },
+} as const satisfies ShapedTransition;
+const cubic = {
+    ...upstream, start: 5, end: 7, to: 6, shape: { id: "bezier", params: [10, -2] },
+} as const satisfies ShapedTransition;
+const sample = (...spans: ShapedTransition[]) => evaluateLanes(12, spans, builtInShapes, initial)
+    .map(tick => tick.pitch?.value);
+
+test("holds initial and destination values and samples half-open spans at tick centers", () => {
+    const values = sample(cubic, upstream);
+    expect(values.slice(0, 5), "initial, tick centers, and gap hold").toEqual([0, 0.5, 1.5, 2, 2]);
+    expect(values.slice(7), "final destination hold").toEqual([6, 6, 6, 6, 6]);
+    const smooth = sample({ ...upstream, shape: { id: "smooth", params: null } });
+    expect(smooth.slice(1, 3), "smoothstep centers").toEqual([0.3125, 1.6875]);
+});
+
+test("an upstream edit changes only the cubic's incoming endpoint contribution", () => {
+    const baseline = sample(upstream, cubic);
+    const edited = sample({ ...upstream, to: 4 }, cubic);
+    expect(edited[5]! - baseline[5]!, "incoming endpoint weight at u=1/4").toBe(2 * 0.75 ** 3);
+    expect(edited[6]! - baseline[6]!, "incoming endpoint weight at u=3/4").toBe(2 * 0.25 ** 3);
+    expect(edited[7], "unchanged absolute destination").toBe(baseline[7]);
+});
+
+test("resizing preserves shape at the same normalized times", () => {
+    const baseline = sample(upstream, cubic);
+    const resized = sample(upstream, { ...cubic, end: 11 });
+    expect([resized[6], resized[9]], "normalized quarter and three-quarter samples").toEqual(baseline.slice(5, 7));
+    expect(resized[11], "destination holds at the resized end").toBe(6);
+});
+
+test("rejects endpoint violations and same-lane overlap with distinct causes", () => {
+    const shape = { id: "wrong", params: null };
+    expect(() => evaluateLanes(12, [{ ...cubic, shape }], {
+        wrong: () => (_u, from) => from,
+    }, initial)).toThrow("pitch [5, 7): shape wrong violates destination endpoint");
+    expect(() => evaluateLanes(12, [{ ...cubic, shape }], {
+        wrong: () => (_u, _from, to) => to,
+    }, initial)).toThrow("pitch [5, 7): shape wrong violates incoming endpoint");
+    expect(() => sample(upstream, { ...cubic, start: 2 })).toThrow("pitch [2, 7): overlapping transitions");
+});
+
+test("joint dispatch preserves all three lane prescriptions and rejects unqualified combinations", () => {
+    const energy = { kind: "free" } as const;
+    const [tick] = evaluateLanes(1, [{ ...upstream, start: 0, end: 1 }, {
+        ...upstream, lane: "yaw", quantity: "lateralG", start: 0, end: 1, to: -0.25,
+    }], builtInShapes, initial);
+    expect(resolveLaneIntent(0, tick, energy)).toEqual({
+        shape: { kind: "forces", normal: 1, lateral: 0, roll: -0.5 }, energy,
+    });
+    expect(() => resolveLaneIntent(0, { ...tick, speed: { quantity: "speedMps", value: 7 } }, energy))
+        .toThrow("tick 0: unsupported lane combination (normalG, lateralG, rollRadPerSecond, speedMps)");
+});
