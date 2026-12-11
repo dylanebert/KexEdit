@@ -144,6 +144,22 @@ const refusals: [string, () => unknown, string][] = [
             return u === 0 ? from : to;
         },
     }, initial), "pitch [1, 3): shape throws: interior unsupported"],
+    ["incoming endpoint just below 1e-12", () => evaluateLanes(12, [{ ...upstream, shape: { id: "under", params: null } }], {
+        under: () => (u, from, to) => u === 0 ? from - 1.01e-12 : (1 - u) * from + u * to,
+    }, initial), "pitch [1, 3): shape under violates incoming endpoint"],
+    ["a lane named by an inherited key", () => sample({ ...upstream, lane: "constructor" } as unknown as ShapedTransition),
+        "unknown lane constructor"],
+    ["a shape named by an inherited key", () => sample({ ...upstream, shape: { id: "toString", params: null } }),
+        "pitch [1, 3): unknown shape toString"],
+    ["bezier with three controls", () => sample({ ...upstream, shape: { id: "bezier", params: [1, 2, 3] } }),
+        "pitch [1, 3): shape bezier: bezier expects two finite absolute controls"],
+    ["bezier with array-like controls", () => sample({
+        ...upstream, shape: { id: "bezier", params: { 0: 1, 1: 2, length: 2 } },
+    }), "pitch [1, 3): shape bezier: bezier expects two finite absolute controls"],
+    ["bezier with a string control", () => sample({ ...upstream, shape: { id: "bezier", params: ["1", 2] } }),
+        "pitch [1, 3): shape bezier: bezier expects two finite absolute controls"],
+    ["a preset with parameters", () => sample({ ...upstream, shape: { id: "linear", params: 1 } }),
+        "pitch [1, 3): shape linear: linear expects null parameters"],
     ["resolving pitch angle as normal force", () => resolveLaneIntent(0, {
         ...initial, pitch: { quantity: "pitchRad", value: 1.2 },
     }, { kind: "free" }), "tick 0: unsupported lane combination (pitchRad, lateralG, rollRadPerSecond, none)"],
