@@ -16,47 +16,22 @@
 <script lang="ts">
     import type { CapabilityOutcome } from "./capability";
     import { onMount, setContext } from "svelte";
-    import Splitter from "./Splitter.svelte";
     import { createTransport, TRANSPORT_CONTEXT } from "./transport";
     const transport = createTransport();
     setContext(TRANSPORT_CONTEXT, transport);
     import Panel from "./Panel.svelte";
-    import Status from "./Status.svelte";
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
-    import { followLiveRide, liveBearer, mutateLiveRide, type BrowserMutation, type LiveSnapshot } from "./live-browser";
     import { openSavedRide } from "./authoring/document";
     import { savedRidePage, savedRideRoute } from "./authoring/saved-ride-route";
-    import LiveNormal from "./LiveNormal.svelte";
     import { projectLanes, type LaneSpan } from "./timeline/lanes";
     import type { projectRideDocument } from "./world";
 
     let lanes = $state.raw<LaneSpan[][]>([]);
-
-    const live = new URLSearchParams(location.search).has("live");
-    const liveMessages = {
-        choose: "Choose the handle file created by live serve.",
-        "wrong-handle": "Choose the handle created by live serve for this address.",
-        connecting: "Connecting to the live session…",
-        connected: "Live session connected.",
-        disconnected: "Live session disconnected. Reconnecting…",
-        unauthorized: "The live session rejected this handle.",
-        "invalid-feed": "Cannot display the live ride. Updates stopped.",
-        "presentation-failed": "Live view stopped. After reloading, choose the session handle again.",
-    };
-    let liveStatus = $state<keyof typeof liveMessages>("choose");
-    let hasRide = $state(false);
-    const presentationFailed = $derived(liveStatus === "presentation-failed");
-    let latest = $state.raw<LiveSnapshot>();
     let project: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined;
-    let stopLive: (() => void) | undefined;
-    let bearer: string | undefined;
     const lifetime = new AbortController();
     let selection = 0;
     let shellReady = $state(false);
-    let writing = $state(false);
-    let awaitingRevision = $state(0);
-    let editMessage = $state("");
     let savedVerdict = $state<Awaited<ReturnType<typeof openRide>>>();
     let savedError = $state("");
     /** Open saved JSON text or a File read-only, and return the projected ride's verdict. */
@@ -89,79 +64,13 @@
             if (!lifetime.signal.aborted) savedError = "Cannot open the saved ride. Check the file and reload.";
         }
     }
-    const writable = $derived(shellReady && liveStatus === "connected" && !writing &&
-        latest !== undefined && latest.revision >= awaitingRevision);
-
-    function connect(token: string) {
-        stopLive?.();
-        stopLive = followLiveRide(token, frame => {
-            if (latest && frame.revision < latest.revision) throw new Error("Live revision went backwards");
-            if (frame.revision === latest?.revision) return;
-            project?.(frame.document);
-            latest = frame;
-            hasRide = true;
-        }, status => { liveStatus = status; });
-    }
-
-    function closeLive() {
-        stopLive?.();
-        bearer = undefined;
-        lifetime.abort();
-    }
-
-    async function mutate(edit: BrowserMutation) {
-        if (!writable || !bearer) return;
-        writing = true;
-        editMessage = "";
-        const result = await mutateLiveRide(bearer, edit, lifetime.signal);
-        if (!bearer || lifetime.signal.aborted) return;
-        if (result) {
-            awaitingRevision = result.revision;
-            editMessage = {
-                committed: edit.kind === "undo" ? "Undone." : "Normal force updated.",
-                stale: "Ride changed. Edit not applied; review the current value.",
-                busy: "Ride is busy. No change applied.",
-                invalid: "Edit rejected.",
-                unchanged: "No change.",
-                empty: "Nothing to undo.",
-            }[result.status];
-        } else {
-            editMessage = "Edit outcome unknown. Review the refreshed ride before editing again.";
-            // Reopen the feed for a fresh full snapshot, even if the old feed was healthy.
-            if (liveStatus !== "invalid-feed" && liveStatus !== "unauthorized") connect(bearer);
-        }
-        writing = false;
-    }
-
-    async function selectHandle(event: Event) {
-        const input = event.currentTarget as HTMLInputElement;
-        const file = input.files?.[0];
-        input.value = "";
-        if (!file || hasRide) return;
-        const selected = ++selection;
-        stopLive?.();
-        stopLive = undefined;
-        liveStatus = "connecting";
-        let token: string | undefined;
-        try { if (file.size <= 4096) token = liveBearer(await file.text(), location.origin); }
-        catch { /* Do not report file details. */ }
-        if (selection !== selected) return;
-        if (!token) { liveStatus = "wrong-handle"; return; }
-        bearer = token;
-        connect(token);
-    }
 
     let shell: HTMLElement;
-    let width = $state(1280);
-    let contextWidth = $state(256);
-    let dragging = $state(false);
-    const contextMax = $derived(Math.max(192, Math.min(480, width - 400)));
-    const resizeContext = (value: number) => contextWidth = Math.min(contextMax, Math.max(192, value));
     onMount(() => {
         const controls = { openRide };
-        if (!live) window.kexedit = controls;
+        window.kexedit = controls;
         const textContent = (target: EventTarget | null) => target instanceof HTMLElement &&
-            (target.isContentEditable || target.matches('textarea:not(:disabled), input:not(:disabled):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="tel"], [type="password"], [type="number"])'));
+            (target.isContentEditable || target.matches('textarea:not(:disabled), input:not(:disabled):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="password"], [type="number"])'));
         const preventFocus = (event: PointerEvent) => {
             if (event.target instanceof Element && !textContent(event.target) &&
                 event.target.closest('button, input, select, [tabindex], canvas')) {
@@ -174,17 +83,11 @@
         };
         shell.addEventListener('pointerdown', preventFocus, true);
         shell.addEventListener('focusin', releaseFocus);
-        const observer = new ResizeObserver(([entry]) => {
-            width = entry!.contentRect.width;
-            resizeContext(contextWidth);
-        });
-        if (live) observer.observe(shell);
         return () => {
             ++selection;
             if (window.kexedit === controls) delete window.kexedit;
-            closeLive();
+            lifetime.abort();
             project = undefined;
-            observer.disconnect();
             shell.removeEventListener('pointerdown', preventFocus, true);
             shell.removeEventListener('focusin', releaseFocus);
         };
@@ -217,9 +120,6 @@
 
 <main
     bind:this={shell}
-    style:--shell-context-width={`${contextWidth}px`}
-    data-resizing={dragging ? "vertical" : undefined}
-    class:live-shell={live}
     class={`shell${shellReady ? "" : " shell-booting"}${entranceArmed ? " shell-entrance-armed" : ""}`}
     data-region="shell"
     data-shell-ready={shellReady}
@@ -227,52 +127,15 @@
     data-ride-length={savedVerdict?.length}
     data-ride-end-tick={savedVerdict?.endTick}
     data-capability={capability?.status ?? "checking"}
-    aria-hidden={!shellReady || presentationFailed}
-    inert={presentationFailed}
+    aria-hidden={!shellReady}
 >
-    {#if live}
-        <Panel title="Context" region="context">
-            {#if latest}
-                <LiveNormal snapshot={latest} {writable} message={editMessage} {mutate} />
-            {/if}
-        </Panel>
-    {/if}
     <Panel title="View" region="view">
-        {#if !live || hasRide}
-            <View
-                liveRide={live ? () => latest!.document : undefined}
-                onProject={(apply) => (project = apply)}
-                onFailure={live ? () => { closeLive(); liveStatus = "presentation-failed"; } : undefined}
-                onCapability={(outcome) => { capability = outcome; if (outcome.status === "block") closeLive(); }}
-                onReady={viewReady}
-            />
-        {/if}
+        <View onProject={(apply) => (project = apply)} onCapability={(outcome) => (capability = outcome)} onReady={viewReady} />
     </Panel>
     <Panel title="Timeline" region="timeline">
         <Timeline {lanes} />
     </Panel>
-    {#if live}
-        <Splitter value={contextWidth} min={192} max={contextMax}
-            label="Context width" controls="pane-context" onresize={resizeContext}
-            ondrag={(active) => dragging = active} />
-        <Status message={shellReady && !presentationFailed ? liveMessages[liveStatus] : undefined} />
-    {/if}
 </main>
-
-{#if live && (!shellReady || presentationFailed) && capability?.status !== "block"}
-    <div class="startup-capability">
-        <div class="startup-capability-card">
-            <h1>Live session</h1>
-            {#if !hasRide}
-                <label>Session handle <input type="file" onchange={selectHandle} /></label>
-            {/if}
-            <p role="status">{liveMessages[liveStatus]}</p>
-            {#if presentationFailed}
-                <button type="button" onclick={() => location.reload()}>Reload page</button>
-            {/if}
-        </div>
-    </div>
-{/if}
 
 {#if savedError}
     <div class="startup-capability" role="alert">

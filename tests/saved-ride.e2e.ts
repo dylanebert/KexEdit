@@ -142,7 +142,7 @@ test("a one-tick span still paints its quantity header at fit zoom", async ({ pa
         .toEqual([[107, 134, 124]]);
 });
 
-test("open saved v4 on the ordinary page and reload the same filename after a CLI edit", async ({ page }) => {
+test("open saved v4 on the ordinary page and reopen a replacement at the same filename", async ({ page }) => {
     await page.goto("/");
     await page.locator('[data-shell-ready="true"]').waitFor();
     expect(await page.evaluate(() => window.kexeditSubject)).toBeUndefined();
@@ -165,7 +165,9 @@ test("open saved v4 on the ordinary page and reload the same filename after a CL
         await page.keyboard.press("End");
         await expect(ruler).toHaveAttribute("aria-valuenow", "75");
 
-        writeFileSync(saved, execFileSync("bun", ["run", "kexedit", "span", "set", saved, "2", "normalG", "-10"]));
+        const replacement = JSON.parse(readFileSync(saved, "utf8"));
+        replacement.spans[2].parameters.normalG = -10;
+        writeFileSync(saved, JSON.stringify(replacement));
         const reopened = await page.evaluate(({ text, name }) => window.kexedit!.openRide(new File([text], name)),
             { text: readFileSync(saved, "utf8"), name: "handoff.ride.json" });
         expect(reopened).toEqual({ version: 4, length: 75, endReason: "unsatisfiable", endTick: 50 });

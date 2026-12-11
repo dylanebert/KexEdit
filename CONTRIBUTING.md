@@ -39,7 +39,7 @@ bun run kexedit undo "$ride" --ops-file "$dir/inverse.json"
 
 To share a ride between CLI clients, start `bun run kexedit host "$ride" --target "$dir/ride.sock"` in one shell. In another, replace the ride path with `--target SOCKET`, for example `bun run kexedit get --target "$dir/ride.sock"`. The host writes the ride and keeps undo history in memory; host `undo` takes no inverse argument. It completes one operation before starting another. A client disconnect does not stop it. If a mutation reports `outcome_unknown`, read the current document before deciding what to do; the client does not resend it.
 
-Stop with `bun run kexedit stop --target "$dir/ride.sock"`. The host refuses existing endpoints and excludes other KexEdit writers for its ride. Do not edit the file out of band while the host owns it. After forced termination, confirm the owner is gone before removing any leftover socket or `RIDE.kexedit-lock` directory.
+Stop with `bun run kexedit stop --target "$dir/ride.sock"`. The host creates an owner-only socket, refuses existing endpoints and excludes other KexEdit writers for its ride. Do not edit the file out of band while the host owns it. After forced termination, confirm the owner is gone before removing any leftover socket or `RIDE.kexedit-lock` directory.
 
 ### Inspect a saved ride in the browser
 

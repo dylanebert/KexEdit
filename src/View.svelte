@@ -4,39 +4,26 @@
     import { getContext, onMount } from "svelte";
     import { assessWebGpu, blockCapability, type CapabilityOutcome } from "./capability";
     import { TRANSPORT_CONTEXT, type EditorTransport } from "./transport";
-    import { EditorScene, editorWorld, liveRideStartup, projectRideDocument } from "./world";
-    import { resolveRide, type RideDocument, type SavedRideDocument } from "./authoring/document";
+    import { EditorScene, editorWorld, projectRideDocument } from "./world";
+    import type { SavedRideDocument } from "./authoring/document";
     import { pageSubject } from "./page-subject";
 
-    let { onCapability, onReady, liveRide, onProject, onFailure }: {
+    let { onCapability, onReady, onProject }: {
         onCapability: (outcome: CapabilityOutcome) => void; onReady: () => void;
-        liveRide?: () => RideDocument;
         onProject: (apply: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined) => void;
-        onFailure?: () => void;
     } = $props();
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
     let canvas: HTMLCanvasElement;
 
     onMount(() => {
         let disposed = false;
-        let failed = false;
-        const active = () => !disposed && !failed;
+        const active = () => !disposed;
         let app: App | undefined;
-        let closeLoading: (() => void) | undefined;
-        let initial: RideDocument | undefined;
-        const scene = editorWorld(liveRide && (() => resolveRide(initial = liveRide())));
+        const scene = editorWorld();
         const stepped = pageSubject !== undefined;
         const firstFrame = { create: () => ({ waiting: false }) };
         const fail = (error: unknown) => {
             if (!active()) return;
-            if (onFailure) {
-                failed = true;
-                onProject(undefined);
-                onFailure();
-                // A failure may have been reported from within the current world step.
-                queueMicrotask(() => app?.dispose());
-                return;
-            }
             onCapability(blockCapability("Shallot failed to initialize. WebGPU may be unavailable."));
             console.error("KexEdit failed to boot Shallot", error);
         };
@@ -52,14 +39,9 @@
                     initialize(world) {
                         attachCanvas(world, world.resource(EditorScene).camera, canvas);
                         transport.bind(world);
-                        if (liveRide) void world.gpu.device.lost.then(fail);
-                        else onProject(document => projectRideDocument(world, document));
+                        onProject(document => projectRideDocument(world, document));
                     },
-                    systems: [...(liveRide ? [liveRideStartup(() => {
-                        const document = initial;
-                        initial = undefined;
-                        return document;
-                    }, liveRide, onProject, active, fail)] : []), {
+                    systems: [{
                         name: "KexEditFirstFrame", group: "draw", update(world) {
                             const state = world.resource(firstFrame);
                             if (!active() || state.waiting) return;
@@ -73,18 +55,7 @@
                     }],
                 }],
                 pixelRatio: 1,
-                loading: liveRide ? {
-                    ...loading,
-                    show() {
-                        const close = loading.show();
-                        closeLoading = () => { closeLoading = undefined; close?.(); };
-                        return () => closeLoading?.();
-                    },
-                    error(error) {
-                        closeLoading?.();
-                        fail(error);
-                    },
-                } : loading,
+                loading,
             });
             if (!active()) { next.dispose(); return; }
             app = next;

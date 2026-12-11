@@ -10,11 +10,9 @@
     --pane-border: #3c3836;
     --timeline-dark-rgb: 20 22 23;
     --timeline-post-end-ground: var(--darker-background-role);
-    --shell-context-width: clamp(16rem, 18vw, 24rem);
     --timeline-controls-height: 2.5rem;
     --timeline-lane-height: 2.75rem;
     --shell-timeline-height: calc(1px + var(--timeline-controls-height) + var(--timeline-ruler-height) + 4 * var(--timeline-lane-height));
-    --shell-status-height: 0px;
     --timeline-gutter-width: min(7rem, 20vw);
     --timeline-ruler-height: 1.875rem;
     --foreground-role: #ebdbb2;
@@ -60,16 +58,7 @@ body {
     grid-template-rows: minmax(1px, 1fr) var(--shell-timeline-height);
     gap: 0;
     background: var(--shell-ground);
-}
-
-.shell:not(.live-shell) { overflow-y: auto; }
-
-.live-shell {
-    --shell-status-height: 2rem;
-    min-width: 760px;
-    min-height: 520px;
-    grid-template-columns: var(--shell-context-width) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) var(--shell-timeline-height) var(--shell-status-height);
+    overflow-y: auto;
 }
 
 .shell-booting {
@@ -115,26 +104,17 @@ body {
     font: 12px/1.5 "JetBrains Mono", ui-monospace, monospace;
 }
 
-.panel,
-.status-line {
+.panel {
     min-width: 0;
     min-height: 0;
     background: var(--surface-pane);
-}
-
-.panel,
-.status-line {
     transform-origin: center;
     will-change: transform, opacity;
-}
-
-.panel {
     display: flex;
     flex-direction: column;
 }
 
-.shell-entrance-armed .panel,
-.shell-entrance-armed .status-line {
+.shell-entrance-armed .panel {
     animation: pane-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -150,20 +130,10 @@ body {
     }
 }
 
-.panel-context {
-    grid-column: 1;
-    grid-row: 1;
-}
-
 .panel-view {
     grid-column: 1;
     grid-row: 1;
     background: var(--surface-canvas);
-}
-
-.live-shell .panel-view {
-    grid-column: 2;
-    border-left: 1px solid var(--pane-border);
 }
 
 .panel-timeline {
@@ -174,8 +144,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .shell-entrance-armed .panel,
-    .shell-entrance-armed .status-line {
+    .shell-entrance-armed .panel {
         animation: none;
         opacity: 1;
         transform: none;
@@ -571,38 +540,9 @@ canvas {
     background: #ebdbb2;
 }
 
-.status-line {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    border-top: 1px solid var(--pane-border);
-}
-
 /* Chrome is not a document; authored text and diagnostics still are. */
 .shell :is(input:not(:disabled):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="tel"], [type="password"], [type="number"]), textarea:not(:disabled), [contenteditable="true"], [contenteditable="true"] *, [contenteditable=""], [contenteditable=""] *, [contenteditable="plaintext-only"], [contenteditable="plaintext-only"] *, [role="alert"], [role="alert"] *, pre, pre *, code) {
     -webkit-user-select: text;
     user-select: text;
     -webkit-touch-callout: default;
 }
-.splitter {
-    position: absolute;
-    z-index: 10;
-    touch-action: none;
-    outline: none;
-    left: calc(var(--shell-context-width) - 5px);
-    top: 0;
-    bottom: calc(var(--shell-timeline-height) + var(--shell-status-height) + 5px);
-    width: 11px;
-    cursor: col-resize;
-}
-.splitter::after {
-    content: "";
-    position: absolute;
-    background: var(--pane-border);
-    left: 5px;
-    top: 0;
-    bottom: 0;
-    width: 1px;
-}
-.splitter:is(:hover, .dragging)::after { background: #a89984; width: 3px; left: 4px; }
-.splitter.dragging::after { background: #83a598; }
-.shell[data-resizing="vertical"], .shell[data-resizing="vertical"] * { cursor: col-resize !important; }

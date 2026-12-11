@@ -32,7 +32,11 @@ function watchErrors(page: Page) {
 }
 
 test("startup has no ride until a saved ride is opened", async ({ page }) => {
-    await start(page);
+    // An old live bookmark opens the ordinary editor, not a retired handle picker.
+    await page.goto("/?stepped&live");
+    await expect(page.getByLabel("Session handle")).toHaveCount(0);
+    await page.locator(shell).waitFor();
+    await page.locator('[data-shallot-loading]').waitFor({ state: "detached" });
     const inspect = () => page.evaluate(() => window.kexeditSubject!.inspectScene());
     const play = page.getByRole("button", { name: "Play", exact: true });
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });

@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { lstat, mkdir, readFile, realpath, rmdir } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
 import { openSavedRide } from "./document";
@@ -73,10 +74,30 @@ export async function hostRide(ride: string, target: string) {
             });
         });
         try {
-            await new Promise<void>((resolve, reject) => {
-                server.once("error", reject);
-                server.listen(target, () => { server.off("error", reject); resolve(); });
-            });
+            // Apply the mask at bind, not with a later chmod that leaves a public window.
+            const mask = process.umask(0o177);
+            try {
+                await new Promise<void>((resolve, reject) => {
+                    server.once("error", reject);
+                    server.listen(target, () => {
+                        server.off("error", reject);
+                        try {
+                            const endpoint = lstatSync(target);
+                            if (!endpoint.isSocket() || (endpoint.mode & 0o777) !== 0o600 || endpoint.uid !== process.geteuid?.()) {
+                                throw new Error(`target is not an owner-only socket: ${target}`);
+                            }
+                            resolve();
+                        } catch (error) {
+                            stopping = true;
+                            server.close();
+                            for (const socket of sockets) socket.destroy();
+                            reject(error);
+                        }
+                    });
+                });
+            } finally {
+                process.umask(mask);
+            }
             console.error(`host listening: ${target}`);
             await shutdown;
         } finally {

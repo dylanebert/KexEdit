@@ -96,6 +96,24 @@ test("file and host verbs agree, stale edits cannot overwrite commits, and disco
     }
 }, 10_000);
 
+test("the host socket is owner-only even under umask 000", async () => {
+    const dir = await mkdtemp("/tmp/kex-private-");
+    const target = join(dir, "sock");
+    const ride = join(dir, "ride.json");
+    await writeFile(ride, await readFile(fixture));
+    const host = Bun.spawn(["sh", "-c", 'umask 000; exec "$@"', "sh", process.execPath, cli,
+        "host", ride, "--target", target], { stdout: "ignore", stderr: "ignore" });
+    try {
+        await waitForSocket(target);
+        expect((await lstat(target)).mode & 0o777).toBe(0o600);
+        expect((await run("stop", "--target", target)).code).toBe(0);
+    } finally {
+        if (host.exitCode === null) host.kill();
+        await host.exited;
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 5_000);
+
 test("a lost mutation response is unknown and the client does not resend", async () => {
     const dir = await mkdtemp("/tmp/kex-lost-");
     const target = join(dir, "sock");

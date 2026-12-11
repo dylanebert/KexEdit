@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -14,7 +14,7 @@ test("open --no-open serves only the named ride and reloads a CLI edit", async (
     const ride = join(dir, "ride.json");
     const other = join(dir, "other.json");
     try {
-        await copyFile("src/authoring/geometric-handoff.ride.json", ride);
+        await copyFile("src/authoring/first-drop.ride.json", ride);
         await copyFile("src/authoring/straight.ride.json", other);
         const original = await readFile(ride, "utf8");
         const host = spawn("bun", [cli, "open", ride, "--no-open"], { stdio: ["ignore", "pipe", "inherit"] });
@@ -25,9 +25,9 @@ test("open --no-open serves only the named ride and reloads a CLI edit", async (
             expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?ride$/);
             await page.goto(url);
             const shell = page.locator('[data-region="shell"]');
-            await expect(shell).toHaveAttribute("data-ride-version", "4");
-            await expect(shell).toHaveAttribute("data-ride-length", "75");
-            await expect(shell).toHaveAttribute("data-ride-end-tick", "75");
+            await expect(shell).toHaveAttribute("data-ride-version", "5");
+            await expect(shell).toHaveAttribute("data-ride-length", "650");
+            await expect(shell).toHaveAttribute("data-ride-end-tick", "650");
             expect(await readFile(ride, "utf8")).toBe(original);
 
             const endpoint = new URL(savedRideRoute, url).href;
@@ -39,14 +39,11 @@ test("open --no-open serves only the named ride and reloads a CLI edit", async (
             expect((await request.post(endpoint, { data: { path: other } })).status()).toBe(405);
             expect((await request.get(endpoint, { headers: { Origin: "https://example.com" } })).status()).toBe(403);
 
-            const edited = execFileSync("bun", [cli, "span", "set", ride, "2", "normalG", "-10"]);
-            await writeFile(other, edited);
-            await rename(other, ride);
+            execFileSync("bun", [cli, "apply", ride, '[{"p":["length"],"od":650,"oi":651}]']);
             await page.reload();
-            await expect(shell).toHaveAttribute("data-ride-version", "4");
-            await expect(shell).toHaveAttribute("data-ride-length", "75");
-            await expect(shell).toHaveAttribute("data-ride-end-tick", "50");
-            await expect(page.locator('[data-region="dead-tail"]')).toBeVisible();
+            await expect(shell).toHaveAttribute("data-ride-version", "5");
+            await expect(shell).toHaveAttribute("data-ride-length", "651");
+            await expect(shell).toHaveAttribute("data-ride-end-tick", "651");
         } finally {
             output.close();
             host.kill("SIGTERM");
