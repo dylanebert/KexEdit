@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 
@@ -179,6 +179,32 @@ test("an edit queued behind stop is refused and not committed", async () => {
         expect((await result(host)).code).toBe(0);
         expect(JSON.parse(await readFile(ride, "utf8")).length).toBe(651);
     } finally {
+        if (host.exitCode === null) host.kill();
+        await host.exited;
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 5_000);
+
+test("an edit whose ride write fails is refused and the host keeps the file's document", async () => {
+    const dir = await mkdtemp("/tmp/kex-unwritable-");
+    const target = join(dir, "sock");
+    const ride = join(dir, "ride.json");
+    const canonical = await readFile(fixture, "utf8");
+    await writeFile(ride, canonical);
+    const host = spawn(["host", ride, "--target", target]);
+    try {
+        await waitForSocket(target);
+        // The ride is replaced through a staging directory beside it; a read-only directory refuses that write.
+        await chmod(dir, 0o555);
+        expect(await run("apply", "--target", target, '[{"p":["length"],"od":650,"oi":651}]')).toMatchObject({
+            code: 1, stdout: "", stderr: expect.stringContaining("EACCES"),
+        });
+        expect(await readFile(ride, "utf8")).toBe(canonical);
+        expect((await run("get", "--target", target)).stdout).toBe(canonical);
+        await chmod(dir, 0o700);
+        expect((await run("stop", "--target", target)).code).toBe(0);
+    } finally {
+        await chmod(dir, 0o700);
         if (host.exitCode === null) host.kill();
         await host.exited;
         await rm(dir, { recursive: true, force: true });
