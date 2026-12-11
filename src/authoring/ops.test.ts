@@ -1,0 +1,103 @@
+import { expect, test } from "bun:test";
+import { openSavedRide, readLaneDocument, saveRide } from "./document";
+import { applyOps, type RideOp } from "./ops";
+import firstDrop from "./first-drop.ride.json";
+
+const ride = readLaneDocument(firstDrop);
+const bytes = saveRide(ride);
+
+function roundTrip(ops: RideOp[]) {
+    const edited = applyOps(ride, ops);
+    expect(saveRide(edited.document)).not.toBe(bytes);
+    expect(saveRide(applyOps(edited.document, edited.inverse).document)).toBe(bytes);
+    expect(saveRide(ride)).toBe(bytes);
+    return edited;
+}
+
+test("object replacement, insertion and deletion compose and undo in reverse order", () => {
+    const { document } = roundTrip([
+        { p: ["initial", "speed"], od: ride.initial.speed, oi: 8 },
+        { p: ["initial", "speed"], od: 8, oi: 9 },
+        { p: ["initialLanes", "yaw"], od: { value: 0, quantity: "lateralG" } },
+        { p: ["initialLanes", "yaw"], oi: { quantity: "lateralG", value: 1 } },
+    ]);
+    expect(document.initial.speed).toBe(9);
+    expect(document.initialLanes.yaw?.value).toBe(1);
+});
+
+test("only the final result must satisfy the reader, and undo survives canonical save", () => {
+    const { document, inverse } = applyOps(ride, [
+        { p: ["initial", "speed"], od: ride.initial.speed },
+        { p: ["initial", "speed"], oi: -0 },
+    ]);
+    const reopened = openSavedRide(saveRide(document));
+    if (reopened.version !== 5) throw new Error("expected v5");
+    expect(reopened.initial.speed).toBe(0);
+    expect(saveRide(applyOps(reopened, inverse).document)).toBe(bytes);
+});
+
+test("list deletion and insertion use the evolving indices and undo to canonical bytes", () => {
+    const original = ride.transitions[0]!;
+    const replacement = { ...original, to: original.to + 1 };
+    const { document, inverse } = roundTrip([
+        { p: ["transitions", 0], ld: original },
+        { p: ["transitions", 0], li: replacement },
+    ]);
+    expect(document.transitions[0]).toEqual(replacement);
+    expect(inverse).toEqual([
+        { p: ["transitions", 0], ld: replacement },
+        { p: ["transitions", 0], li: original },
+    ]);
+});
+
+test("root replacement uses the empty JSON0 path", () => {
+    const { document } = roundTrip([{ p: [], od: ride, oi: { ...ride, length: 651 } }]);
+    expect(document.length).toBe(651);
+});
+
+test("a bounds edit may repair temporary disorder but may not commit reordered paths", () => {
+    const moveStart: RideOp = { p: ["transitions", 0, "start"], od: 0, oi: 326 };
+    roundTrip([
+        moveStart,
+        { p: ["transitions", 1, "start"], od: 325, oi: 400 },
+        { p: ["transitions", 0, "end"], od: 325, oi: 400 },
+    ]);
+    expect(() => applyOps(ride, [
+        { p: ["transitions", 0, "start"], od: 0, oi: 651 },
+        { p: ["transitions", 0, "end"], od: 325, oi: 652 },
+        { p: ["length"], od: 650, oi: 652 },
+    ])).toThrow("noncanonical transition order");
+});
+
+test("inserting at the wrong index is refused even if the reader could sort it", () => {
+    const yaw = { ...ride.transitions[0]!, lane: "yaw", quantity: "lateralG" };
+    roundTrip([{ p: ["transitions", 1], li: yaw }]);
+    expect(() => applyOps(ride, [
+        { p: ["transitions", 0], li: yaw },
+        { p: ["transitions", 0], ld: yaw },
+    ])).toThrow("op 0: noncanonical transition order");
+    // Deleting an out-of-order entry would require just such an insertion to undo.
+    const original = ride.transitions[0]!;
+    expect(() => applyOps(ride, [
+        { p: ["transitions", 0, "start"], od: original.start, oi: 326 },
+        { p: ["transitions", 0], ld: { ...original, start: 326 } },
+    ])).toThrow("op 1: noncanonical transition order");
+    expect(saveRide(ride)).toBe(bytes);
+});
+
+test("stale values, bad paths and invalid results refuse the whole batch for distinct reasons", () => {
+    const prefix: RideOp = { p: ["initial", "speed"], od: ride.initial.speed, oi: 8 };
+    const cases: [RideOp, string][] = [
+        [{ p: ["initial", "speed"], od: ride.initial.speed, oi: 9 }, "op 1: stale old value"],
+        [{ p: ["initial", "speed"], oi: 9 }, "op 1: stale old value"],
+        [{ p: ["transitions", 0], ld: null }, "op 1: stale old value"],
+        [{ p: ["initial", "missing", "value"], oi: 1 }, "op 1: bad path"],
+        [{ p: ["transitions", "0"], ld: ride.transitions[0] }, "op 1: bad path"],
+        [{ p: ["length"], od: ride.length, oi: 0 }, "invalid result: ride document length"],
+        [{ p: ["version"], od: 5, oi: 4 }, "invalid result: ride document version"],
+    ];
+    for (const [op, reason] of cases) {
+        expect(() => applyOps(ride, [prefix, op])).toThrow(reason);
+        expect(saveRide(ride)).toBe(bytes);
+    }
+});

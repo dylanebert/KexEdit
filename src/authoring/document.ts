@@ -357,8 +357,10 @@ function isLaneQuantity<L extends keyof LaneValues>(lane: L, value: unknown): va
     return (quantities[lane] as readonly unknown[]).includes(value);
 }
 
-function readLaneDocument(value: unknown): LaneDocument {
+/** Validate a v5 lane document and return it in canonical order. */
+export function readLaneDocument(value: unknown): LaneDocument {
     const doc = fields(value, "root", ["version", "initial", "constants", "length", "initialLanes", "transitions", "energy"]);
+    if (doc.version !== 5) invalid("version", "expected 5");
     const state = readState(doc);
     const length = tick(doc.length, "length");
     if (length === 0) invalid("length", "expected a positive tick length");
