@@ -115,6 +115,24 @@ test("describe names every built-in shape with params that apply and solve", asy
     }
 }, 5_000);
 
+test("sample prints the prescription at the center of the requested tick", async () => {
+    const file = fixture("first-drop");
+    const { initialLanes, transitions } = JSON.parse(await Bun.file(file).text());
+    const cubic = (u: number, a: number, b: number, c: number, d: number) =>
+        (1 - u) ** 3 * a + 3 * (1 - u) ** 2 * u * b + 3 * (1 - u) * u * u * c + u ** 3 * d;
+    for (const tick of [0, 324, 325, 649]) {
+        const index = transitions.findIndex(({ start, end }: { start: number; end: number }) => start <= tick && tick < end);
+        const { start, end, to, shape: { params: [c1, c2] } } = transitions[index];
+        const from = index === 0 ? initialLanes.pitch.value : transitions[index - 1].to;
+        const sampled = run("sample", file, String(tick));
+        expect(sampled.code, sampled.stderr).toBe(0);
+        const { pitch } = JSON.parse(sampled.stdout);
+        expect(pitch.quantity).toBe("normalG");
+        expect(Math.abs(pitch.value - cubic((tick - start + 0.5) / (end - start), from, c1, c2, to)), `tick ${tick}`)
+            .toBeLessThan(1e-12);
+    }
+}, 1_000);
+
 test("the CLI describes current arguments and rejects retired commands", () => {
     const described = run("describe");
     expect(described).toMatchObject({ code: 0, stderr: "" });
