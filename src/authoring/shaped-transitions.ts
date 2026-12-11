@@ -1,6 +1,6 @@
 import type { Shape, ShapeDefinitions, ShapeParams } from "./shape";
 
-const quantities = {
+export const quantities = {
     pitch: ["normalG", "pitchRadPerSecond", "pitchRad"],
     yaw: ["lateralG", "yawRadPerSecond", "yawRad"],
     roll: ["rollRadPerSecond", "rollRad"],

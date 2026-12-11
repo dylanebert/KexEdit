@@ -1,0 +1,72 @@
+{
+  "version": 5,
+  "initial": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "speed": 6.7
+  },
+  "constants": {
+    "g": 9.81,
+    "heartToCom": 0,
+    "mass": 500,
+    "friction": 0,
+    "drag": 0
+  },
+  "length": 650,
+  "initialLanes": {
+    "pitch": {
+      "quantity": "normalG",
+      "value": 0.42075552171913877
+    },
+    "yaw": {
+      "quantity": "lateralG",
+      "value": 0
+    },
+    "roll": {
+      "quantity": "rollRadPerSecond",
+      "value": 0
+    }
+  },
+  "transitions": [
+    {
+      "lane": "pitch",
+      "quantity": "normalG",
+      "start": 0,
+      "end": 325,
+      "to": -0.2497659112738484,
+      "shape": {
+        "id": "bezier",
+        "params": [
+          2.1056031633421624,
+          -1.4692829768566478
+        ]
+      }
+    },
+    {
+      "lane": "pitch",
+      "quantity": "normalG",
+      "start": 325,
+      "end": 650,
+      "to": 3.5477512392044126,
+      "shape": {
+        "id": "bezier",
+        "params": [
+          0.969751154308951,
+          6.983671425673361
+        ]
+      }
+    }
+  ],
+  "energy": {
+    "kind": "free"
+  }
+}

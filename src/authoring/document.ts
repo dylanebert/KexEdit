@@ -6,6 +6,9 @@ import { bodyRates, type BodyRateSpan } from "./body-rates";
 import { type ConstantSpan, resolveConstantSpan } from "./constant-span";
 import { forces, type ForceSpan } from "./forces";
 import { geometry, type GeometryParameters } from "./geometry";
+import { resolveLaneIntent } from "./lane-resolution";
+import { builtInShapes } from "./shape-definitions";
+import { evaluateLanes, type LaneValues, quantities, type ShapedTransition } from "./shaped-transitions";
 
 const RATE = 100;
 // Only the parameters of the force/driven witness, not a motion channel registry.
@@ -97,7 +100,15 @@ type HandoffSpan = { start: number } & (
 
 /** Contiguous constant force or geometry spans at 100 Hz, with ride-wide energy. */
 export type HandoffDocument = RideState & { version: 4; spans: HandoffSpan[]; energy: EnergyIntent };
-export type SavedRideDocument = EditableSavedRide | HandoffDocument;
+/** Shaped transitions and initial lane prescriptions at 100 Hz, with ride-wide energy. */
+export type LaneDocument = RideState & {
+    version: 5;
+    length: number;
+    initialLanes: LaneValues;
+    transitions: ShapedTransition[];
+    energy: EnergyIntent;
+};
+export type SavedRideDocument = EditableSavedRide | HandoffDocument | LaneDocument;
 
 function invalid(field: string, message: string): never {
     throw new Error(`ride document ${field}: ${message}`);
@@ -341,6 +352,58 @@ function readHandoffDocument(value: unknown): HandoffDocument {
     return { version: 4, ...state, spans, energy: readEnergy(doc.energy) };
 }
 
+function isLaneQuantity<L extends keyof LaneValues>(lane: L, value: unknown): value is typeof quantities[L][number] {
+    return (quantities[lane] as readonly unknown[]).includes(value);
+}
+
+function readLaneDocument(value: unknown): LaneDocument {
+    const doc = fields(value, "root", ["version", "initial", "constants", "length", "initialLanes", "transitions", "energy"]);
+    const state = readState(doc);
+    const length = tick(doc.length, "length");
+    if (length === 0) invalid("length", "expected a positive tick length");
+    const lanes = Object.keys(quantities) as (keyof LaneValues)[];
+    const seeds = object(doc.initialLanes, "initialLanes");
+    fields(seeds, "initialLanes", lanes.filter(lane => Object.hasOwn(seeds, lane)));
+    const initialLanes: LaneValues = {};
+    for (const lane of lanes) {
+        if (!Object.hasOwn(seeds, lane)) continue;
+        const at = `initialLanes.${lane}`;
+        const seed = fields(seeds[lane], at, ["quantity", "value"]);
+        const { quantity } = seed;
+        if (!isLaneQuantity(lane, quantity)) invalid(`${at}.quantity`, `expected ${quantities[lane].join(", ")}`);
+        Object.assign(initialLanes, { [lane]: { quantity, value: finite(seed.value, `${at}.value`) } });
+    }
+    if (!Array.isArray(doc.transitions)) invalid("transitions", "expected an array");
+    const transitions = Array.from(doc.transitions, (item, i): ShapedTransition => {
+        const at = `transitions[${i}]`;
+        const entry = fields(item, at, ["lane", "quantity", "start", "end", "to", "shape"]);
+        if (typeof entry.lane !== "string" || !Object.hasOwn(quantities, entry.lane))
+            invalid(`${at}.lane`, `expected ${lanes.join(", ")}`);
+        const lane = entry.lane as keyof LaneValues;
+        const { quantity } = entry;
+        if (!isLaneQuantity(lane, quantity)) invalid(`${at}.quantity`, `expected ${quantities[lane].join(", ")}`);
+        const seed = initialLanes[lane];
+        if (!seed) invalid(`${at}.lane`, `missing initial value for ${lane}`);
+        if (quantity !== seed.quantity) invalid(`${at}.quantity`, `unsupported handoff from ${seed.quantity} to ${quantity}`);
+        const start = tick(entry.start, `${at}.start`);
+        const end = tick(entry.end, `${at}.end`);
+        if (end <= start || end > length) invalid(`${at}.end`, "expected end after start and at most length");
+        const to = finite(entry.to, `${at}.to`);
+        const { id, params } = fields(entry.shape, `${at}.shape`, ["id", "params"]);
+        if (typeof id !== "string" || !Object.hasOwn(builtInShapes, id)) invalid(`${at}.shape.id`, "expected a built-in shape");
+        if (id !== "bezier" && params !== null) invalid(`${at}.shape.params`, `expected null for ${id}`);
+        return { lane, quantity, start, end, to,
+            shape: { id, params: id === "bezier" ? tuple(params, 2, `${at}.shape.params`) : null } } as ShapedTransition;
+    });
+    // Check in time order without changing the saved array's order.
+    const ends: Partial<Record<keyof LaneValues, number>> = {};
+    for (const [i, { lane, start, end }] of [...transitions.entries()].sort((a, b) => a[1].start - b[1].start)) {
+        if (start < (ends[lane] ?? 0)) invalid(`transitions[${i}].start`, "overlapping transitions in the same lane");
+        ends[lane] = end;
+    }
+    return { version: 5, ...state, length, initialLanes, transitions, energy: readEnergy(doc.energy) };
+}
+
 /** Read an explicit saved energy prescription. */
 export function readEnergy(value: unknown): EnergyIntent {
     switch (object(value, "energy").kind) {
@@ -393,7 +456,11 @@ function validateEditableSavedRide(value: unknown, expected = "1, 2 or 3"): Edit
 }
 
 function validateSavedRide(value: unknown): SavedRideDocument {
-    return object(value, "root").version === 4 ? readHandoffDocument(value) : validateEditableSavedRide(value, "1, 2, 3 or 4");
+    switch (object(value, "root").version) {
+        case 4: return readHandoffDocument(value);
+        case 5: return readLaneDocument(value);
+        default: return validateEditableSavedRide(value, "1, 2, 3, 4 or 5");
+    }
 }
 
 /** Open a saved document for headless evaluation, without running motion policies. */
@@ -524,6 +591,12 @@ export function resolveRide(document: SavedRideDocument): RideSource {
         return resolveConstantSpan(bodyRates, span, { initial: { ...initial, distance: 0 }, constants, rate: RATE, energy });
     }
     const source = { initial: { ...document.initial, distance: 0 }, constants: document.constants, rate: RATE };
+    if (document.version === 5) {
+        const { length, transitions, initialLanes, energy } = document;
+        const intents = evaluateLanes(length, transitions, builtInShapes, initialLanes)
+            .map((lanes, tick) => resolveLaneIntent(tick, lanes, energy));
+        return { ...source, length, intents };
+    }
     const intents: Intent[] = [];
     if (document.version === 4) {
         for (const span of document.spans) {

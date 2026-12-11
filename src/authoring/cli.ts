@@ -282,6 +282,7 @@ async function run(argv: string[]): Promise<Result> {
     }
     if (verb === "undo" && file && args.length === 1) {
         const source = openSavedRide(await Bun.file(file).text());
+        if (source.version === 5) throw new Error("undo: no edit receipts for version 5 rides");
         const receipt = await readEditJson(args[0], "receipt");
         const kind = receiptKind(receipt);
         if (kind === "retime-batch") return { stdout: `${JSON.stringify(undoRetime(source, receipt), null, 2)}\n` };

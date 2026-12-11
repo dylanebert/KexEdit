@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { evaluateRide } from "../trajectory/ride";
 import { TICK_FLOATS } from "../trajectory/trajectory";
-import { type HandoffDocument, solveRide } from "./document";
+import { type HandoffDocument, openSavedRide, solveRide } from "./document";
 import { resolveLaneIntent } from "./lane-resolution";
 import { builtInShapes } from "./shape-definitions";
 import { evaluateLanes, type ShapedTransition } from "./shaped-transitions";
@@ -19,7 +19,7 @@ function bernstein(u: number, a: number, [b, c]: readonly [number, number], d: n
     return v ** 3 * a + 3 * v ** 2 * u * b + 3 * v * u ** 2 * c + u ** 3 * d;
 }
 
-test("the shaped drop reproduces independent tick-center commands and the one-tick v4 solve", () => {
+test("the shaped drop reproduces independent tick-center commands and the one-tick v4 solve and saves without changing its trajectory", async () => {
     const transitions: ShapedTransition[] = [
         { lane: "pitch", quantity: "normalG", start: 0, end: 325, to: seamNormal,
             shape: { id: "bezier", params: first } },
@@ -45,6 +45,10 @@ test("the shaped drop reproduces independent tick-center commands and the one-ti
             parameters: { normalG, lateralG: 0, rollRadPerSecond: 0 } };
     });
     const shaped = evaluateRide({ initial: { ...initial, distance: 0 }, constants, length, rate: 100, intents });
+    const saved = solveRide(openSavedRide(await Bun.file(`${import.meta.dir}/first-drop.ride.json`).text()));
+    expect(saved.refusal).toBe(shaped.refusal);
+    expect(saved.trajectory.header).toEqual(shaped.trajectory.header);
+    expect(saved.trajectory.ticks).toEqual(shaped.trajectory.ticks);
     const legacy = solveRide({ version: 4, initial, constants, energy, spans });
     for (const { trajectory, refusal } of [shaped, legacy]) {
         expect(refusal).toBeUndefined();
