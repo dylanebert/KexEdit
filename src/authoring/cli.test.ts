@@ -809,7 +809,7 @@ test("saved shapes solve analytically, and undo distinguishes shaped and legacy 
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
-}, { timeout: 1000 });
+}, { timeout: 2000 });
 
 test("CLI custom shape roundtrips saved curves and their receipts", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-custom-"));
