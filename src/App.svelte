@@ -23,13 +23,15 @@
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
     import { openSavedRide } from "./authoring/document";
-    import { hostViewPage, hostViewRide } from "./authoring/host-view-route";
+    import { hostViewExchange, hostViewPage, hostViewRide } from "./authoring/host-view-route";
     import { projectLanes, type LaneSpan } from "./timeline/lanes";
     import type { projectRideDocument } from "./world";
 
     let lanes = $state.raw<LaneSpan[][]>([]);
     let project: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined;
     const hosted = location.pathname === hostViewPage;
+    let token = hosted ? location.hash.slice(1) : "";
+    if (token) history.replaceState(history.state, "", hostViewPage);
     const lifetime = new AbortController();
     let poll: ReturnType<typeof setTimeout> | undefined;
     let selection = 0;
@@ -56,10 +58,29 @@
     async function viewReady() {
         shellReady = true;
         if (!hosted) return;
+        const request = (route: string, bearer: string, method = "GET") => fetch(route, {
+            method,
+            signal: lifetime.signal,
+            credentials: "omit",
+            redirect: "error",
+            headers: { Authorization: `Bearer ${bearer}` },
+        });
+        let session: string;
+        try {
+            if (!token) throw new Error("Missing host view token");
+            const exchange = request(hostViewExchange, token, "POST");
+            token = "";
+            const response = await exchange;
+            if (!response.ok) throw new Error("Cannot join the host view");
+            session = await response.text();
+        } catch {
+            if (!lifetime.signal.aborted) savedError = "Cannot join the host view. Restart the host for a new URL.";
+            return;
+        }
         let previous: string | undefined;
         const follow = async () => {
             try {
-                const response = await fetch(hostViewRide, { signal: lifetime.signal });
+                const response = await request(hostViewRide, session);
                 if (!response.ok) throw new Error("Cannot read the host ride");
                 const text = await response.text();
                 if (lifetime.signal.aborted) return;

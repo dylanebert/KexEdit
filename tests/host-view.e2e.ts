@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -10,7 +11,7 @@ const cli = "src/authoring/cli.ts";
 
 test.use({ headless: true, trace: "off" });
 
-test("host view requires its handle and follows apply and undo without replacing the editor", async ({ page, context, request }) => {
+test("host view requires its handle and follows apply and undo without replacing the editor", async ({ page, request }) => {
     const dir = await mkdtemp(join(tmpdir(), "kexedit-view-"));
     const ride = join(dir, "ride.json");
     const target = join(dir, "ride.sock");
@@ -24,27 +25,33 @@ test("host view requires its handle and follows apply and undo without replacing
         const output = createInterface({ input: host.stdout });
         try {
             const { value: url } = await output[Symbol.asyncIterator]().next();
-            expect(typeof url === "string" && /^http:\/\/127\.0\.0\.1:\d+\/view\?token=[\w-]{43}$/.test(url)).toBe(true);
+            expect(typeof url === "string" && /^http:\/\/127\.0\.0\.1:\d+\/view#[\w-]{43}$/.test(url)).toBe(true);
             const clean = new URL("/view", url).href;
+            const exchangeURL = new URL("/__kexedit/session", url).href;
             const endpoint = new URL("/__kexedit/ride", url).href;
-            expect((await request.get(clean)).status()).toBe(403);
+            const Origin = new URL(url).origin;
+            const token = new URL(url).hash.slice(1);
+            const tokenHeaders = { Authorization: `Bearer ${token}`, Origin };
             expect((await request.get(endpoint)).status()).toBe(403);
+            expect((await request.post(exchangeURL, { headers: { ...tokenHeaders, Origin: "https://example.com" } })).status()).toBe(403);
 
-            const exchange = page.waitForResponse(response => response.url() === url);
+            const exchange = page.waitForResponse(response => response.url() === exchangeURL);
             const navigation = await page.goto(url);
-            expect((await exchange).status()).toBe(303);
-            expect(await (await exchange).headerValue("location")).toBe("/view");
+            const exchanged = await exchange;
+            expect(exchanged.request().method()).toBe("POST");
+            expect(exchanged.status()).toBe(200);
+            expect(exchanged.headers()["cache-control"]).toBe("no-store");
             expect(page.url()).toBe(clean);
             expect(navigation?.headers()["referrer-policy"]).toBe("no-referrer");
-            const [cookie] = await context.cookies(clean);
-            expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Strict", path: "/" });
-            expect((await request.get(url, { maxRedirects: 0 })).status()).toBe(403);
-            expect((await context.request.get(url, { maxRedirects: 0 })).status()).toBe(403);
-            expect((await request.get(clean)).status()).toBe(403);
+            const bearer = await exchanged.text();
+            expect(/^[\w-]{43}$/.test(bearer) && bearer !== token).toBe(true);
+            const headers = { Authorization: `Bearer ${bearer}` };
+            expect((await request.post(exchangeURL, { headers: tokenHeaders })).status()).toBe(403);
             expect((await request.get(endpoint)).status()).toBe(403);
-            expect((await context.request.get(endpoint, { headers: { Origin: "https://example.com" } })).status()).toBe(403);
-            expect((await context.request.post(endpoint)).status()).toBe(405);
-            const response = await context.request.get(endpoint);
+            expect((await request.get(endpoint, { headers: tokenHeaders })).status()).toBe(403);
+            expect((await request.get(endpoint, { headers: { ...headers, Origin: "https://example.com" } })).status()).toBe(403);
+            expect((await request.post(endpoint, { headers })).status()).toBe(405);
+            const response = await request.get(endpoint, { headers });
             expect(response.headers()["cache-control"]).toBe("no-store");
             expect(await response.text()).toBe(remote("get"));
             expect(await page.evaluate(() => window.kexedit)).toBeUndefined();
@@ -62,9 +69,32 @@ test("host view requires its handle and follows apply and undo without replacing
             remote("undo");
             await assertLength("650");
             expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);
+            const other = createServer((_req, res) => res.end("another loopback port"));
+            try {
+                other.listen(0, "127.0.0.1");
+                await once(other, "listening");
+                const address = other.address();
+                if (!address || typeof address === "string") throw new Error("second listener did not bind");
+                const received = once(other, "request");
+                const destination = `http://127.0.0.1:${address.port}/`;
+                await page.evaluate(href => {
+                    const link = document.createElement("a");
+                    link.href = href;
+                    link.click();
+                }, destination);
+                await page.waitForURL(destination);
+                const [incoming] = await received;
+                const wire = JSON.stringify([incoming.url, incoming.headers]);
+                expect(wire.includes(token) || wire.includes(bearer)).toBe(false);
+                expect(incoming.headers.cookie).toBeUndefined();
+                expect(incoming.headers.authorization).toBeUndefined();
+                expect(incoming.headers.referer).toBeUndefined();
+            } finally {
+                other.close();
+            }
             remote("stop");
             expect((await exited)[0]).toBe(0);
-            await expect(context.request.get(endpoint)).rejects.toThrow();
+            await expect(request.get(endpoint, { headers })).rejects.toThrow();
         } finally {
             output.close();
             host.kill("SIGTERM");

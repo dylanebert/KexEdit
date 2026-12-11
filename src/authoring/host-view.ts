@@ -2,12 +2,12 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { lstat, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { preview } from "vite";
-import { hostViewPage, hostViewRide } from "./host-view-route";
+import { hostViewExchange, hostViewPage, hostViewRide } from "./host-view-route";
 
 /** Serve the built editor and a read-only snapshot of the host's committed document. */
 export async function serveHostView(readRide: () => Promise<string>, noOpen: boolean) {
-    const entry = `${hostViewPage}?token=${randomBytes(32).toString("base64url")}`;
-    let spent = false;
+    const token = randomBytes(32).toString("base64url");
+    let active = false;
     const session = randomBytes(32).toString("base64url");
     const matches = (value: string | undefined, expected: string) => {
         const bytes = Buffer.from(value ?? "");
@@ -35,6 +35,17 @@ export async function serveHostView(readRide: () => Promise<string>, noOpen: boo
                         res.writeHead(403).end();
                         return;
                     }
+                    if (req.url === hostViewExchange && req.method === "POST") {
+                        res.setHeader("Cache-Control", "no-store");
+                        if (req.headers.origin !== `http://${authority}` || active ||
+                            !matches(req.headers.authorization, `Bearer ${token}`)) {
+                            res.writeHead(403).end();
+                            return;
+                        }
+                        active = true;
+                        res.writeHead(200, { "Content-Type": "text/plain" }).end(session);
+                        return;
+                    }
                     if (req.method !== "GET") {
                         res.writeHead(405).end();
                         return;
@@ -44,21 +55,11 @@ export async function serveHostView(readRide: () => Promise<string>, noOpen: boo
                         return;
                     }
                     res.setHeader("Cache-Control", "no-store");
-                    const cookie = `kexedit-view-${req.socket.localPort}`;
-                    if (!spent && matches(req.url, entry)) {
-                        spent = true;
-                        res.writeHead(303, {
-                            Location: hostViewPage,
-                            "Set-Cookie": `${cookie}=${session}; HttpOnly; SameSite=Strict; Path=/`,
-                        }).end();
-                        return;
-                    }
-                    const authorized = req.headers.cookie?.split(/;\s*/).some(value => matches(value, `${cookie}=${session}`));
-                    if (!authorized) {
-                        res.writeHead(403).end();
-                        return;
-                    }
                     if (req.url === hostViewRide) {
+                        if (!active || !matches(req.headers.authorization, `Bearer ${session}`)) {
+                            res.writeHead(403).end();
+                            return;
+                        }
                         void readRide().then(
                             text => res.writeHead(200, { "Content-Type": "application/json" }).end(text),
                             () => res.writeHead(500).end(),
@@ -78,7 +79,7 @@ export async function serveHostView(readRide: () => Promise<string>, noOpen: boo
         await server.close();
         throw new Error("host view did not bind to 127.0.0.1");
     }
-    const url = `http://127.0.0.1:${address.port}${entry}`;
+    const url = `http://127.0.0.1:${address.port}${hostViewPage}#${token}`;
     process.stdout.write(`${url}\n`);
     if (!noOpen) {
         try {

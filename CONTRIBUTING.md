@@ -50,7 +50,7 @@ bun run build
 bun run kexedit host "$ride" --target "$dir/ride.sock" --view
 ```
 
-The host prints a private, single-use loopback URL and opens it in your default browser. Keep the URL private; the first browser to use it gets a session cookie and is redirected to a URL with no token. Add `--no-open` to print it without launching a browser. The editor follows committed CLI edits and undo without reloading and does not write to the ride. Without a host URL, the editor starts empty. Use `stop --target` as above to close both listeners.
+The host prints a private, single-use loopback URL and opens it in your default browser. Keep the URL private. The editor removes the token from the address bar and exchanges it for a session credential held only in that page. If you reload or close the page, restart the host to get a new URL. Add `--no-open` to print it without launching a browser. The editor follows committed CLI edits and undo without reloading and does not write to the ride. Without a host URL, the editor starts empty. Use `stop --target` as above to close both listeners.
 
 ## Tests
 
