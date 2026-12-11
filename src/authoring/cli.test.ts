@@ -78,6 +78,15 @@ test("an op list with a repeated member is refused without editing the ride", as
     }
 }, 250);
 
+test("describe states the tick duration that a constant-speed solve travels by", () => {
+    const stated = /ticks of (\d+) ms/.exec(run("describe").stdout);
+    expect(stated).not.toBeNull();
+    const solved = JSON.parse(run("solve", fixture("straight")).stdout);
+    const { speed, distance } = solved.endpoint;
+    expect(solved).toMatchObject({ endReason: "complete", endpoint: { a: 0 } });
+    expect(distance).toBeCloseTo(speed * solved.endTick * Number(stated![1]) / 1000, 5);
+}, 1_000);
+
 test("the CLI describes current arguments and rejects retired commands", () => {
     const described = run("describe");
     expect(described).toMatchObject({ code: 0, stderr: "" });
