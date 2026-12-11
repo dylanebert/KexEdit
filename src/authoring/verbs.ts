@@ -8,7 +8,8 @@ import { builtInShapes } from "./shape-definitions";
 import { evaluateLanes } from "./shaped-transitions";
 
 export const usage = `usage: bun run kexedit COMMAND
-  host RIDE --target SOCKET
+  host RIDE --target SOCKET [--view [--no-open]]
+    --view prints and opens a private editor URL. --no-open only prints it.
   get RIDE | get --target SOCKET
   apply RIDE OPS_JSON | apply --target SOCKET OPS_JSON
     Use --ops-file FILE instead of OPS_JSON to read an op list from a file.
@@ -21,7 +22,6 @@ export const usage = `usage: bun run kexedit COMMAND
     Print v5 prescriptions at the center of a tick in [0, length).
   describe [RIDE | --target SOCKET]
   stop --target SOCKET
-  open RIDE [--no-open]
 `;
 
 export type Result = { stdout: string } | { code: 1 | 2; error: string };

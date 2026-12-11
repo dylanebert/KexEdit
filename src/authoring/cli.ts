@@ -7,16 +7,12 @@ async function run([verb, ...args]: string[]): Promise<Result> {
     const invalid = () => { throw new Error(usage.trimEnd()); };
     if (verb === "--help" && args.length === 0) return { stdout: usage };
     if (verb === "host") {
-        if (args.length !== 3 || args[1] !== "--target" || !args[2]) return invalid();
-        await hostRide(args[0], args[2]);
+        const [ride, flag, target, view, noOpen] = args;
+        if (!ride || flag !== "--target" || !target ||
+            (args.length > 3 && view !== "--view") ||
+            (args.length > 4 && noOpen !== "--no-open") || args.length > 5) return invalid();
+        await hostRide(ride, target, view ? { noOpen: !!noOpen } : undefined);
         return { stdout: "" };
-    }
-    if (verb === "open") {
-        if (!args[0] || args[0].startsWith("--") || (args.length !== 1 && (args.length !== 2 || args[1] !== "--no-open"))) {
-            return invalid();
-        }
-        const { serveSavedRide } = await import("./open-host");
-        return { stdout: `${await serveSavedRide(args[0], args.length === 2)}\n` };
     }
     if (!["describe", "get", "solve", "sample", "apply", "undo", "stop"].includes(verb)) return invalid();
     if (verb === "describe" && args.length === 0) return { stdout: usage };

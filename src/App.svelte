@@ -23,13 +23,15 @@
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
     import { openSavedRide } from "./authoring/document";
-    import { savedRidePage, savedRideRoute } from "./authoring/saved-ride-route";
+    import { hostViewParam, hostViewRide } from "./authoring/host-view-route";
     import { projectLanes, type LaneSpan } from "./timeline/lanes";
     import type { projectRideDocument } from "./world";
 
     let lanes = $state.raw<LaneSpan[][]>([]);
     let project: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined;
+    const handle = new URLSearchParams(location.search).get(hostViewParam);
     const lifetime = new AbortController();
+    let poll: ReturnType<typeof setTimeout> | undefined;
     let selection = 0;
     let shellReady = $state(false);
     let savedVerdict = $state<Awaited<ReturnType<typeof openRide>>>();
@@ -53,22 +55,33 @@
 
     async function viewReady() {
         shellReady = true;
-        if (`${location.pathname}${location.search}` !== savedRidePage) return;
-        const selected = selection;
-        try {
-            const response = await fetch(savedRideRoute, { signal: lifetime.signal });
-            if (!response.ok) throw new Error("Cannot read the saved ride");
-            const text = await response.text();
-            if (selected === selection) await openRide(text);
-        } catch {
-            if (!lifetime.signal.aborted) savedError = "Cannot open the saved ride. Check the file and reload.";
-        }
+        if (!handle) return;
+        let previous: string | undefined;
+        const follow = async () => {
+            try {
+                const response = await fetch(hostViewRide, {
+                    signal: lifetime.signal,
+                    headers: { Authorization: `Bearer ${handle}` },
+                });
+                if (!response.ok) throw new Error("Cannot read the host ride");
+                const text = await response.text();
+                if (lifetime.signal.aborted) return;
+                if (text !== previous) {
+                    await openRide(text);
+                    previous = text;
+                }
+                if (!lifetime.signal.aborted) poll = setTimeout(follow, 250);
+            } catch {
+                if (!lifetime.signal.aborted) savedError = "Cannot read the host ride. Check that the host is running.";
+            }
+        };
+        await follow();
     }
 
     let shell: HTMLElement;
     onMount(() => {
         const controls = { openRide };
-        window.kexedit = controls;
+        if (!handle) window.kexedit = controls;
         const textContent = (target: EventTarget | null) => target instanceof HTMLElement &&
             (target.isContentEditable || target.matches('textarea:not(:disabled), input:not(:disabled):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="password"], [type="number"])'));
         const preventFocus = (event: PointerEvent) => {
@@ -87,6 +100,7 @@
             ++selection;
             if (window.kexedit === controls) delete window.kexedit;
             lifetime.abort();
+            clearTimeout(poll);
             project = undefined;
             shell.removeEventListener('pointerdown', preventFocus, true);
             shell.removeEventListener('focusin', releaseFocus);

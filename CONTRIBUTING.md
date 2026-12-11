@@ -41,16 +41,16 @@ To share a ride between CLI clients, start `bun run kexedit host "$ride" --targe
 
 Stop with `bun run kexedit stop --target "$dir/ride.sock"`. The host creates an owner-only socket, refuses existing endpoints and excludes other KexEdit writers for its ride. Do not edit the file out of band while the host owns it. After forced termination, confirm the owner is gone before removing any leftover socket or `RIDE.kexedit-lock` directory.
 
-### Inspect a saved ride in the browser
+### Watch a hosted ride in the browser
 
-Build the editor, then open a saved ride in your default browser:
+Build the editor, then start the host with a browser view (using `$ride` and `$dir` from above):
 
 ```bash
 bun run build
-bun run kexedit open src/authoring/first-drop.ride.json
+bun run kexedit host "$ride" --target "$dir/ride.sock" --view
 ```
 
-The editor pauses at tick zero and does not write to the ride. Reload the page after a CLI edit. Use `--no-open` to print the loopback URL without launching a browser. Stop the server with Ctrl+C.
+The host prints a private loopback URL and opens it in your default browser. Keep the URL private; it grants read access to the ride. Add `--no-open` to print it without launching a browser. The editor follows committed CLI edits and undo without reloading and does not write to the ride. Without a host URL, the editor starts empty. Use `stop --target` as above to close both listeners.
 
 ## Tests
 

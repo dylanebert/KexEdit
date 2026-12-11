@@ -17,7 +17,7 @@ export async function withRideWriter<T>(ride: string, run: (file: string) => Pro
 }
 
 /** One JSON request per connection, framed by EOF. A full request survives disconnect. */
-export async function hostRide(ride: string, target: string) {
+export async function hostRide(ride: string, target: string, view?: { noOpen: boolean }) {
     const existing = await lstat(target).catch(error => {
         if (error.code !== "ENOENT") throw error;
     });
@@ -73,6 +73,7 @@ export async function hostRide(ride: string, target: string) {
                 });
             });
         });
+        let closeView: (() => Promise<void>) | undefined;
         try {
             // Apply the mask at bind, not with a later chmod that leaves a public window.
             const mask = process.umask(0o177);
@@ -98,11 +99,25 @@ export async function hostRide(ride: string, target: string) {
             } finally {
                 process.umask(mask);
             }
+            if (view) {
+                const { serveHostView } = await import("./host-view");
+                closeView = await serveHostView(async () => {
+                    const result = await run("get", []);
+                    if ("stdout" in result) return result.stdout;
+                    throw new Error(result.error);
+                }, view.noOpen);
+            }
             console.error(`host listening: ${target}`);
             await shutdown;
         } finally {
             // Keep the stop connection open until the listener and writer ownership are released.
-            if (!stopping) for (const socket of sockets) socket.destroy();
+            if (!stopping) {
+                stopping = true;
+                server.close();
+                for (const socket of sockets) socket.destroy();
+                await queue;
+            }
+            await closeView?.();
         }
     }).catch(error => {
         stopClient?.end(JSON.stringify(failure(error)));
