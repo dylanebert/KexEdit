@@ -120,6 +120,19 @@ for (const [name, run, message] of refusals) {
     test(`refuses ${name}`, () => expect(run).toThrow(message));
 }
 
+test("refuses an unprintable thrown value with its locus and original cause", () => {
+    const thrown = Object.create(null);
+    let error: unknown;
+    try {
+        evaluateLanes(12, [{ ...upstream, shape: { id: "opaque", params: null } }], {
+            opaque: () => { throw thrown; },
+        }, initial);
+    } catch (caught) { error = caught; }
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe("pitch [1, 3): shape opaque: unprintable thrown value");
+    expect((error as Error).cause, "original thrown value").toBe(thrown);
+});
+
 test("destination endpoint error just inside 1e-12 is accepted", () => {
     expect(() => evaluateLanes(12, [{ ...upstream, shape: { id: "off", params: null } }], {
         off: () => (u, from, to) => u === 1 ? to + 0.99e-12 : (1 - u) * from + u * to,
