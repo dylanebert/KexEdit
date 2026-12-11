@@ -140,3 +140,41 @@ test("host view requires its handle and follows apply and undo without replacing
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test("host view recovers when the host starts on a ride that fails to solve", async ({ page }) => {
+    const dir = await mkdtemp(join(tmpdir(), "kexedit-view-"));
+    const ride = join(dir, "ride.json");
+    const target = join(dir, "ride.sock");
+    const cliRun = (...args: string[]) => execFileSync("bun", [cli, ...args], { encoding: "utf8" });
+    try {
+        await copyFile("src/authoring/first-drop.ride.json", ride);
+        cliRun("apply", ride, '[{"p":["transitions",0,"to"],"od":-0.2497659112738484,"oi":1e300}]');
+        const host = spawn("bun", [cli, "host", ride, "--target", target, "--view", "--no-open"],
+            { stdio: ["ignore", "pipe", "inherit"] });
+        const exited = once(host, "exit");
+        const output = createInterface({ input: host.stdout });
+        try {
+            const { value: url } = await output[Symbol.asyncIterator]().next();
+            await page.goto(url);
+            // Playwright's FORCE_COLOR makes Bun color stderr.
+            const solved = spawnSync("bun", [cli, "solve", "--target", target],
+                { encoding: "utf8", env: { ...process.env, FORCE_COLOR: undefined, NO_COLOR: "1" } });
+            expect(solved.status).toBe(2);
+            const alert = page.getByRole("alert");
+            await expect(alert).toContainText(solved.stderr.trim().replace(/^evaluation error: /, ""));
+            // The first ride the view can show arrives through a followed edit.
+            cliRun("apply", "--target", target, '[{"p":["transitions",0,"to"],"od":1e300,"oi":-0.2497659112738484}]');
+            const shell = page.locator('[data-region="shell"]');
+            await expect(shell).toHaveAttribute("data-ride-length", "650");
+            await expect(alert).toHaveCount(0);
+            cliRun("stop", "--target", target);
+            expect((await exited)[0]).toBe(0);
+        } finally {
+            output.close();
+            host.kill("SIGTERM");
+            await exited;
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
