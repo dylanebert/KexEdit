@@ -27,7 +27,7 @@ export const ENDPOINT_TOLERANCE = 1e-12;
 /** A thrown value's message; never throws, since the value is arbitrary user code's. */
 function describe(cause: unknown): string {
     try {
-        return cause instanceof Error ? cause.message : String(cause);
+        return String(cause instanceof Error ? cause.message : cause);
     } catch {
         return "unprintable thrown value";
     }
