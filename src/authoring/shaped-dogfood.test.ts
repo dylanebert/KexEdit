@@ -11,6 +11,7 @@ const initial = { pitch: { quantity: "normalG", value: 1 } } as const;
 
 test("absolute Bézier controls produce an excursion even with equal endpoints", () => {
     const samples = evaluateLanes(8, [pitch(0, 8, 1, { id: "bezier", params: [5, 5] })], builtInShapes, initial);
+    expect(samples, "equal-endpoint excursion sample count").toHaveLength(8);
     for (const [tick, { pitch }] of samples.entries()) {
         const u = (tick + 0.5) / 8;
         expect(pitch?.value, `equal-endpoint excursion at tick ${tick}`).toBeCloseTo(1 + 12 * u * (1 - u), 12);
@@ -40,6 +41,7 @@ test("unequal-duration Béziers join at one value and one slope per tick", () =>
 
 test("a registered plateau adds a symmetric amplitude to a changing baseline", () => {
     const samples = evaluateLanes(8, [pitch(0, 8, 2, { id: "plateau", params: 0.75 })], plateauShapes, initial);
+    expect(samples, "plateau sample count").toHaveLength(8);
     for (const [tick, { pitch }] of samples.entries()) {
         const u = (tick + 0.5) / 8;
         const edge = (Math.min(tick, 7 - tick) + 0.5) / 8;
