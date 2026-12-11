@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -82,6 +82,21 @@ test("host view requires its handle and follows apply and undo without replacing
             await assertLength("651");
             await expect(pause).toBeVisible();
             await pause.click();
+            remote("undo");
+            await assertLength("650");
+            // The reader accepts an edit that cannot be solved; the view names its error and keeps following.
+            remote("apply", '[{"p":["transitions",0,"to"],"od":-0.2497659112738484,"oi":1e300}]');
+            // Playwright's FORCE_COLOR makes Bun color stderr.
+            const solved = spawnSync("bun", [cli, "solve", "--target", target],
+                { encoding: "utf8", env: { ...process.env, FORCE_COLOR: undefined, NO_COLOR: "1" } });
+            expect(solved.status).toBe(2);
+            const alert = page.getByRole("alert");
+            await expect(alert).toContainText(solved.stderr.trim().replace(/^evaluation error: /, ""));
+            await expect(alert).not.toContainText("host is running");
+            remote("undo");
+            remote("apply", '[{"p":["length"],"od":650,"oi":651}]');
+            await assertLength("651");
+            await expect(alert).toHaveCount(0);
             remote("undo");
             await assertLength("650");
             expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);
