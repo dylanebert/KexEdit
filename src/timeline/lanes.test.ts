@@ -27,6 +27,13 @@ test("lane projection preserves exact ticks without phantom holds at seams or in
         ],
         [],
         [{ kind: "hold", quantity: "rollRadPerSecond", start: 0, end: 12 }],
-        [{ kind: "hold", quantity: "energy", start: 0, end: 12 }],
+        [],
+    ]);
+});
+
+test("only driven energy draws a ride-wide target speed hold", () => {
+    expect(projectLanes(firstDrop)[3]).toEqual([]);
+    expect(projectLanes({ ...firstDrop, energy: { kind: "driven", target: 10, accel: 1 } })[3]).toEqual([
+        { kind: "hold", quantity: "speedMps", start: 0, end: 650 },
     ]);
 });

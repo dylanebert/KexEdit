@@ -22,12 +22,14 @@ test("first-drop lane bars meet at the authored tick and selection follows the o
         await expect(bar).toHaveCSS("background-color", "rgb(131, 165, 152)");
         await expect(bar).toHaveCSS("height", "10px");
     }
-    for (const [row, color] of [[1, "184, 187, 38"], [2, "251, 73, 52"], [3, "235, 219, 178"]] as const) {
-        const hold = surface.locator(`[data-lane="${row}"] button`);
-        await expect(hold).toHaveAttribute("data-kind", "hold");
+    for (const [row, color] of [[1, "184, 187, 38"], [2, "251, 73, 52"]] as const) {
+        const lane = surface.locator(`[data-lane="${row}"]`);
+        const hold = lane.locator('span[data-kind="hold"]');
         await expect(hold).toHaveCSS("background-color", `rgb(${color})`);
         await expect(hold).toHaveCSS("height", "2px");
+        await expect(lane.locator("button")).toHaveCount(0);
     }
+    await expect(surface.locator('[data-lane="3"] .timeline-span')).toHaveCount(0);
     const capture = async (name: string) => {
         if (process.env.KEXEDIT_CAPTURE_DIR) {
             await page.screenshot({ path: join(process.env.KEXEDIT_CAPTURE_DIR, `${name}.png`), animations: "disabled" });
@@ -58,10 +60,13 @@ test("first-drop lane bars meet at the authored tick and selection follows the o
     await capture("first-drop-selected");
 
     await open(fixture);
-    await expect(surface.locator('[data-region="timeline-lane"] button')).toHaveCount(0);
+    await expect(surface.locator('[data-region="timeline-lane"] .timeline-span')).toHaveCount(0);
     await expect(ruler).toHaveAttribute("aria-valuenow", "0");
-    await open(drop);
+    const driven = JSON.parse(readFileSync(drop, "utf8"));
+    driven.energy = { kind: "driven", target: 10, accel: 1 };
+    await page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(driven));
     await expect(pitch.first()).toHaveAttribute("aria-pressed", "false");
+    await expect(surface.locator('[data-lane="3"] span[data-kind="hold"]')).toHaveCSS("background-color", "rgb(235, 219, 178)");
 });
 
 test("open saved v4 on the ordinary page and reload the same filename after a CLI edit", async ({ page }) => {

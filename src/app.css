@@ -390,25 +390,26 @@ canvas {
     z-index: 2;
     top: 50%;
     transform: translateY(-50%);
-    height: 10px;
-    padding: 0;
-    border: 0;
-    background: var(--span-hue, var(--foreground-role));
+    background: var(--span-hue, transparent);
     opacity: 0.75;
-    cursor: pointer;
 }
 
 .timeline-span[data-kind="transition"] {
+    height: 10px;
+    padding: 0;
+    border: 0;
     box-shadow: inset -1px 0 rgb(0 0 0 / 45%);
+    cursor: pointer;
 }
 
-.timeline-span[data-kind="hold"] { height: 2px; }
+.timeline-span[data-kind="hold"] { height: 2px; pointer-events: none; }
 .timeline-span[aria-pressed="true"] { opacity: 1; }
 .timeline-span[data-quantity="normalG"] { --span-hue: #83a598; }
 .timeline-span[data-quantity="lateralG"] { --span-hue: #b8bb26; }
-.timeline-span:is([data-quantity="rollRadPerSecond"], [data-quantity="rollRad"]) { --span-hue: #fb4934; }
-.timeline-span:is([data-quantity="pitchRadPerSecond"], [data-quantity="pitchRad"]) { --span-hue: #8ec07c; }
-.timeline-span:is([data-quantity="yawRadPerSecond"], [data-quantity="yawRad"]) { --span-hue: #fabd2f; }
+.timeline-span[data-quantity="rollRadPerSecond"] { --span-hue: #fb4934; }
+.timeline-span[data-quantity="pitchRadPerSecond"] { --span-hue: #8ec07c; }
+.timeline-span[data-quantity="yawRadPerSecond"] { --span-hue: #fabd2f; }
+.timeline-span[data-quantity="speedMps"] { --span-hue: var(--foreground-role); }
 
 .timeline-lanes-grid {
     position: absolute;

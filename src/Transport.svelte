@@ -350,7 +350,9 @@
                 <div class="timeline-lane" data-region="timeline-lane" data-lane={lane}>
                     {#each lanes[lane] ?? [] as span (span)}
                         {@const style = snapshot && intervalStyle(span.start / snapshot.headerRate, span.end / snapshot.headerRate)}
-                        {#if style}
+                        {#if style && span.kind === "hold"}
+                            <span class="timeline-span" data-kind="hold" data-quantity={span.quantity} {style} aria-hidden="true"></span>
+                        {:else if style}
                             <button
                                 class="timeline-span"
                                 type="button"

@@ -5,18 +5,19 @@ export const laneOrder = ["pitch", "yaw", "roll", "speed"] as const satisfies re
 
 export type LaneSpan = {
     kind: "transition" | "hold";
-    quantity: ShapedTransition["quantity"] | "energy";
+    quantity: ShapedTransition["quantity"];
     start: number;
     end: number;
 };
 
 /** Project validated v5 authoring onto half-open tick intervals, without sampling the solve. */
-export function projectLanes({ length, initialLanes, transitions }: LaneDocument): LaneSpan[][] {
+export function projectLanes({ length, initialLanes, transitions, energy }: LaneDocument): LaneSpan[][] {
     return laneOrder.map(lane => {
         const seed = initialLanes[lane];
         if (!seed) {
-            // Ride-wide energy prescribes longitudinal motion, not a constant solved speed.
-            return lane === "speed" ? [{ kind: "hold", quantity: "energy", start: 0, end: length }] : [];
+            return lane === "speed" && energy.kind === "driven"
+                ? [{ kind: "hold", quantity: "speedMps", start: 0, end: length }]
+                : [];
         }
         const spans: LaneSpan[] = [];
         const { quantity } = seed;
