@@ -86,22 +86,14 @@ For a live ride, `live snapshot` reads the shared document rather than the sourc
 
 ### Inspect a saved ride in the browser
 
-Run `bun run dev`, open the printed URL in Chrome or Chromium, and wait for the view to appear. In DevTools Console on that page (no query string), run:
-
-```js
-await kexedit.openRide(await (await showOpenFilePicker())[0].getFile())
-```
-
-Choose `src/authoring/geometric-handoff.ride.json`. The command returns `{version: 4, length: 75, endReason: "complete", endTick: 75}`. It also accepts JSON text: `await kexedit.openRide(jsonText)`.
-
-To reload a CLI edit, write the edit to a file and select it with the same command:
+Build the editor, then open a saved ride in your default browser:
 
 ```bash
-bun run kexedit span set src/authoring/geometric-handoff.ride.json 2 normalG -10 > handoff.ride.json
-bun run kexedit solve handoff.ride.json
+bun run build
+bun run kexedit open src/authoring/first-drop.ride.json
 ```
 
-Choose `handoff.ride.json` again after each CLI edit, even if its name hasn't changed. A successful open pauses at tick zero without writing to the file. This edit returns `endReason: "unsatisfiable"` and `endTick: 50`; the timeline keeps all 75 authored ticks and marks the unsolved tail. Invalid input rejects in the console and leaves the current ride in place.
+The editor pauses at tick zero and does not write to the ride. Reload the page after replacing the named file with a CLI edit. Use `--no-open` to print the loopback URL without launching a browser. Stop the server with Ctrl+C.
 
 ### Inspect the live normal-force edit
 

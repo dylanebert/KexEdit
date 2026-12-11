@@ -27,6 +27,7 @@
     import { followLiveRide, liveBearer, mutateLiveRide, type BrowserMutation } from "./live-browser";
     import type { LiveSnapshot } from "./authoring/live-document";
     import { openSavedRide } from "./authoring/document";
+    import { savedRidePage, savedRideRoute } from "./authoring/saved-ride-route";
     import LiveNormal from "./LiveNormal.svelte";
     import { projectLanes, type LaneSpan } from "./timeline/lanes";
     import type { projectRideDocument } from "./world";
@@ -57,6 +58,8 @@
     let writing = $state(false);
     let awaitingRevision = $state(0);
     let editMessage = $state("");
+    let savedVerdict = $state<Awaited<ReturnType<typeof openRide>>>();
+    let savedError = $state("");
     /** Open saved JSON text or a File read-only, and return the projected ride's verdict. */
     async function openRide(source: string | File) {
         if (!shellReady || !project) throw new Error("KexEdit view is not ready");
@@ -69,7 +72,23 @@
         transport.setPlaying(false);
         transport.scrub(0);
         const { length, endReason, endTick } = transport.snapshot()!;
-        return { version: document.version, length, endReason, endTick };
+        const verdict = { version: document.version, length, endReason, endTick };
+        savedVerdict = verdict;
+        return verdict;
+    }
+
+    async function viewReady() {
+        shellReady = true;
+        if (`${location.pathname}${location.search}` !== savedRidePage) return;
+        const selected = selection;
+        try {
+            const response = await fetch(savedRideRoute, { signal: lifetime.signal });
+            if (!response.ok) throw new Error("Cannot read the saved ride");
+            const text = await response.text();
+            if (selected === selection) await openRide(text);
+        } catch {
+            if (!lifetime.signal.aborted) savedError = "Cannot open the saved ride. Check the file and reload.";
+        }
     }
     const writable = $derived(shellReady && liveStatus === "connected" && !writing &&
         latest !== undefined && latest.revision >= awaitingRevision);
@@ -205,6 +224,9 @@
     class={`shell${shellReady ? "" : " shell-booting"}${entranceArmed ? " shell-entrance-armed" : ""}`}
     data-region="shell"
     data-shell-ready={shellReady}
+    data-ride-version={savedVerdict?.version}
+    data-ride-length={savedVerdict?.length}
+    data-ride-end-tick={savedVerdict?.endTick}
     data-capability={capability?.status ?? "checking"}
     aria-hidden={!shellReady || presentationFailed}
     inert={presentationFailed}
@@ -223,7 +245,7 @@
                 onProject={(apply) => (project = apply)}
                 onFailure={live ? () => { closeLive(); liveStatus = "presentation-failed"; } : undefined}
                 onCapability={(outcome) => { capability = outcome; if (outcome.status === "block") closeLive(); }}
-                onReady={() => (shellReady = true)}
+                onReady={viewReady}
             />
         {/if}
     </Panel>
@@ -250,6 +272,12 @@
                 <button type="button" onclick={() => location.reload()}>Reload page</button>
             {/if}
         </div>
+    </div>
+{/if}
+
+{#if savedError}
+    <div class="startup-capability" role="alert">
+        <div class="startup-capability-card"><p>{savedError}</p></div>
     </div>
 {/if}
 
