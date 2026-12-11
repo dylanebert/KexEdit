@@ -85,6 +85,29 @@ test("inserting at the wrong index is refused even if the reader could sort it",
     expect(saveRide(ride)).toBe(bytes);
 });
 
+test("reserved path segments are refused even in a batch that removes them", () => {
+    for (const key of ["__proto__", "constructor", "prototype"]) {
+        expect(() => applyOps(ride, [
+            { p: ["initial", key], oi: { value: 0 } },
+            { p: ["initial", key, "value"], od: 0, oi: 1 },
+            { p: ["initial", key], od: { value: 1 } },
+        ])).toThrow(`reserved path segment ${key}`);
+        expect(() => applyOps(ride, [{ p: [key, "value"], oi: 0 }])).toThrow(`reserved path segment ${key}`);
+    }
+    expect(saveRide(ride)).toBe(bytes);
+});
+
+test("shared input objects are copied as independent JSON values so undo is not stale", () => {
+    const shape = { id: "linear", params: null } as const;
+    const shared = { ...ride, transitions: ride.transitions.map(entry => ({ ...entry, shape })) };
+    const edit: RideOp = { p: ["transitions", 0, "shape", "id"], od: "linear", oi: "smoothstep" };
+    const { document } = roundTrip([{ p: [], od: ride, oi: shared }, edit]);
+    expect(document.transitions.map(entry => entry.shape.id)).toEqual(["smoothstep", "linear"]);
+    const editedInput = applyOps(shared, [edit]);
+    expect(editedInput.document.transitions.map(entry => entry.shape.id)).toEqual(["smoothstep", "linear"]);
+    expect(shape.id).toBe("linear");
+});
+
 test("stale values, bad paths and invalid results refuse the whole batch for distinct reasons", () => {
     const prefix: RideOp = { p: ["initial", "speed"], od: ride.initial.speed, oi: 8 };
     const cases: [RideOp, string][] = [

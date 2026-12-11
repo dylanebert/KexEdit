@@ -31,6 +31,11 @@ function sameValue(a: unknown, b: unknown): boolean {
         && Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
+function copyJson(value: unknown): unknown {
+    return JSON.parse(JSON.stringify(value));
+}
+
+const reserved = new Set(["__proto__", "constructor", "prototype"]);
 const lanes = Object.keys(quantities);
 
 function precedes(a: unknown, b: unknown): boolean {
@@ -45,12 +50,15 @@ function precedes(a: unknown, b: unknown): boolean {
  * ride is validated as a whole. Undo components run in reverse order against that ride.
  */
 export function applyOps(document: LaneDocument, ops: readonly RideOp[]): { document: LaneDocument; inverse: RideOp[] } {
-    const root: Record<string, unknown> = { document: structuredClone(document) };
+    const root: Record<string, unknown> = { document: copyJson(document) };
     const inverse: RideOp[] = [];
     for (const [i, op] of ops.entries()) {
         const fail = (reason: string): never => { throw new Error(`op ${i}: ${reason}`); };
         if (!object(op) || !Array.isArray(op.p)) fail("invalid op shape");
         const { p } = op;
+        for (const part of p) {
+            if (typeof part === "string" && reserved.has(part)) fail(`reserved path segment ${part}`);
+        }
         const oi = Object.hasOwn(op, "oi"), od = Object.hasOwn(op, "od");
         const li = Object.hasOwn(op, "li"), ld = Object.hasOwn(op, "ld");
         if (Object.keys(op).length !== 1 + Number(oi) + Number(od) + Number(li) + Number(ld)
@@ -68,19 +76,20 @@ export function applyOps(document: LaneDocument, ops: readonly RideOp[]): { docu
             if (!Array.isArray(parent) || !index(key) || key > parent.length || (ld && !has(parent, key))) {
                 return badPath();
             }
-            if (ld && !sameValue(parent[key], op.ld)) stale();
+            if (ld && !sameValue(parent[key], copyJson(op.ld))) stale();
+            const inserted = li ? copyJson(op.li) : undefined;
             // A delete must also be invertible as an insert at the same index.
             const draft = root.document;
             if (object(draft) && parent === draft.transitions) {
-                const entry = li ? op.li : parent[key];
+                const entry = li ? inserted : parent[key];
                 if (parent.slice(0, key).some(before => precedes(entry, before))
                     || parent.slice(key + Number(ld)).some(after => precedes(after, entry))) {
                     fail("noncanonical transition order");
                 }
             }
             if (li) {
-                parent.splice(key, 0, structuredClone(op.li));
-                inverse.push({ p: undoPath, ld: structuredClone(op.li) });
+                parent.splice(key, 0, inserted);
+                inverse.push({ p: undoPath, ld: copyJson(inserted) });
             } else {
                 const old = parent[key];
                 parent.splice(key, 1);
@@ -90,12 +99,12 @@ export function applyOps(document: LaneDocument, ops: readonly RideOp[]): { docu
             if (!object(parent) || typeof key !== "string") return badPath();
             const exists = has(parent, key);
             const old = exists ? parent[key] : undefined;
-            if (exists !== od || (od && !sameValue(old, op.od))) stale();
+            if (exists !== od || (od && !sameValue(old, copyJson(op.od)))) stale();
             if (oi) {
-                Object.defineProperty(parent, key, { value: structuredClone(op.oi), enumerable: true,
-                    configurable: true, writable: true });
-                inverse.push(od ? { p: undoPath, od: structuredClone(op.oi), oi: old }
-                    : { p: undoPath, od: structuredClone(op.oi) });
+                const inserted = copyJson(op.oi);
+                parent[key] = inserted;
+                inverse.push(od ? { p: undoPath, od: copyJson(inserted), oi: old }
+                    : { p: undoPath, od: copyJson(inserted) });
             } else {
                 delete parent[key];
                 inverse.push({ p: undoPath, oi: old });
