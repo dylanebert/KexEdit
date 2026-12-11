@@ -1,0 +1,2 @@
+stage: 5
+finding: Low — src/authoring/cli.test.ts:92–93: the cubic regex ends at `absolute cubic controls`, so changing the documented units to incorrect units (e.g. `in normalized units`) still passes. The apply/solve probe supplies absolute endpoint values regardless of what the help says, so it cannot catch that wrong parameter description. Current help is correct.
