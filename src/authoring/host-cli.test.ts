@@ -66,10 +66,18 @@ test("file and host verbs agree, stale edits cannot overwrite commits, and disco
         });
         expect(await same(local("get"), remote("get"))).toBe(canonical);
 
-        // Concurrent edits based on the same old value cannot both succeed.
-        const [first, second] = await Promise.all([remote("apply", ops), remote("apply", ops.replace("0.25", "0.5"))]);
-        expect([first.code, second.code].sort()).toEqual([0, 1]);
-        expect((first.code ? first : second).stderr).toContain("stale old value");
+        // Concurrent edits based on the same old value cannot both succeed. Raw requests sent in one tick
+        // overlap inside the host, which spawned clients do not.
+        const send = (words: string[]) => new Promise<{ stdout?: string; error?: string }>((resolve, reject) => {
+            let response = "";
+            const peer = createConnection(target, () => { peer.end(JSON.stringify(words)); });
+            peer.setEncoding("utf8").on("data", chunk => { response += chunk; });
+            peer.once("close", () => resolve(JSON.parse(response)));
+            peer.once("error", reject);
+        });
+        const [first, second] = await Promise.all([send(["apply", ops]), send(["apply", ops.replace("0.25", "0.5")])]);
+        expect([first, second].filter(reply => "stdout" in reply)).toHaveLength(1);
+        expect(("stdout" in first ? second : first).error).toContain("stale old value");
         expect((await remote("undo")).stdout).toBe(canonical);
 
         const refused = await run("host", file, "--target", target);
