@@ -52,13 +52,28 @@ test("rejects endpoint violations and same-lane overlap with distinct causes", (
     expect(() => sample(upstream, { ...cubic, start: 2 })).toThrow("pitch [2, 7): overlapping transitions");
 });
 
+test("rejects a same-lane quantity handoff without an incoming conversion", () => {
+    expect(() => sample({ ...upstream, quantity: "pitchRadPerSecond" }))
+        .toThrow("pitch [1, 3): unsupported quantity handoff from normalG to pitchRadPerSecond");
+});
+
+test("endpoint error is accepted just inside 1e-12 and rejected just outside", () => {
+    const span = { ...upstream, shape: { id: "offset", params: null } };
+    const evaluate = (error: number) => evaluateLanes(12, [span], {
+        offset: () => (u, from, to) => u === 0 ? from + error : (1 - u) * from + u * to,
+    }, initial);
+    expect(() => evaluate(0.99e-12), "incoming endpoint just inside tolerance").not.toThrow();
+    expect(() => evaluate(1.01e-12), "incoming endpoint just outside tolerance")
+        .toThrow("pitch [1, 3): shape offset violates incoming endpoint");
+});
+
 test("joint dispatch preserves all three lane prescriptions and rejects unqualified combinations", () => {
     const energy = { kind: "free" } as const;
     const [tick] = evaluateLanes(1, [{ ...upstream, start: 0, end: 1 }, {
-        ...upstream, lane: "yaw", quantity: "lateralG", start: 0, end: 1, to: -0.25,
+        ...upstream, lane: "yaw", quantity: "lateralG", start: 0, end: 1, to: 0.5,
     }], builtInShapes, initial);
     expect(resolveLaneIntent(0, tick, energy)).toEqual({
-        shape: { kind: "forces", normal: 1, lateral: 0, roll: -0.5 }, energy,
+        shape: { kind: "forces", normal: 1, lateral: 0.375, roll: -0.5 }, energy,
     });
     expect(() => resolveLaneIntent(0, { ...tick, speed: { quantity: "speedMps", value: 7 } }, energy))
         .toThrow("tick 0: unsupported lane combination (normalG, lateralG, rollRadPerSecond, speedMps)");
