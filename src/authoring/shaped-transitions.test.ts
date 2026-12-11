@@ -120,8 +120,11 @@ for (const [name, run, message] of refusals) {
     test(`refuses ${name}`, () => expect(run).toThrow(message));
 }
 
-test("refuses an unprintable thrown value with its locus and original cause", () => {
-    const thrown = Object.create(null);
+for (const [name, thrown] of [
+    ["an unprintable thrown value", Object.create(null)],
+    ["an Error with an unprintable message",
+        Object.defineProperty(new Error(), "message", { value: Object.create(null) })],
+] as const) test(`refuses ${name} with its locus and original cause`, () => {
     let error: unknown;
     try {
         evaluateLanes(12, [{ ...upstream, shape: { id: "opaque", params: null } }], {
