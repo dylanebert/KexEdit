@@ -1,0 +1,2 @@
+stage: 2
+finding: Medium — src/authoring/shaped-dogfood.test.ts:14 and :43: the excursion and plateau tests iterate only over returned samples, with no assertion that eight ticks were returned. An evaluator mutation that drops all samples for a single valid transition (after validation) leaves both tests green with zero assertions; dropping just a suffix can also hide a missing return. Assert the expected sample count or drive the assertions from the eight expected ticks.
