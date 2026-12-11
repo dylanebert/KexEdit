@@ -29,6 +29,7 @@
     import { openSavedRide } from "./authoring/document";
     import LiveNormal from "./LiveNormal.svelte";
     import { projectLanes, type LaneSpan } from "./timeline/lanes";
+    import type { projectRideDocument } from "./world";
 
     let lanes = $state.raw<LaneSpan[][]>([]);
 
@@ -47,7 +48,7 @@
     let hasRide = $state(false);
     const presentationFailed = $derived(liveStatus === "presentation-failed");
     let latest = $state.raw<LiveSnapshot>();
-    let project: ((document: SavedRideDocument) => void) | undefined;
+    let project: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined;
     let stopLive: (() => void) | undefined;
     let bearer: string | undefined;
     const lifetime = new AbortController();
@@ -63,8 +64,8 @@
         const text = typeof source === "string" ? source : await source.text();
         if (!project || selected !== selection) throw new Error("Ride open was superseded");
         const document = openSavedRide(text);
-        project(document);
-        lanes = document.version === 5 ? projectLanes(document) : [];
+        const samples = project(document);
+        lanes = document.version === 5 && samples ? projectLanes(document, samples) : [];
         transport.setPlaying(false);
         transport.scrub(0);
         const { length, endReason, endTick } = transport.snapshot()!;

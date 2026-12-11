@@ -43,16 +43,17 @@ function mountRide(world: World, source: RideSource): void {
 }
 
 /** Project a validated saved document into the existing scene; presentation updates on the next step. */
-export function projectRideDocument(world: World, document: SavedRideDocument): void {
+export function projectRideDocument(world: World, document: SavedRideDocument) {
     const source = resolveRide(document);
     const scene = world.resource(EditorScene);
     if (scene.ride === -1) mountRide(world, source);
     else replaceRideEntity(world, scene.ride, source);
+    return source.laneSamples;
 }
 
 /** Bind the newest startup document before the first simulation and draw, after renderer warmup. */
 export function liveRideStartup(initial: () => RideDocument | undefined, latest: () => RideDocument,
-    bind: (apply: (document: SavedRideDocument) => void) => void, active: () => boolean,
+    bind: (apply: (document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) => void, active: () => boolean,
     fail: (error: unknown) => void): System {
     let started = false;
     return {
@@ -60,7 +61,7 @@ export function liveRideStartup(initial: () => RideDocument | undefined, latest:
             if (started || !active()) return;
             started = true;
             const apply = (document: SavedRideDocument) => {
-                if (active()) projectRideDocument(world, document);
+                if (active()) return projectRideDocument(world, document);
             };
             try {
                 const current = latest();

@@ -2,7 +2,7 @@
     import { Pause, Play } from "@lucide/svelte";
     import { getContext } from "svelte";
     import { TRANSPORT_CONTEXT, type EditorTransport, type TransportSnapshot } from "./transport";
-    import { laneOrder, type LaneSpan } from "./timeline/lanes";
+    import { curvePreview, laneRows, type LaneSpan } from "./timeline/lanes";
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
     let { lanes }: { lanes: LaneSpan[][] } = $props();
     let selectedSpan = $state.raw<LaneSpan>();
@@ -293,7 +293,14 @@
     </div>
 
     <div class="timeline-frame timeline-frame-body">
-        <div class="timeline-gutter" aria-hidden="true"></div>
+        <div class="timeline-gutter timeline-labels">
+            <div class="timeline-ruler" aria-hidden="true"></div>
+            <div class="timeline-lanes">
+                {#each laneRows as [, label]}
+                    <div class="timeline-lane timeline-lane-label">{label}</div>
+                {/each}
+            </div>
+        </div>
         <div
             class="timeline-surface"
             role="group"
@@ -346,28 +353,42 @@
             </div>
         </div>
 
-        <div class="timeline-lanes" data-region="reserved-lanes" aria-label="Reserved timeline lanes">
-            {#each laneOrder as name, lane}
+        <div class="timeline-lanes" data-region="reserved-lanes" aria-label="Timeline lanes">
+            {#each laneRows as [, label], lane}
                 <div class="timeline-lane" data-region="timeline-lane" data-lane={lane}>
                     {#each lanes[lane] ?? [] as span (span)}
-                        {@const style = snapshot && intervalStyle(span.start / snapshot.headerRate, span.end / snapshot.headerRate)}
+                        {@const rate = snapshot?.headerRate ?? 1}
+                        {@const style = snapshot && intervalStyle(span.start / rate, span.end / rate)}
                         {#if style && span.kind === "hold"}
-                            <span class="timeline-span" data-kind="hold" data-quantity={span.quantity} {style} aria-hidden="true"></span>
-                        {:else if style}
+                            <span class="timeline-span" data-kind="hold" data-quantity={span.quantity} {style}
+                                style:--value-y={span.y} aria-hidden="true"></span>
+                        {:else if style && viewport && span.kind === "transition"}
+                            {@const start = Math.max(span.start, viewport.start * rate)}
+                            {@const end = Math.min(span.end, (viewport.start + viewport.span) * rate)}
+                            {@const preview = curvePreview(span)}
                             <button
                                 class="timeline-span"
                                 type="button"
                                 tabindex="-1"
                                 data-kind={span.kind}
                                 data-quantity={span.quantity}
-                                aria-label={`${name} ${span.kind}`}
+                                aria-label={`${label} transition`}
+                                class:clipped-start={start > span.start}
+                                class:clipped-end={end < span.end}
                                 aria-pressed={selectedSpan === span}
                                 {style}
                                 onclick={() => {
                                     selectedSpan = span;
                                     transport.scrub(span.end);
                                 }}
-                            ></button>
+                            >
+                                <span class="timeline-span-header" aria-hidden="true"></span>
+                                <svg class="timeline-span-curve" viewBox={`${start} 0 ${end - start} 1`}
+                                    preserveAspectRatio="none" aria-hidden="true">
+                                    <path d={preview.area} />
+                                    <polyline points={preview.points} vector-effect="non-scaling-stroke" />
+                                </svg>
+                            </button>
                         {/if}
                     {/each}
                 </div>

@@ -592,8 +592,8 @@ function prescribedAt(document: RideDocument, property: TransitionProperty, time
     return sampler(transitionKeys(document, span, property))(time);
 }
 
-/** Resolve a validated document to one existing policy intent per owned tick. */
-export function resolveRide(document: SavedRideDocument): RideSource {
+/** Resolve a validated document to one policy intent per tick, retaining any sampled lane prescriptions. */
+export function resolveRide(document: SavedRideDocument): RideSource & { laneSamples?: LaneValues[] } {
     if (document.version === 3) {
         const { span, energy, initial, constants } = document;
         return resolveConstantSpan(bodyRates, span, { initial: { ...initial, distance: 0 }, constants, rate: RATE, energy });
@@ -601,9 +601,9 @@ export function resolveRide(document: SavedRideDocument): RideSource {
     const source = { initial: { ...document.initial, distance: 0 }, constants: document.constants, rate: RATE };
     if (document.version === 5) {
         const { length, transitions, initialLanes, energy } = document;
-        const intents = evaluateLanes(length, transitions, builtInShapes, initialLanes)
-            .map((lanes, tick) => resolveLaneIntent(tick, lanes, energy));
-        return { ...source, length, intents };
+        const laneSamples = evaluateLanes(length, transitions, builtInShapes, initialLanes);
+        const intents = laneSamples.map((lanes, tick) => resolveLaneIntent(tick, lanes, energy));
+        return { ...source, length, intents, laneSamples };
     }
     const intents: Intent[] = [];
     if (document.version === 4) {

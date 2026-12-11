@@ -2,39 +2,52 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const fixture = "src/authoring/geometric-handoff.ride.json";
 
-test("first-drop lane bars meet at the authored tick and selection follows the open ride", async ({ page }) => {
+async function capture(page: Page, name: string) {
+    if (process.env.KEXEDIT_CAPTURE_DIR) {
+        await page.screenshot({ path: join(process.env.KEXEDIT_CAPTURE_DIR, `${name}.png`), animations: "disabled" });
+    }
+}
+
+test("first-drop lane spans meet at the authored tick and selection follows the open ride", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await page.locator('[data-shell-ready="true"]').waitFor();
     const open = (path: string) => page.evaluate(text => window.kexedit!.openRide(text), readFileSync(path, "utf8"));
+    const labels = page.locator(".timeline-lane-label");
+    await expect(labels).toHaveText(["Pitch", "Yaw", "Roll", "Speed"]);
+    await capture(page, "empty-startup");
     const drop = "src/authoring/first-drop.ride.json";
     expect(await open(drop)).toEqual({ version: 5, length: 650, endReason: "complete", endTick: 650 });
     const surface = page.locator('[data-region="timeline-surface"]');
     const pitch = surface.locator('[data-lane="0"] button');
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
     await expect(pitch).toHaveCount(2);
-    for (const bar of await pitch.all()) {
-        await expect(bar).toHaveAttribute("data-kind", "transition");
-        await expect(bar).toHaveCSS("background-color", "rgb(131, 165, 152)");
-        await expect(bar).toHaveCSS("height", "10px");
+    for (const span of await pitch.all()) {
+        await expect(span).toHaveAttribute("data-quantity", "normalG");
+        await expect(span.locator(".timeline-span-header")).toBeVisible();
+        await expect(span.locator(".timeline-span-curve path")).toHaveAttribute("d", /\d+\.5,/);
+        await expect(span.locator(".timeline-span-curve path")).toHaveCSS("fill", "rgb(131, 165, 152)");
+        await expect(span).toHaveText("");
+    }
+    const tracks = surface.locator(".timeline-lane");
+    for (const [i, track] of (await tracks.all()).entries()) {
+        const label = (await labels.nth(i).boundingBox())!;
+        const lane = (await track.boundingBox())!;
+        expect(lane.y).toBe(label.y);
+        expect(lane.height).toBe(label.height);
     }
     for (const [row, color] of [[1, "184, 187, 38"], [2, "251, 73, 52"]] as const) {
         const lane = surface.locator(`[data-lane="${row}"]`);
         const hold = lane.locator('span[data-kind="hold"]');
         await expect(hold).toHaveCSS("background-color", `rgb(${color})`);
-        await expect(hold).toHaveCSS("height", "2px");
+        await expect(hold).toHaveCSS("height", "1px");
         await expect(lane.locator("button")).toHaveCount(0);
     }
     await expect(surface.locator('[data-lane="3"] .timeline-span')).toHaveCount(0);
-    const capture = async (name: string) => {
-        if (process.env.KEXEDIT_CAPTURE_DIR) {
-            await page.screenshot({ path: join(process.env.KEXEDIT_CAPTURE_DIR, `${name}.png`), animations: "disabled" });
-        }
-    };
     const bounds = (await surface.boundingBox())!;
     const first = (await pitch.first().boundingBox())!;
     const second = (await pitch.last().boundingBox())!;
@@ -43,7 +56,33 @@ test("first-drop lane bars meet at the authored tick and selection follows the o
     expect(first.width).toBeCloseTo(fitWidth / 2, 1);
     expect(second.x - bounds.x).toBeCloseTo(fitWidth / 2, 1);
     expect(second.width).toBeCloseTo(fitWidth / 2, 1);
-    await capture("first-drop-default");
+    await capture(page, "first-drop-default");
+    const assertSampleAlignment = async () => {
+        const error = await pitch.last().locator("polyline").evaluate(el => {
+            const curve = el as unknown as SVGPolylineElement;
+            const track = curve.closest<HTMLElement>('[data-region="timeline-surface"]')!;
+            // The second Pitch span begins at tick 325; vertex zero closes the left edge.
+            const sample = curve.points.getItem(1 + 450 - 325);
+            const x = sample.matrixTransform(curve.getScreenCTM()!).x;
+            const { left, width } = track.getBoundingClientRect();
+            const expected = left + width * (4.505 - Number(track.dataset.viewStart)) / Number(track.dataset.viewSpan);
+            return Math.abs(x - expected);
+        });
+        expect(error).toBeLessThan(0.1);
+    };
+    await assertSampleAlignment();
+    await pitch.last().hover();
+    const spanSeconds = async () => Number(await surface.getAttribute("data-view-span"));
+    while (await spanSeconds() > 2) {
+        const prior = await spanSeconds();
+        await page.mouse.wheel(0, -125);
+        await expect.poll(spanSeconds).toBeLessThan(prior);
+    }
+    await expect(pitch).toHaveCount(1);
+    await assertSampleAlignment();
+    await capture(page, "first-drop-zoomed");
+    await page.keyboard.press("f");
+    await expect(pitch).toHaveCount(2);
 
     const fit = Number(await surface.getAttribute("data-view-span"));
     await pitch.first().hover();
@@ -51,13 +90,13 @@ test("first-drop lane bars meet at the authored tick and selection follows the o
     await expect.poll(async () => Number(await surface.getAttribute("data-view-span"))).toBeLessThan(fit);
     await pitch.first().click();
     await expect(pitch.first()).toHaveAttribute("aria-pressed", "true");
-    await expect(pitch.first()).toHaveCSS("opacity", "1");
-    await expect(pitch.last()).toHaveCSS("opacity", "0.75");
+    await expect(pitch.first().locator(".timeline-span-header")).toHaveCSS("background-color", "rgb(131, 165, 152)");
+    await expect(pitch.last().locator(".timeline-span-header")).not.toHaveCSS("background-color", "rgb(131, 165, 152)");
     await expect(ruler).toHaveAttribute("aria-valuenow", "325");
     const zoomed = (await pitch.first().boundingBox())!;
     const playhead = (await surface.locator('[data-region="playhead"]').boundingBox())!;
     expect(playhead.x + playhead.width / 2).toBeCloseTo(zoomed.x + zoomed.width, 1);
-    await capture("first-drop-selected");
+    await capture(page, "first-drop-selected");
 
     await open(fixture);
     await expect(surface.locator('[data-region="timeline-lane"] .timeline-span')).toHaveCount(0);

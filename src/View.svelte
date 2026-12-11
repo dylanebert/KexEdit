@@ -11,7 +11,7 @@
     let { onCapability, onReady, liveRide, onProject, onFailure }: {
         onCapability: (outcome: CapabilityOutcome) => void; onReady: () => void;
         liveRide?: () => RideDocument;
-        onProject: (apply: ((document: SavedRideDocument) => void) | undefined) => void;
+        onProject: (apply: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined) => void;
         onFailure?: () => void;
     } = $props();
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
