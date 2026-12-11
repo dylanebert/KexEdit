@@ -1,0 +1,2 @@
+stage: 1
+finding: The checks permit the joint dispatcher to erase all lateral force (shaped-transitions.test.ts:55–64 and shaped-drop.test.ts:34–45 only resolve zero lateral samples), misplacing rides with nonzero lateral commands. They also permit deletion of the quantity-handoff rejection (shaped-transitions.ts:60) and replacement of endpoint tolerance with exact equality (shaped-transitions.test.ts:44–52 only tests exact endpoints or large violations).
