@@ -6,6 +6,7 @@ import { createForceDrivenRide, createTargetTransition, deleteTargetTransition, 
     resizeTargetTransition, setSavedKey, setSavedRate, setSavedSpanParameter, setTargetDestination, setTargetKey, setTargetShape,
     undoSavedEnergy, undoSavedKey, undoSavedRate, undoSavedSpanParameter, undoTargetTransition } from "./commands";
 import { isParameter, isTargetShape, openEditableSavedRide, openRide, openSavedRide, type SavedRideDocument, saveRide, solveRide } from "./document";
+import { checkJsonMembers } from "./json-members";
 import { isRevision, liveMutation, liveSnapshot } from "./live-client";
 import { commitRetime, previewRetime, type RetimeAddress, undoRetime } from "./retime";
 
@@ -123,26 +124,6 @@ function receiptKind(value: unknown): unknown {
     return value !== null && typeof value === "object" && "kind" in value ? value.kind : undefined;
 }
 
-function checkEditMembers(text: string, label: string): void {
-    // JSON.parse has checked the grammar. Walk the original tokens, where repeated names still exist.
-    const objects: Set<string>[] = [];
-    for (let i = 0; i < text.length; i++) {
-        if (text[i] === "{") objects.push(new Set());
-        else if (text[i] === "}") objects.pop();
-        else if (text[i] === '"') {
-            const start = i++;
-            while (text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
-            let next = i + 1;
-            while (next < text.length && " \r\n\t".includes(text[next])) next++;
-            if (text[next] !== ":") continue;
-            const name: string = JSON.parse(text.slice(start, i + 1));
-            const members = objects[objects.length - 1];
-            if (members.has(name)) throw new Error(`${label}: duplicate JSON member ${JSON.stringify(name)}`);
-            members.add(name);
-        }
-    }
-}
-
 async function readEditJson(path: string, label: "retime plan" | "receipt"): Promise<unknown> {
     const text = await Bun.file(path).text();
     let value: unknown;
@@ -151,7 +132,9 @@ async function readEditJson(path: string, label: "retime plan" | "receipt"): Pro
     } catch {
         throw new Error(`${label}: malformed JSON`);
     }
-    checkEditMembers(text, label);
+    checkJsonMembers(text, (_path, name) => {
+        throw new Error(`${label}: duplicate JSON member ${JSON.stringify(name)}`);
+    });
     return value;
 }
 

@@ -6,6 +6,7 @@ import { bodyRates, type BodyRateSpan } from "./body-rates";
 import { type ConstantSpan, resolveConstantSpan } from "./constant-span";
 import { forces, type ForceSpan } from "./forces";
 import { geometry, type GeometryParameters } from "./geometry";
+import { checkJsonMembers } from "./json-members";
 import { resolveLaneIntent } from "./lane-resolution";
 import { builtInShapes } from "./shape-definitions";
 import { evaluateLanes, type LaneValues, quantities, type ShapedTransition } from "./shaped-transitions";
@@ -395,13 +396,16 @@ function readLaneDocument(value: unknown): LaneDocument {
         return { lane, quantity, start, end, to,
             shape: { id, params: id === "bezier" ? tuple(params, 2, `${at}.shape.params`) : null } } as ShapedTransition;
     });
-    // Check in time order without changing the saved array's order.
+    // Keep source indices for diagnostics even when the input is out of order.
+    const ordered = [...transitions.entries()].sort(([, a], [, b]) =>
+        a.start - b.start || lanes.indexOf(a.lane) - lanes.indexOf(b.lane));
     const ends: Partial<Record<keyof LaneValues, number>> = {};
-    for (const [i, { lane, start, end }] of [...transitions.entries()].sort((a, b) => a[1].start - b[1].start)) {
+    for (const [i, { lane, start, end }] of ordered) {
         if (start < (ends[lane] ?? 0)) invalid(`transitions[${i}].start`, "overlapping transitions in the same lane");
         ends[lane] = end;
     }
-    return { version: 5, ...state, length, initialLanes, transitions, energy: readEnergy(doc.energy) };
+    return { version: 5, ...state, length, initialLanes, transitions: ordered.map(([, transition]) => transition),
+        energy: readEnergy(doc.energy) };
 }
 
 /** Read an explicit saved energy prescription. */
@@ -465,7 +469,11 @@ function validateSavedRide(value: unknown): SavedRideDocument {
 
 /** Open a saved document for headless evaluation, without running motion policies. */
 export function openSavedRide(text: string): SavedRideDocument {
-    return validateSavedRide(parseRide(text));
+    const value = parseRide(text);
+    if (object(value, "root").version === 5) {
+        checkJsonMembers(text, path => invalid(path, "duplicate JSON member"));
+    }
+    return validateSavedRide(value);
 }
 
 /** Open a saved v1–v3 document for commands that edit or undo. */

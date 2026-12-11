@@ -14,6 +14,21 @@ test("saved lanes round trip in schema order without storing samples", () => {
     expect(saveRide(openSavedRide(JSON.stringify(reverseMembers(JSON.parse(bytes)))))).toBe(bytes);
 });
 
+test("permuted transitions save in tick order with ties in lane order", () => {
+    const doc = JSON.parse(bytes);
+    const [first, second] = doc.transitions;
+    const roll = { ...first, lane: "roll", quantity: "rollRadPerSecond", to: 0 };
+    const canonical = `${JSON.stringify({ ...doc, transitions: [first, roll, second] }, null, 2)}\n`;
+    expect(saveRide(openSavedRide(JSON.stringify({ ...doc, transitions: [second, roll, first] })))).toBe(canonical);
+});
+
+test("rejects duplicate v5 members at their decoded path without changing legacy opens", async () => {
+    const duplicate = bytes.replace('"id": "bezier"', '"id": "linear", "\\u0069d": "bezier"');
+    expect(() => openSavedRide(duplicate)).toThrow('ride document transitions[0].shape.id: duplicate JSON member');
+    const legacy = await Bun.file(`${import.meta.dir}/geometric-handoff.ride.json`).text();
+    expect(openSavedRide(legacy.replace('"version": 4', '"version": 0, "version": 4'))).toEqual(openSavedRide(legacy));
+});
+
 // Replace one member at a time, retaining the real fixture everywhere else.
 const malformed: [string, string, string][] = [
     ['"version": 5', '"version": 6', 'version: unsupported version; expected 1, 2, 3, 4 or 5'],
