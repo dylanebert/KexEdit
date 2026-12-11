@@ -1,2 +1,2 @@
 stage: 4
-finding: Low — src/authoring/shape-definitions.ts:3: all four new presets lose the sign of a finite -0 endpoint when the other endpoint is positive (Object.is(shape(0, -0, 1), -0) and Object.is(shape(1, 1, -0), -0) both return false). The exact-endpoint tests use only nonzero endpoints, so they pass. Preserve the established linear/smooth results if correcting the new presets.
+clean
