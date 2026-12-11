@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openRide, saveRide } from "./document";
+import { builtInShapes } from "./shape-definitions";
 
 const cli = join(import.meta.dir, "cli.ts");
 const fixture = (name: string) => join(import.meta.dir, `${name}.ride.json`);
@@ -86,6 +87,32 @@ test("describe states the tick duration that a constant-speed solve travels by",
     expect(solved).toMatchObject({ endReason: "complete", endpoint: { a: 0 } });
     expect(distance).toBeCloseTo(speed * solved.endTick * Number(stated![1]) / 1000, 5);
 }, 1_000);
+
+test("describe names every built-in shape with params that apply and solve", async () => {
+    const stated = /Shapes: ([^]*?)\.\n/.exec(run("describe").stdout)?.[1] ?? "";
+    const cubic = /(\w+) takes params \[c1, c2\], absolute cubic controls/.exec(stated)?.[1];
+    const presets = /(\w+(?:, \w+)*) take params null/.exec(stated)?.[1].split(", ") ?? [];
+    expect([cubic, ...presets].sort()).toEqual(Object.keys(builtInShapes).sort());
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        const file = join(dir, "ride.json");
+        const bytes = await Bun.file(fixture("first-drop")).text();
+        const { initialLanes, transitions: [first] } = JSON.parse(bytes);
+        for (const id of [cubic, ...presets]) {
+            await Bun.write(file, bytes);
+            // Absolute controls at the transition's endpoints keep the cubic between them.
+            const params = id === cubic ? [initialLanes.pitch.value, first.to] : null;
+            const ops = [{ p: ["transitions", 0, "shape"], od: first.shape, oi: { id, params } }];
+            const applied = run("apply", file, JSON.stringify(ops));
+            expect(applied.code, `${id}: ${applied.stderr}`).toBe(0);
+            const solved = run("solve", file);
+            expect(solved.code, `${id}: ${solved.stderr}`).toBe(0);
+            expect(JSON.parse(solved.stdout).endReason, id).toBe("complete");
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 5_000);
 
 test("the CLI describes current arguments and rejects retired commands", () => {
     const described = run("describe");
