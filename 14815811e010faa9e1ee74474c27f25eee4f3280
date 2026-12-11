@@ -1,2 +1,2 @@
 stage: 5
-finding: Medium — src/authoring/host-cli.test.ts:219,226,234: The host inherits the test runner's working directory, which this test does not control. A pre-existing shot.png there makes the unresolved-path mutant pass by triggering the same no-clobber refusal, then the finally block unconditionally deletes that unrelated file. Run the host in its own empty temporary directory and clean up only test-owned files.
+clean
