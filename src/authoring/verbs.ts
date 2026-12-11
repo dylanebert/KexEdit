@@ -7,11 +7,15 @@ import { applyOps, type RideOp } from "./ops";
 import { builtInShapes } from "./shape-definitions";
 import { evaluateLanes } from "./shaped-transitions";
 
+const presets = Object.keys(builtInShapes).filter(id => id !== "bezier").join(", ");
+
 export const usage = `usage: bun run kexedit COMMAND
   host RIDE --target SOCKET [--view [--no-open]]
     --view prints and opens a private editor URL. --no-open only prints it.
   get RIDE | get --target SOCKET
     Times are integer ticks of 10 ms; length, start and end are ticks.
+    Shapes: bezier takes params [c1, c2], absolute cubic controls in the transition's units;
+    ${presets} take params null.
   apply RIDE OPS_JSON | apply --target SOCKET OPS_JSON
     Use --ops-file FILE instead of OPS_JSON to read an op list from a file.
     Apply updates the ride and prints inverse ops.
