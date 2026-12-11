@@ -93,10 +93,15 @@ test("host view requires its handle and follows apply and undo without replacing
             const alert = page.getByRole("alert");
             await expect(alert).toContainText(solved.stderr.trim().replace(/^evaluation error: /, ""));
             await expect(alert).not.toContainText("host is running");
+            // The stale ride behind the alert is not presented as current.
+            await expect(shell).toHaveAttribute("aria-hidden", "true");
+            await expect(shell).toHaveJSProperty("inert", true);
             remote("undo");
             remote("apply", '[{"p":["length"],"od":650,"oi":651}]');
             await assertLength("651");
             await expect(alert).toHaveCount(0);
+            await expect(shell).toHaveAttribute("aria-hidden", "false");
+            await expect(shell).toHaveJSProperty("inert", false);
             remote("undo");
             await assertLength("650");
             expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);
