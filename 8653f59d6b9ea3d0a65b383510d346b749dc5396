@@ -1,0 +1,2 @@
+stage: 3
+finding: Medium — src/authoring/shaped-transitions.ts:28–32,73: describe guards reading Error.message but not converting it to text. Throwing Object.defineProperty(new Error(), "message", {value: Object.create(null)}) still produces an unlocated TypeError and loses the cause when the outer template coerces the returned object. Coerce the selected value inside describe's try.
