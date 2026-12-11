@@ -1,0 +1,2 @@
+stage: 3
+finding: Medium — src/authoring/shaped-transitions.ts:64–65: formatting an arbitrary thrown cause can itself throw (e.g. String(Object.create(null))), replacing the original failure with an unlocated TypeError and losing its cause. Both callback boundaries use this formatter.
