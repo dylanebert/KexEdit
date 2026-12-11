@@ -147,6 +147,15 @@ const refusals: [string, () => unknown, string][] = [
     ["incoming endpoint just below 1e-12", () => evaluateLanes(12, [{ ...upstream, shape: { id: "under", params: null } }], {
         under: () => (u, from, to) => u === 0 ? from - 1.01e-12 : (1 - u) * from + u * to,
     }, initial), "pitch [1, 3): shape under violates incoming endpoint"],
+    ["a NaN incoming endpoint", () => evaluateLanes(12, [{ ...upstream, shape: { id: "nan", params: null } }], {
+        nan: () => (u, from, to) => u === 0 ? NaN : (1 - u) * from + u * to,
+    }, initial), "pitch [1, 3): shape nan violates incoming endpoint"],
+    ["a NaN destination endpoint", () => evaluateLanes(12, [{ ...upstream, shape: { id: "nan", params: null } }], {
+        nan: () => (u, from, to) => u === 1 ? NaN : (1 - u) * from + u * to,
+    }, initial), "pitch [1, 3): shape nan violates destination endpoint"],
+    ["an infinite interior sample", () => evaluateLanes(12, [{ ...upstream, shape: { id: "spike", params: null } }], {
+        spike: () => (u, from, to) => u === 0 ? from : u === 1 ? to : Infinity,
+    }, initial), "pitch [1, 3): shape spike is non-finite at tick 1"],
     ["a lane named by an inherited key", () => sample({ ...upstream, lane: "constructor" } as unknown as ShapedTransition),
         "unknown lane constructor"],
     ["a shape named by an inherited key", () => sample({ ...upstream, shape: { id: "toString", params: null } }),
