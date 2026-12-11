@@ -83,6 +83,10 @@ const step = (u: number, from: number, to: number) => u === 0 ? from : u === 1 ?
 const refusals: [string, () => unknown, string][] = [
     ["non-positive length", () => evaluateLanes(0, [], builtInShapes, initial),
         "expected a positive integer tick length"],
+    ["fractional length", () => evaluateLanes(4.5, [], builtInShapes, initial),
+        "expected a positive integer tick length"],
+    ["unsafe length", () => evaluateLanes(2 ** 53, [], builtInShapes, initial),
+        "expected a positive integer tick length"],
     ["unknown lane", () => sample({ ...upstream, lane: "heave" } as unknown as ShapedTransition),
         "unknown lane heave"],
     ["transition without an initial value", () => sample({ ...upstream, lane: "speed", quantity: "speedMps" }),
@@ -97,6 +101,7 @@ const refusals: [string, () => unknown, string][] = [
     ["empty span", () => sample({ ...upstream, start: 3, end: 3 }), "pitch [3, 3): invalid tick bounds"],
     ["negative start", () => sample({ ...upstream, start: -1 }), "pitch [-1, 3): invalid tick bounds"],
     ["fractional start", () => sample({ ...upstream, start: 1.5 }), "pitch [1.5, 3): invalid tick bounds"],
+    ["fractional end", () => sample({ ...upstream, end: 3.5 }), "pitch [1, 3.5): invalid tick bounds"],
     ["non-finite destination", () => sample({ ...upstream, to: Infinity }),
         "pitch [1, 3): non-finite destination"],
     ["unknown shape", () => sample({ ...upstream, shape: { id: "nope", params: null } }),
@@ -115,6 +120,14 @@ const refusals: [string, () => unknown, string][] = [
             return u === 0 ? from : to;
         },
     }, initial), "pitch [1, 3): shape throws: interior unsupported"],
+    ["resolving pitch angle as normal force", () => resolveLaneIntent(0, {
+        ...initial, pitch: { quantity: "pitchRad", value: 1.2 },
+    }, { kind: "free" }), "tick 0: unsupported lane combination (pitchRad, lateralG, rollRadPerSecond, none)"],
+    ["resolving without a yaw prescription", () => resolveLaneIntent(0, { ...initial, yaw: undefined },
+        { kind: "free" }), "tick 0: unsupported lane combination (normalG, none, rollRadPerSecond, none)"],
+    ["resolving roll angle as roll rate", () => resolveLaneIntent(0, {
+        ...initial, roll: { quantity: "rollRad", value: 3 },
+    }, { kind: "free" }), "tick 0: unsupported lane combination (normalG, lateralG, rollRad, none)"],
 ];
 for (const [name, run, message] of refusals) {
     test(`refuses ${name}`, () => expect(run).toThrow(message));
