@@ -64,8 +64,14 @@ test("host view requires its handle and follows apply and undo without replacing
             };
             await assertLength("650");
             const canvas = (await page.locator("canvas").elementHandle())!;
+            // A followed edit belongs to the host; the playhead belongs to the person watching.
+            const playhead = page.getByRole("slider", { name: "Timeline playhead" });
+            await playhead.focus();
+            for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowRight");
+            await expect(playhead).toHaveAttribute("aria-valuenow", "300");
             remote("apply", '[{"p":["length"],"od":650,"oi":651}]');
             await assertLength("651");
+            await expect(playhead).toHaveAttribute("aria-valuenow", "300");
             remote("undo");
             await assertLength("650");
             expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);
