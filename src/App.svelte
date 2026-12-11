@@ -86,7 +86,7 @@
                 const text = await response.text();
                 if (lifetime.signal.aborted) return;
                 if (text !== previous) {
-                    const first = previous === undefined;
+                    const first = !savedVerdict;
                     // A committed ride can still fail to solve; name it and keep following the host.
                     previous = text;
                     try {
