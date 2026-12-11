@@ -1,4 +1,4 @@
-import type { ShapeDefinitions, ShapeParams } from "./shape";
+import type { Shape, ShapeDefinitions, ShapeParams } from "./shape";
 
 const quantities = {
     pitch: ["normalG", "pitchRadPerSecond", "pitchRad"],
@@ -61,14 +61,20 @@ export function evaluateLanes(
             if (!Number.isFinite(to)) throw new Error(`${where}: non-finite destination`);
             const { id, params } = shape;
             if (!Object.hasOwn(definitions, id)) throw new Error(`${where}: unknown shape ${id}`);
-            const sample = definitions[id](params);
-            if (!(Math.abs(sample(0, from, to) - from) <= ENDPOINT_TOLERANCE))
+            const fail = (cause: unknown) => new Error(
+                `${where}: shape ${id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+            let shaped: Shape;
+            try { shaped = definitions[id](params); } catch (cause) { throw fail(cause); }
+            const sample = (u: number) => {
+                try { return shaped(u, from, to); } catch (cause) { throw fail(cause); }
+            };
+            if (!(Math.abs(sample(0) - from) <= ENDPOINT_TOLERANCE))
                 throw new Error(`${where}: shape ${id} violates incoming endpoint`);
-            if (!(Math.abs(sample(1, from, to) - to) <= ENDPOINT_TOLERANCE))
+            if (!(Math.abs(sample(1) - to) <= ENDPOINT_TOLERANCE))
                 throw new Error(`${where}: shape ${id} violates destination endpoint`);
             while (tick < start) emit(from);
             while (tick < end) {
-                const value = sample((tick - start + 0.5) / (end - start), from, to);
+                const value = sample((tick - start + 0.5) / (end - start));
                 if (!Number.isFinite(value)) throw new Error(`${where}: shape ${id} is non-finite at tick ${tick}`);
                 emit(value);
             }
