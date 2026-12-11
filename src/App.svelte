@@ -135,15 +135,10 @@
 
     let shell: HTMLElement;
     let width = $state(1280);
-    let height = $state(800);
     let contextWidth = $state(256);
-    let timelineHeight = $state(248);
-    let dragging = $state<"vertical" | "horizontal" | null>(null);
+    let dragging = $state(false);
     const contextMax = $derived(Math.max(192, Math.min(480, width - 400)));
-    const timelineMin = $derived(Math.min(160, Math.floor(height / 2)));
-    const timelineMax = $derived(Math.max(timelineMin, height - (live ? 272 : 240)));
     const resizeContext = (value: number) => contextWidth = Math.min(contextMax, Math.max(192, value));
-    const resizeTimeline = (value: number) => timelineHeight = Math.min(timelineMax, Math.max(timelineMin, value));
     onMount(() => {
         const controls = { openRide };
         if (!live) window.kexedit = controls;
@@ -163,11 +158,9 @@
         shell.addEventListener('focusin', releaseFocus);
         const observer = new ResizeObserver(([entry]) => {
             width = entry!.contentRect.width;
-            height = entry!.contentRect.height;
-            if (live) resizeContext(contextWidth);
-            resizeTimeline(timelineHeight);
+            resizeContext(contextWidth);
         });
-        observer.observe(shell);
+        if (live) observer.observe(shell);
         return () => {
             ++selection;
             if (window.kexedit === controls) delete window.kexedit;
@@ -206,8 +199,8 @@
 
 <main
     bind:this={shell}
-    style={`--shell-context-width: ${contextWidth}px; --shell-timeline-height: ${timelineHeight}px`}
-    data-resizing={dragging}
+    style:--shell-context-width={`${contextWidth}px`}
+    data-resizing={dragging ? "vertical" : undefined}
     class:live-shell={live}
     class={`shell${shellReady ? "" : " shell-booting"}${entranceArmed ? " shell-entrance-armed" : ""}`}
     data-region="shell"
@@ -238,14 +231,11 @@
         <Timeline {lanes} />
     </Panel>
     {#if live}
-        <Splitter orientation="vertical" value={contextWidth} min={192} max={contextMax}
+        <Splitter value={contextWidth} min={192} max={contextMax}
             label="Context width" controls="pane-context" onresize={resizeContext}
-            ondrag={(active) => dragging = active ? "vertical" : null} />
+            ondrag={(active) => dragging = active} />
         <Status message={shellReady && !presentationFailed ? liveMessages[liveStatus] : undefined} />
     {/if}
-    <Splitter orientation="horizontal" value={timelineHeight} min={timelineMin} max={timelineMax}
-        label="Timeline height" controls="pane-timeline" onresize={resizeTimeline}
-        ondrag={(active) => dragging = active ? "horizontal" : null} />
 </main>
 
 {#if live && (!shellReady || presentationFailed) && capability?.status !== "block"}

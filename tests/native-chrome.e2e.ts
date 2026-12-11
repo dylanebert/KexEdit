@@ -53,7 +53,7 @@ test('readonly text remains selectable and copyable without accepting edits', as
 });
 
 test('native chrome properties and editable content exception', async ({ page }) => {
-    for (const selector of ['.shell', '.panel', '[data-readout="time"]', 'button', '.splitter', '.timeline-ruler', 'canvas']) {
+    for (const selector of ['.shell', '.panel', '[data-readout="time"]', 'button', '.timeline-ruler', 'canvas']) {
         const el = page.locator(selector).first();
         await expect(el).toHaveCSS('user-select', 'none');
         await expect(el).toHaveCSS('-webkit-user-select', 'none');
