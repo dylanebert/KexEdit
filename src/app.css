@@ -415,6 +415,7 @@ canvas {
     --span-header: color-mix(in srgb, var(--span-hue, #928374) 78%, var(--surface-timeline));
     --span-edge: color-mix(in srgb, var(--span-hue, #928374) 70%, var(--surface-timeline));
     inset-block: var(--span-inset);
+    container: timeline-span / inline-size;
     display: block;
     overflow: hidden;
     padding: 0;
@@ -442,6 +443,14 @@ canvas {
 
 .timeline-span.clipped-start::after { border-left: 0; }
 .timeline-span.clipped-end::after { border-right: 0; box-shadow: none; }
+
+/* Leave at least one pixel for the preview when both side edges would crowd it out. */
+@container timeline-span (width < 5px) {
+    .timeline-span[data-kind="transition"]::after {
+        border-inline: 0;
+        box-shadow: none;
+    }
+}
 
 .timeline-span-header {
     position: absolute;

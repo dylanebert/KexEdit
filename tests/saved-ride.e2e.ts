@@ -12,6 +12,17 @@ async function capture(page: Page, name: string) {
     }
 }
 
+async function samplePixels(page: Page, samples: { x: number; y: number }[]) {
+    const png = await page.screenshot({ scale: "css" });
+    return page.evaluate(async ({ png, samples }) => {
+        const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), ch => ch.charCodeAt(0))]));
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return samples.map(({ x, y }) => Array.from(context.getImageData(x, y, 1, 1).data.slice(0, 3)));
+    }, { png: png.toString("base64"), samples });
+}
+
 test("first-drop lane spans meet at the authored tick and selection follows the open ride", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
@@ -52,16 +63,8 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
         holdSamples.push({ x: Math.floor(x + width / 2), y: Math.floor(y), rgb });
     }
     // A computed background can be correct while a covering layer tints the rendered line.
-    const png = await page.screenshot({ scale: "css" });
-    const painted = await page.evaluate(async ({ png, samples }) => {
-        const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), ch => ch.charCodeAt(0))]));
-        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
-        context.drawImage(bitmap, 0, 0);
-        bitmap.close();
-        return samples.map(({ x, y }) => Array.from({ length: 3 }, (_, i) =>
-            Array.from(context.getImageData(x, y + i - 1, 1, 1).data.slice(0, 3))));
-    }, { png: png.toString("base64"), samples: holdSamples });
-    for (const [index, { rgb }] of holdSamples.entries()) expect(painted[index]).toContainEqual(rgb);
+    const painted = await samplePixels(page, holdSamples.flatMap(({ x, y }) => [-1, 0, 1].map(dy => ({ x, y: y + dy }))));
+    for (const [i, { rgb }] of holdSamples.entries()) expect(painted.slice(3 * i, 3 * i + 3)).toContainEqual(rgb);
     await expect(surface.locator('[data-lane="3"] .timeline-span')).toHaveCount(0);
     const bounds = (await surface.boundingBox())!;
     const first = (await pitch.first().boundingBox())!;
@@ -121,6 +124,22 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     await page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(driven));
     await expect(pitch.first()).toHaveAttribute("aria-pressed", "false");
     await expect(surface.locator('[data-lane="3"] span[data-kind="hold"]')).toHaveCSS("background-color", "rgb(235, 219, 178)");
+});
+
+test("a one-tick span still paints its quantity header at fit zoom", async ({ page }) => {
+    await page.setViewportSize({ width: 1112, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await page.locator('[data-shell-ready="true"]').waitFor();
+    const ride = JSON.parse(readFileSync("src/authoring/first-drop.ride.json", "utf8"));
+    Object.assign(ride.transitions[0], { start: 100, end: 101 });
+    await page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(ride));
+    const header = page.locator('[data-lane="0"] [data-quantity="normalG"] .timeline-span-header').first();
+    const { x, y, width, height } = (await header.boundingBox())!;
+    expect(width).toBeCloseTo((1000 - 24) / 650, 1);
+    // The opaque header is Gruvbox normal-force blue mixed with the timeline ground.
+    expect(await samplePixels(page, [{ x: Math.floor(x + width / 2), y: Math.floor(y + height / 2) }]))
+        .toEqual([[107, 134, 124]]);
 });
 
 test("open saved v4 on the ordinary page and reload the same filename after a CLI edit", async ({ page }) => {
