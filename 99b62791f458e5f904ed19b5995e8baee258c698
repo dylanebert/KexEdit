@@ -1,0 +1,2 @@
+stage: 6
+finding: High: src/authoring/open-host.ts:22–40 checks build symlinks only at startup and then delegates bundle paths to Vite, which follows symlinks added after startup; a loopback GET returned an unrelated temporary marker file through a new dist/assets/*.js symlink. The saved-ride endpoint also follows a symlink substituted for RIDE after startup (lines 8–10, 32–35), returning arbitrary replacement bytes. Both violate the one-named-ride read boundary even though the headless Check passes.
