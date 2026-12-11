@@ -107,6 +107,14 @@ const refusals: [string, () => unknown, string][] = [
     ["non-finite interior sample", () => evaluateLanes(12, [{ ...upstream, shape: { id: "step", params: null } }], {
         step: () => step,
     }, initial), "pitch [1, 3): shape step is non-finite at tick 1"],
+    ["invalid shape parameters", () => sample({ ...upstream, shape: { id: "bezier", params: [1] } }),
+        "pitch [1, 3): shape bezier: bezier expects two finite absolute controls"],
+    ["a shape throwing while sampled", () => evaluateLanes(12, [{ ...upstream, shape: { id: "throws", params: null } }], {
+        throws: () => (u, from, to) => {
+            if (u !== 0 && u !== 1) throw new Error("interior unsupported");
+            return u === 0 ? from : to;
+        },
+    }, initial), "pitch [1, 3): shape throws: interior unsupported"],
 ];
 for (const [name, run, message] of refusals) {
     test(`refuses ${name}`, () => expect(run).toThrow(message));
