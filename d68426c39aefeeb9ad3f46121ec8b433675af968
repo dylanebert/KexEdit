@@ -1,0 +1,2 @@
+stage: 4
+finding: src/app.css:426 (medium): The transition's opaque 2px left and 1px right borders plus inset right shadow paint above both header and curve. At a normal fit-to-ride zoom a one-tick transition can be 1–3px wide (e.g. one of 650 ticks across a 1000px track is about 1.54px), so the left edge alone completely covers its header and curve. The point projection and wide first-drop browser assertions pass while the one-tick span does not show its preview.
