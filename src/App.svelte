@@ -137,7 +137,7 @@
     let width = $state(1280);
     let height = $state(800);
     let contextWidth = $state(256);
-    let timelineHeight = $state(192);
+    let timelineHeight = $state(248);
     let dragging = $state<"vertical" | "horizontal" | null>(null);
     const contextMax = $derived(Math.max(192, Math.min(480, width - 400)));
     const timelineMin = $derived(Math.min(160, Math.floor(height / 2)));

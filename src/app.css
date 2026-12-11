@@ -372,6 +372,9 @@ canvas {
 }
 
 .timeline-lanes {
+    --span-inset: 2px;
+    --span-header-height: 7px;
+    --curve-top: calc(var(--span-header-height) + 2px);
     position: relative;
     z-index: 1;
     display: grid;
@@ -409,9 +412,9 @@ canvas {
 }
 
 .timeline-span[data-kind="transition"] {
-    --span-header: color-mix(in srgb, var(--span-hue, #928374) 70%, var(--surface-timeline));
-    --span-edge: color-mix(in srgb, var(--span-hue, #928374) 46%, var(--surface-timeline));
-    inset-block: 2px;
+    --span-header: color-mix(in srgb, var(--span-hue, #928374) 78%, var(--surface-timeline));
+    --span-edge: color-mix(in srgb, var(--span-hue, #928374) 70%, var(--surface-timeline));
+    inset-block: var(--span-inset);
     display: block;
     overflow: hidden;
     padding: 0;
@@ -431,41 +434,45 @@ canvas {
     position: absolute;
     inset: 0;
     border: 1px solid var(--span-edge);
+    border-inline-width: 2px 1px;
+    border-right-color: var(--surface-timeline);
+    box-shadow: inset -1px 0 var(--span-edge);
     pointer-events: none;
 }
 
 .timeline-span.clipped-start::after { border-left: 0; }
-.timeline-span.clipped-end::after { border-right: 0; }
+.timeline-span.clipped-end::after { border-right: 0; box-shadow: none; }
 
 .timeline-span-header {
     position: absolute;
     inset: 0 0 auto;
-    height: 4px;
+    height: var(--span-header-height);
     background: var(--span-header);
 }
 
 .timeline-span-curve {
     position: absolute;
-    inset: 5px 0 auto;
+    inset: var(--curve-top) 0 auto;
     width: 100%;
-    height: calc(100% - 7px);
+    height: calc(100% - var(--curve-top) - var(--span-inset));
     color: var(--span-hue, #928374);
 }
 
 .timeline-span-curve path {
     fill: currentColor;
-    fill-opacity: 0.38;
+    fill-opacity: 0.58;
 }
 
 .timeline-span-curve polyline {
     fill: none;
     stroke: currentColor;
     stroke-width: 1px;
-    stroke-opacity: 0.48;
+    stroke-opacity: 0.72;
 }
 
 .timeline-span[data-kind="hold"] {
-    top: calc(7px + (100% - 11px) * var(--value-y));
+    top: calc(var(--span-inset) + var(--curve-top) +
+        (100% - 3 * var(--span-inset) - var(--curve-top)) * var(--value-y));
     height: 1px;
     background: var(--span-hue, #928374);
     pointer-events: none;
