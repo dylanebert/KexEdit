@@ -14,6 +14,16 @@ import { type RideDocument, type SavedRideDocument, resolveRide } from "./author
 import type { RideSource } from "./trajectory/ride";
 
 export const EditorScene = { create: () => ({ camera: -1, ride: -1, train: -1, path: -1, grid: -1 }) };
+const OpeningOrbit = { create: () => ({ restoreSmoothness: undefined as number | undefined }) };
+const FinishOpeningOrbit: System = {
+    name: "KexEditFinishOpeningOrbit", group: "draw", update(world) {
+        const opening = world.resource(OpeningOrbit);
+        if (opening.restoreSmoothness === undefined || world.time.deltaTime === 0) return;
+        const { camera } = world.resource(EditorScene);
+        world.storage(Orbit).smoothness.set(camera, opening.restoreSmoothness);
+        opening.restoreSmoothness = undefined;
+    },
+};
 
 function gizmo(world: World, asset: GizmoAsset): number {
     const eid = world.create();
@@ -75,6 +85,12 @@ function frameRide(world: World) {
     orbit.pan.y.set(camera, center[1]);
     orbit.pan.z.set(camera, center[2]);
     orbit.distance.set(camera, Math.max(6, (radius + 1) / Math.sin(halfFov)));
+    // Open from the side so the drop and its frame ticks do not bunch up in depth.
+    orbit.yaw.set(camera, 1.2);
+    orbit.pitch.set(camera, 0.35);
+    // Snap an already-running orbit to the opening pose, then resume interactive damping.
+    world.resource(OpeningOrbit).restoreSmoothness = orbit.smoothness.get(camera);
+    orbit.smoothness.set(camera, 1);
 }
 
 /** Bind the newest startup document before the first simulation and draw, after renderer warmup. */
@@ -102,6 +118,7 @@ export function liveRideStartup(initial: () => RideDocument | undefined, latest:
 export function editorWorld(initialRide?: () => RideSource): Plugin {
     return {
         name: "KexEditView", dependencies: [PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin],
+        systems: [FinishOpeningOrbit],
         initialize(world) {
             const scene = world.resource(EditorScene);
             const ambient = world.resource(GlobalAmbientLight);

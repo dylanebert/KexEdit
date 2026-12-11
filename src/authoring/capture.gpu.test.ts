@@ -3,6 +3,7 @@ import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { poseAt, type Quat, rotate, type Vec3 } from "../path/path";
+import { tickAt } from "../trajectory/trajectory";
 import { openSavedRide, solveRide } from "./document";
 
 const cli = join(import.meta.dir, "cli.ts");
@@ -29,19 +30,22 @@ function pixel(point: Vec3, { camera, width, height }: Receipt) {
     return [Math.floor(width / 2 + x * scale), Math.floor(height / 2 - y * scale)];
 }
 
-// Look for the saturated red lateral tick, not the train, grid or bright chord.
-function hasPathPixel(image: PNG, x: number, y: number) {
-    for (let j = y - 2; j <= y + 2; j++) {
-        for (let i = x - 2; i <= x + 2; i++) {
+// At the crest the box hides the chord's end and the grid can supply green pixels.
+const pathRadius = 5;
+function hasPathPixel(image: PNG, x: number, y: number, allowGreen: boolean) {
+    for (let j = y - pathRadius; j <= y + pathRadius; j++) {
+        for (let i = x - pathRadius; i <= x + pathRadius; i++) {
             const at = (j * image.width + i) * 4;
             const [r, g, b] = image.data.subarray(at, at + 3);
-            if (r > 130 && g < 0.45 * r && b < 0.35 * r) return true;
+            if ((r > 130 && g < 0.45 * r && b < 0.35 * r) ||
+                (r > 150 && g > 140 && b > 110 && r > g && g > b) ||
+                (allowGreen && g > 115 && g > 1.3 * r && g > 1.3 * b)) return true;
         }
     }
     return false;
 }
 
-test("capture shows the solved first drop at its projected crest and trough without editing or changing solve", async () => {
+test("capture shows the tick-zero train, crest and trough without editing or changing solve", async () => {
     const dir = await mkdtemp("/tmp/kex-capture-");
     const ride = join(dir, "ride.json"), target = join(dir, "sock"), output = join(dir, "drop.png");
     const bytes = await readFile(join(import.meta.dir, "first-drop.ride.json"), "utf8");
@@ -63,18 +67,33 @@ test("capture shows the solved first drop at its projected crest and trough with
         expect(receipt.output).toBe(output);
         expect([image.width, image.height]).toEqual([receipt.width, receipt.height]);
 
-        const path = solveRide(openSavedRide(bytes)).ride!.path().path;
+        const solved = solveRide(openSavedRide(bytes));
+        const [trainX, trainY] = pixel(tickAt(solved.trajectory, 0).position, receipt);
+        expect(trainX).toBeGreaterThan(1);
+        expect(trainY).toBeGreaterThan(1);
+        expect(trainX).toBeLessThan(image.width - 1);
+        expect(trainY).toBeLessThan(image.height - 1);
+        let gold = 0;
+        for (let j = trainY - 1; j <= trainY + 1; j++) {
+            for (let i = trainX - 1; i <= trainX + 1; i++) {
+                const [r, g, b] = image.data.subarray((j * image.width + i) * 4, (j * image.width + i) * 4 + 3);
+                if (r > 80 && g > 0.65 * r && g < 0.9 * r && b < 0.55 * g) gold++;
+            }
+        }
+        expect(gold, `train at (${trainX}, ${trainY})`).toBeGreaterThanOrEqual(5);
+
+        const path = solved.ride!.path().path;
         const points = Array.from({ length: path.header.count }, (_, i) => poseAt(path, i).position);
         const crest = points.reduce((high, point) => point[1] > high[1] ? point : high);
         const trough = points.slice(points.indexOf(crest) + 1).reduce((low, point) => point[1] < low[1] ? point : low);
         expect(crest[1] - trough[1]).toBeGreaterThan(10);
         for (const [name, point] of [["crest", crest], ["trough", trough]] as const) {
             const [x, y] = pixel(point, receipt);
-            expect(x).toBeGreaterThan(2);
-            expect(y).toBeGreaterThan(2);
-            expect(x).toBeLessThan(image.width - 2);
-            expect(y).toBeLessThan(image.height - 2);
-            expect(hasPathPixel(image, x, y), `${name} at (${x}, ${y})`).toBe(true);
+            expect(x).toBeGreaterThanOrEqual(pathRadius);
+            expect(y).toBeGreaterThanOrEqual(pathRadius);
+            expect(x).toBeLessThan(image.width - pathRadius);
+            expect(y).toBeLessThan(image.height - pathRadius);
+            expect(hasPathPixel(image, x, y, name === "trough"), `${name} at (${x}, ${y})`).toBe(true);
         }
 
         expect(remote("capture", "--output", output)).toMatchObject({ code: 1, stderr: expect.stringContaining("already exists") });

@@ -29,8 +29,12 @@ export async function captureRide(document: SavedRideDocument, ride: string, out
         const { world } = app;
         const eid = world.resource(EditorScene).camera;
         attachTexture(world, eid, { width, height });
-        projectRideDocument(world, document);
+        // Like the browser, open the ride into an already-running view. The paused
+        // transport stays at tick zero while simulation places the train and the orbit snaps.
         world.step(0);
+        await world.frameFence;
+        projectRideDocument(world, document);
+        world.step(1 / 60);
         const { rgba } = await captureTexture(world, eid);
         await world.frameFence;
         const { translation, rotation } = world.storage(Transform);
