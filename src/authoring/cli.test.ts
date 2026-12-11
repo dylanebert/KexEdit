@@ -24,7 +24,7 @@ test("v1 through v4 still open and solve, but cannot be edited", () => {
             code: 1, stdout: "", stderr: "apply requires a version 5 ride\n",
         });
     }
-});
+}, 2_000);
 
 test("solve distinguishes physical refusal, bad input and evaluation errors", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
@@ -65,11 +65,11 @@ test("the CLI describes current arguments and rejects retired commands", () => {
     const described = run("describe");
     expect(described).toMatchObject({ code: 0, stderr: "" });
     expect(run("--help")).toEqual(described);
-    for (const verb of ["host", "get", "apply", "undo", "solve", "sample", "describe", "stop", "open"]) {
+    for (const verb of ["host", "get", "apply", "undo", "solve", "sample", "describe", "stop"]) {
         expect(described.stdout).toContain(`\n  ${verb} `);
     }
-    for (const verb of ["create", "energy", "key", "live", "rates", "retime", "roll", "span", "target"]) {
+    for (const verb of ["create", "energy", "key", "live", "open", "rates", "retime", "roll", "span", "target"]) {
         expect(run(verb)).toMatchObject({ code: 1, stdout: "", stderr: described.stdout });
     }
     expect(run("sample", fixture("first-drop"), "650")).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("[0, 650)") });
-});
+}, 2_000);
