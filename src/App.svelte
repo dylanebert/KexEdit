@@ -86,8 +86,15 @@
                 const text = await response.text();
                 if (lifetime.signal.aborted) return;
                 if (text !== previous) {
-                    await openRide(text, previous === undefined);
+                    const first = previous === undefined;
+                    // A committed ride can still fail to solve; name it and keep following the host.
                     previous = text;
+                    try {
+                        await openRide(text, first);
+                        savedError = "";
+                    } catch (error) {
+                        savedError = `Cannot show the host ride: ${error instanceof Error ? error.message : String(error)}`;
+                    }
                 }
                 if (!lifetime.signal.aborted) poll = setTimeout(follow, 250);
             } catch {
