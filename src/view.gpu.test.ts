@@ -192,3 +192,16 @@ test("Dawn redraws equal-generation saved projections and clears the retained pa
     expect(gizmos.handle.get(scene.path)).toBe(handle);
     expect(world.resource(PathGeometry).get(scene.ride)?.asset).toBe(asset);
 }, TIMEOUT.gpu);
+
+test("projecting a replacement ride keeps the orbit the person set", async () => {
+    const { world } = app, scene = world.resource(EditorScene);
+    const orbit = world.storage(Orbit);
+    const fields = [orbit.pan.x, orbit.pan.y, orbit.pan.z, orbit.distance, orbit.yaw, orbit.pitch];
+    const saved = fields.map(field => field.get(scene.camera));
+    // A followed host edit replaces the ride; the camera belongs to the person watching.
+    [1, 2, 3, 9, 0.6, 0.2].forEach((value, i) => fields[i].set(scene.camera, value));
+    const person = fields.map(field => field.get(scene.camera));
+    projectRideDocument(world, openRide(await Bun.file(new URL("./authoring/straight.ride.json", import.meta.url)).text()));
+    expect(fields.map(field => field.get(scene.camera))).toEqual(person);
+    saved.forEach((value, i) => fields[i].set(scene.camera, value));
+}, TIMEOUT.gpu);
