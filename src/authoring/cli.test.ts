@@ -48,7 +48,8 @@ test("solve distinguishes physical refusal, bad input and evaluation errors", as
             } else {
                 expect(solved).toMatchObject({ code: 0, stderr: "" });
                 expect(JSON.parse(solved.stdout)).toMatchObject({ length: 100, endTick: 25, endReason: "unsatisfiable",
-                    endpoint: { position: [0, 0, -1.5] } });
+                    endpoint: { position: [0, 0, -1.5] },
+                    refusal: { reason: "unsatisfiable", tick: 25, lane: "forces", quantity: "normal discriminant" } });
             }
         }
         await Bun.write(file, "{");
