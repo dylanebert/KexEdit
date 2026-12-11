@@ -40,13 +40,28 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
         expect(lane.y).toBe(label.y);
         expect(lane.height).toBe(label.height);
     }
-    for (const [row, color] of [[1, "184, 187, 38"], [2, "251, 73, 52"]] as const) {
+    const holdSamples = [];
+    for (const [row, quantity, rgb] of [[1, "lateralG", [184, 187, 38]], [2, "rollRadPerSecond", [251, 73, 52]]] as const) {
         const lane = surface.locator(`[data-lane="${row}"]`);
         const hold = lane.locator('span[data-kind="hold"]');
-        await expect(hold).toHaveCSS("background-color", `rgb(${color})`);
+        await expect(hold).toHaveAttribute("data-quantity", quantity);
+        await expect(hold).toHaveCSS("background-color", `rgb(${rgb.join(", ")})`);
         await expect(hold).toHaveCSS("height", "1px");
         await expect(lane.locator("button")).toHaveCount(0);
+        const { x, y, width } = (await hold.boundingBox())!;
+        holdSamples.push({ x: Math.floor(x + width / 2), y: Math.floor(y), rgb });
     }
+    // A computed background can be correct while a covering layer tints the rendered line.
+    const png = await page.screenshot({ scale: "css" });
+    const painted = await page.evaluate(async ({ png, samples }) => {
+        const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), ch => ch.charCodeAt(0))]));
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return samples.map(({ x, y }) => Array.from({ length: 3 }, (_, i) =>
+            Array.from(context.getImageData(x, y + i - 1, 1, 1).data.slice(0, 3))));
+    }, { png: png.toString("base64"), samples: holdSamples });
+    for (const [index, { rgb }] of holdSamples.entries()) expect(painted[index]).toContainEqual(rgb);
     await expect(surface.locator('[data-lane="3"] .timeline-span')).toHaveCount(0);
     const bounds = (await surface.boundingBox())!;
     const first = (await pitch.first().boundingBox())!;

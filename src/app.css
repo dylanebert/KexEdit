@@ -513,6 +513,7 @@ canvas {
 }
 
 .timeline-state-solved {
+    z-index: 0;
     background: rgb(255 255 255 / 5%);
     border-inline: 1px solid rgb(255 255 255 / 14%);
 }
