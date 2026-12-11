@@ -5,6 +5,7 @@ import {
 } from "@dylanebert/shallot";
 import { Gizmo, GizmoAsset, Orbit, OrbitPlugin, registerGizmo } from "@dylanebert/shallot/extras";
 import { Grid, GridPlugin } from "@dylanebert/shallot-grid";
+import { poseAt } from "./path/path";
 import { PathGeometry, pathGizmo } from "./path/view";
 import { PresentationPlugin, TrainAppearance } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
@@ -46,9 +47,34 @@ function mountRide(world: World, source: RideSource): void {
 export function projectRideDocument(world: World, document: SavedRideDocument) {
     const source = resolveRide(document);
     const scene = world.resource(EditorScene);
-    if (scene.ride === -1) mountRide(world, source);
-    else replaceRideEntity(world, scene.ride, source);
+    if (scene.ride === -1) {
+        mountRide(world, source);
+        frameRide(world);
+    } else replaceRideEntity(world, scene.ride, source);
     return source.laneSamples;
+}
+
+// Frame the solved prefix once when opening a ride, without disturbing the orbit on live edits.
+function frameRide(world: World) {
+    const { camera, ride } = world.resource(EditorScene);
+    const path = readRide(world, ride).ride?.path().path;
+    if (!path?.header.count) return;
+    const min = [...poseAt(path, 0).position], max = [...min];
+    for (let i = 1; i < path.header.count; i++) {
+        const point = poseAt(path, i).position;
+        for (let axis = 0; axis < 3; axis++) {
+            min[axis] = Math.min(min[axis], point[axis]);
+            max[axis] = Math.max(max[axis], point[axis]);
+        }
+    }
+    const center = min.map((lo, axis) => (lo + max[axis]) / 2);
+    const radius = Math.hypot(...max.map((hi, axis) => hi - center[axis]));
+    const halfFov = world.storage(Camera).fov.get(camera) * Math.PI / 360;
+    const orbit = world.storage(Orbit);
+    orbit.pan.x.set(camera, center[0]);
+    orbit.pan.y.set(camera, center[1]);
+    orbit.pan.z.set(camera, center[2]);
+    orbit.distance.set(camera, Math.max(6, (radius + 1) / Math.sin(halfFov)));
 }
 
 /** Bind the newest startup document before the first simulation and draw, after renderer warmup. */

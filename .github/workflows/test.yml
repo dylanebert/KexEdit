@@ -23,7 +23,7 @@ jobs:
           test -n "$icd"
           echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
       - name: Headless Dawn draws
-        run: bun test src/view.gpu.test.ts
+        run: bun test src/view.gpu.test.ts src/authoring/capture.gpu.test.ts
       - run: bunx playwright install --with-deps chromium
       - name: Built page
         run: bunx playwright test --workers=1

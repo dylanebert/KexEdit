@@ -1,9 +1,6 @@
-import { shallot } from "@dylanebert/shallot/bun";
-import { plugin } from "bun";
 import { afterEach, setDefaultTimeout } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 
-plugin(shallot({ root: import.meta.dir }));
 setDefaultTimeout(TIMEOUT.cheap);
 
 const unexpected: string[] = [];

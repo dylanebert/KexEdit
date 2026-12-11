@@ -52,10 +52,14 @@ bun run kexedit host "$ride" --target "$dir/ride.sock" --view
 
 The host prints a private, single-use loopback URL and opens it in your default browser. Keep the URL private. The editor removes the token from the address bar and exchanges it for a session credential held only in that page. If you reload or close the page, restart the host to get a new URL. Add `--no-open` to print it without launching a browser. The editor follows committed CLI edits and undo without reloading and does not write to the ride. Without a host URL, the editor starts empty. Use `stop --target` as above to close both listeners.
 
+### Capture the 3D view without a browser
+
+Run `bun run kexedit capture "$ride" --output "$dir/drop.png"`, or replace `"$ride"` with `--target SOCKET`. Capture opens the editor's 3D view in Dawn and frames the solved path. It writes a PNG and prints its path, dimensions and camera pose as JSON. The timeline is not drawn; use `get` or `sample` to read its content. An existing output file is kept unless you pass `--replace`.
+
 ## Tests
 
 - `bun run test` runs cheap and GPU checks using Shallot's testing timeouts
-- Run cheap checks alone with `bun run test --path-ignore-patterns '**/*.gpu.test.ts'`, or Dawn checks with `bun test src/view.gpu.test.ts`; missing adapters fail rather than skip
+- Run cheap checks alone with `bun run test --path-ignore-patterns '**/*.gpu.test.ts'`, or Dawn checks with `bun test src/view.gpu.test.ts src/authoring/capture.gpu.test.ts`; missing adapters fail rather than skip
 - After `bunx playwright install chromium`, `bunx playwright test --workers=1` builds the page and checks stepped presentation, interaction and lifecycle
 - `.github/workflows/test.yml` owns CI host setup and tier commands
 

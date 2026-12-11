@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { openSavedRide } from "./document";
 import { hostRide, requestRide, withRideWriter } from "./host";
 import { failure, mutates, type Result, rideSession, usage } from "./verbs";
@@ -14,7 +15,7 @@ async function run([verb, ...args]: string[]): Promise<Result> {
         await hostRide(ride, target, view ? { noOpen: !!noOpen } : undefined);
         return { stdout: "" };
     }
-    if (!["describe", "get", "solve", "sample", "apply", "undo", "stop"].includes(verb)) return invalid();
+    if (!["describe", "get", "solve", "capture", "sample", "apply", "undo", "stop"].includes(verb)) return invalid();
     if (verb === "describe" && args.length === 0) return { stdout: usage };
     const remote = args[0] === "--target";
     const location = args[remote ? 1 : 0];
@@ -23,6 +24,9 @@ async function run([verb, ...args]: string[]): Promise<Result> {
     if (mutates(verb) && operands[0] === "--ops-file") {
         if (operands.length !== 2 || (remote && verb === "undo")) return invalid();
         operands = [await readFile(operands[1], "utf8")];
+    }
+    if (verb === "capture" && operands[0] === "--output" && operands[1] && !operands[1].startsWith("--")) {
+        operands[1] = resolve(operands[1]);
     }
     if (remote) return requestRide(location, verb, operands);
     const local = async (file: string) => rideSession(file, openSavedRide(await readFile(file, "utf8")))(verb, operands);

@@ -18,6 +18,8 @@ export const usage = `usage: bun run kexedit COMMAND
     Use --ops-file FILE instead of INVERSE_JSON. The host undoes its latest edit.
     Undo updates the ride and prints the restored document.
   solve RIDE | solve --target SOCKET
+  capture RIDE --output FILE [--replace] | capture --target SOCKET --output FILE [--replace]
+    Write the framed 3D view as a PNG. An existing file is kept unless --replace is passed.
   sample RIDE TICK | sample --target SOCKET TICK
     Print v5 prescriptions at the center of a tick in [0, length).
   describe [RIDE | --target SOCKET]
@@ -76,6 +78,13 @@ export function rideSession(file: string, document: SavedRideDocument) {
                         }
                     }
                     break;
+                case "capture": {
+                    const [flag, output, replace] = args;
+                    if (flag !== "--output" || !output || output.startsWith("--") ||
+                        args.length > 3 || (args.length === 3 && replace !== "--replace")) break;
+                    const { captureRide } = await import("./capture");
+                    return json(await captureRide(document, file, output, replace === "--replace"));
+                }
                 case "sample": {
                     if (args.length !== 1) break;
                     if (document.version !== 5) throw new Error("sample requires a version 5 ride");
