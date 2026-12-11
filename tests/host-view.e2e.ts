@@ -74,6 +74,16 @@ test("host view requires its handle and follows apply and undo without replacing
             await expect(playhead).toHaveAttribute("aria-valuenow", "300");
             remote("undo");
             await assertLength("650");
+            // Playback started by the person keeps running through a followed edit.
+            await page.getByRole("button", { name: "Play", exact: true }).click();
+            const pause = page.getByRole("button", { name: "Pause", exact: true });
+            await expect(pause).toBeVisible();
+            remote("apply", '[{"p":["length"],"od":650,"oi":651}]');
+            await assertLength("651");
+            await expect(pause).toBeVisible();
+            await pause.click();
+            remote("undo");
+            await assertLength("650");
             expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);
             const other = createServer((_req, res) => res.end("another loopback port"));
             try {
