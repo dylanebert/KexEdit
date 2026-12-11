@@ -257,7 +257,12 @@ canvas {
     cursor: pointer;
 }
 
-.transport-button:hover {
+.transport-button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.transport-button:enabled:hover {
     color: #ebdbb2;
     background: #3c3836;
     outline: none;

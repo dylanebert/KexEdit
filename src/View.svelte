@@ -5,7 +5,7 @@
     import { assessWebGpu, blockCapability, type CapabilityOutcome } from "./capability";
     import { TRANSPORT_CONTEXT, type EditorTransport } from "./transport";
     import { EditorScene, editorWorld, liveRideStartup, projectRideDocument } from "./world";
-    import type { RideDocument, SavedRideDocument } from "./authoring/document";
+    import { resolveRide, type RideDocument, type SavedRideDocument } from "./authoring/document";
     import { pageSubject } from "./page-subject";
 
     let { onCapability, onReady, liveRide, onProject, onFailure }: {
@@ -24,8 +24,7 @@
         let app: App | undefined;
         let closeLoading: (() => void) | undefined;
         let initial: RideDocument | undefined;
-        const scene = editorWorld(new URLSearchParams(location.search).get("fixture") === "stalled",
-            liveRide && (() => (initial = liveRide())));
+        const scene = editorWorld(liveRide && (() => resolveRide(initial = liveRide())));
         const stepped = pageSubject !== undefined;
         const firstFrame = { create: () => ({ waiting: false }) };
         const fail = (error: unknown) => {

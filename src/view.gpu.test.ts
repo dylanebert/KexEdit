@@ -6,17 +6,19 @@ import { openGpuApp } from "@dylanebert/shallot/testing/gpu";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { EditorScene, editorWorld, projectRideDocument } from "./world";
+import { RIDE_CONSTANTS, RIDE_INTENTS, RIDE_RATE, RIDE_START } from "./trajectory/ride.fixture";
 import { openRide } from "./authoring/document";
 import { setKey } from "./authoring/commands";
 import { PathGeometry } from "./path/view";
 import { TrainAppearance } from "./presentation";
 import { readRide } from "./ride";
-import { RIDE_START } from "./trajectory/ride.fixture";
 
 let app: App;
 let pathHandle: number;
 beforeAll(async () => {
-    app = await openGpuApp({ plugins: [editorWorld()] });
+    app = await openGpuApp({ plugins: [editorWorld(() => ({
+        length: RIDE_INTENTS.length, intents: RIDE_INTENTS, initial: RIDE_START, rate: RIDE_RATE, constants: RIDE_CONSTANTS,
+    }))] });
     console.info("KexEdit Dawn adapter", app.world.gpu.adapter);
     const scene = app.world.resource(EditorScene);
     pathHandle = app.world.storage(Gizmo).handle.get(scene.path);

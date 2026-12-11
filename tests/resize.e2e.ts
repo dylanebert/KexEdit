@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openFixture } from './ride-fixture';
 
 test('ordinary view and timeline fill the viewport from narrow to wide', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -31,6 +32,7 @@ test('timeline splitter preserves the canvas, transport and ordinary tab order',
     await page.goto('/?stepped');
     await page.locator('[data-shell-ready="true"]').waitFor();
     await page.locator('[data-shallot-loading]').waitFor({ state: 'detached' });
+    await openFixture(page);
     const canvas = page.locator('canvas');
     const original = (await canvas.elementHandle())!;
     const ruler = page.getByRole('slider');

@@ -229,9 +229,8 @@
     }
 
     function handleKeyup(event: KeyboardEvent): void {
-        if (event.key !== " " || isIgnoredKeyTarget(event)) return;
+        if (event.key !== " " || isIgnoredKeyTarget(event) || !spaceHeld) return;
         event.preventDefault();
-        if (!spaceHeld) return;
         const used = spaceChordUsed;
         spaceHeld = false;
         spaceChordUsed = false;
@@ -268,6 +267,7 @@
                     class="transport-button transport-play"
                     type="button"
                     data-action="play-pause"
+                    disabled={!snapshot}
                     tabindex="-1"
                     aria-label={snapshot?.playing ? "Pause" : "Play"}
                     aria-keyshortcuts="Space"
@@ -323,6 +323,7 @@
             role="slider"
             tabindex="-1"
             aria-label="Timeline playhead"
+            aria-disabled={!snapshot}
             aria-valuemin="0"
             aria-valuemax={snapshot?.length ?? 0}
             aria-valuenow={snapshot?.playhead ?? 0}

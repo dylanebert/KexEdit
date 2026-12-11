@@ -1,0 +1,37 @@
+{
+  "version": 3,
+  "initial": {
+    "position": [
+      1,
+      2,
+      3
+    ],
+    "rotation": [
+      0,
+      0,
+      0.7071067811865476,
+      0.7071067811865476
+    ],
+    "speed": 0.125
+  },
+  "constants": {
+    "g": 10,
+    "heartToCom": 0,
+    "mass": 1,
+    "friction": 0.1,
+    "drag": 0
+  },
+  "span": {
+    "definition": "body-rates",
+    "start": 0,
+    "end": 100,
+    "parameters": {
+      "pitchRadPerSecond": 0,
+      "yawRadPerSecond": 0,
+      "rollRadPerSecond": 1
+    }
+  },
+  "energy": {
+    "kind": "free"
+  }
+}

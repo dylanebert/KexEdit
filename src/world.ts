@@ -10,7 +10,7 @@ import { PresentationPlugin, TrainAppearance } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
 import { createRideEntity, readRide, replaceRideEntity, Train } from "./ride";
 import { type RideDocument, type SavedRideDocument, resolveRide } from "./authoring/document";
-import { RIDE_CONSTANTS, RIDE_INTENTS, RIDE_INTENTS_STALLED, RIDE_RATE, RIDE_START } from "./trajectory/ride.fixture";
+import type { RideSource } from "./trajectory/ride";
 
 export const EditorScene = { create: () => ({ camera: -1, ride: -1, train: -1, path: -1, grid: -1 }) };
 
@@ -21,9 +21,33 @@ function gizmo(world: World, asset: GizmoAsset): number {
     return eid;
 }
 
+function mountRide(world: World, source: RideSource): void {
+    const scene = world.resource(EditorScene);
+    scene.ride = createRideEntity(world, source);
+    const ride = readRide(world, scene.ride).ride;
+    const published = ride?.path();
+    const asset = published ? pathGizmo(published.path) : new GizmoAsset();
+    scene.path = gizmo(world, asset);
+    world.resource(PathGeometry).set(scene.ride, { asset, ride, generation: published?.generation ?? 0 });
+    scene.grid = world.create();
+    world.add(scene.grid, Grid);
+    const materials = world.resource(Materials);
+    const appearance = world.resource(TrainAppearance);
+    appearance.normal = materials.add(StandardMaterial({ baseColor: [0.72, 0.4, 0.05, 1], perceptualRoughness: 0.38 }));
+    appearance.held = materials.add(StandardMaterial({ baseColor: [0.72, 0.4, 0.05, 0.34], perceptualRoughness: 0.38 }), { alphaMode: AlphaMode.Blend });
+    scene.train = world.create();
+    world.add(scene.train, Train, { ride: scene.ride, offset: 0 });
+    world.add(scene.train, Transform, { scale: [0.6, 0.4, 1.6] });
+    world.add(scene.train, MeshInstance);
+    world.add(scene.train, MeshMaterial, appearance.normal);
+}
+
 /** Project a validated saved document into the existing scene; presentation updates on the next step. */
 export function projectRideDocument(world: World, document: SavedRideDocument): void {
-    replaceRideEntity(world, world.resource(EditorScene).ride, resolveRide(document));
+    const source = resolveRide(document);
+    const scene = world.resource(EditorScene);
+    if (scene.ride === -1) mountRide(world, source);
+    else replaceRideEntity(world, scene.ride, source);
 }
 
 /** Bind the newest startup document before the first simulation and draw, after renderer warmup. */
@@ -48,7 +72,7 @@ export function liveRideStartup(initial: () => RideDocument | undefined, latest:
 }
 
 /** The retained editor scene: integrated motion, frame ticks, a box train and an orbit camera. */
-export function editorWorld(stalled = false, liveRide?: () => RideDocument): Plugin {
+export function editorWorld(initialRide?: () => RideSource): Plugin {
     return {
         name: "KexEditView", dependencies: [PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin],
         initialize(world) {
@@ -60,26 +84,7 @@ export function editorWorld(stalled = false, liveRide?: () => RideDocument): Plu
             world.add(sun, Transform, { rotation: lookAtRotation(0, 0, 0, 1, -2, -0.35) });
             world.add(sun, DirectionalLight, { color: 0xffe8cc, illuminance: 6000 });
             world.storage(DirectionalLight).shadowMapsEnabled.set(sun, 1);
-            const intents = stalled ? RIDE_INTENTS_STALLED : RIDE_INTENTS;
-            scene.ride = createRideEntity(world, liveRide ? resolveRide(liveRide()) : {
-                length: intents.length, intents, initial: RIDE_START, rate: RIDE_RATE, constants: RIDE_CONSTANTS,
-            });
-            const ride = readRide(world, scene.ride).ride;
-            const published = ride?.path();
-            const asset = published ? pathGizmo(published.path) : new GizmoAsset();
-            scene.path = gizmo(world, asset);
-            world.resource(PathGeometry).set(scene.ride, { asset, ride, generation: published?.generation ?? 0 });
-            scene.grid = world.create();
-            world.add(scene.grid, Grid);
-            const materials = world.resource(Materials);
-            const appearance = world.resource(TrainAppearance);
-            appearance.normal = materials.add(StandardMaterial({ baseColor: [0.72, 0.4, 0.05, 1], perceptualRoughness: 0.38 }));
-            appearance.held = materials.add(StandardMaterial({ baseColor: [0.72, 0.4, 0.05, 0.34], perceptualRoughness: 0.38 }), { alphaMode: AlphaMode.Blend });
-            scene.train = world.create();
-            world.add(scene.train, Train, { ride: scene.ride, offset: 0 });
-            world.add(scene.train, Transform, { scale: [0.6, 0.4, 1.6] });
-            world.add(scene.train, MeshInstance);
-            world.add(scene.train, MeshMaterial, appearance.normal);
+            if (initialRide) mountRide(world, initialRide());
             scene.camera = world.create();
             world.add(scene.camera, Camera, { clearColor: 0x171a1b, far: 10000 });
             world.add(scene.camera, StandardRenderer);

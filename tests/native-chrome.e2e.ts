@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { openFixture } from './ride-fixture';
 
 test.beforeEach(async ({ page }) => {
     await page.goto('/?stepped');
     await page.locator('[data-shell-ready="true"]').waitFor();
     await page.locator('[data-shallot-loading]').waitFor({ state: 'detached' });
+    await openFixture(page);
     await page.waitForTimeout(300);
 });
 

@@ -10,10 +10,8 @@ import { setKey } from "./authoring/commands";
 import { createRideEntity, readRide } from "./ride";
 import { EditorScene, editorWorld, liveRideStartup } from "./world";
 
-test("both editor fixtures compose the published grid, orbit and integrated path plugins", () => {
-    for (const stalled of [false, true]) {
-        expect(editorWorld(stalled).dependencies).toEqual([PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin]);
-    }
+test("the editor composes the published grid, orbit and integrated path plugins", () => {
+    expect(editorWorld().dependencies).toEqual([PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin]);
 });
 
 test("a snapshot arriving during warmup is projected before simulation and the first draw", () => {

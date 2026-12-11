@@ -76,6 +76,9 @@ test("open saved v4 on the ordinary page and reload the same filename after a CL
     const canvas = (await page.locator("canvas").elementHandle())!;
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
     const deadTail = page.locator('[data-region="dead-tail"]');
+    await expect(page.getByRole("button", { name: "Play", exact: true })).toBeDisabled();
+    await expect(ruler).toBeDisabled();
+    await expect(page.locator('.timeline-span, [data-region="playhead"]')).toHaveCount(0);
     const dir = mkdtempSync(join(tmpdir(), "kexedit-saved-"));
     try {
         const saved = join(dir, "handoff.ride.json");

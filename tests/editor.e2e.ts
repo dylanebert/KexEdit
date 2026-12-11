@@ -1,11 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { openFixture } from "./ride-fixture";
+
 const shell = '[data-region="shell"][data-shell-ready="true"]';
 async function step(page: Page, dt = 0) {
     await page.evaluate(dt => window.kexeditSubject!.step(dt), dt);
 }
-async function open(page: Page, query = "") {
-    await page.goto(`/?stepped${query}`);
+async function start(page: Page) {
+    await page.goto("/?stepped");
     await page.locator(shell).waitFor();
     await page.locator('[data-shallot-loading]').waitFor({ state: "detached" });
 }
@@ -29,9 +31,35 @@ function watchErrors(page: Page) {
     return errors;
 }
 
+test("startup has no ride until a saved ride is opened", async ({ page }) => {
+    await start(page);
+    const inspect = () => page.evaluate(() => window.kexeditSubject!.inspectScene());
+    const play = page.getByRole("button", { name: "Play", exact: true });
+    const ruler = page.getByRole("slider", { name: "Timeline playhead" });
+    const spans = page.locator(".timeline-span");
+    expect(await inspect()).toEqual({ rides: 0, paths: 0, trains: 0 });
+    await expect(spans).toHaveCount(0);
+    await expect(play).toBeDisabled();
+    await expect(ruler).toBeDisabled();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("End");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "0");
+    await expect(page.locator('[data-region="playhead"]')).toHaveCount(0);
+
+    await openFixture(page);
+    await step(page);
+    expect(await inspect()).toEqual({ rides: 1, paths: 1, trains: 1 });
+    expect((await page.evaluate(() => window.kexeditSubject!.inspectRide())).segments).toBeGreaterThan(0);
+    await expect(spans).toHaveCount(4);
+    await expect(ruler).toHaveAttribute("aria-valuemax", "650");
+    await expect(play).toBeEnabled();
+});
+
 test("built stepped page presents the editor, accepts transport, timeline and orbit input, and remounts cleanly", async ({ page }, testInfo) => {
     const errors = watchErrors(page);
-    await open(page);
+    await start(page);
+    await openFixture(page);
+    await step(page);
     console.info("KexEdit browser adapter", await page.evaluate(() => window.kexeditSubject!.adapter()));
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
     await expect(page.locator("canvas")).toHaveCount(1);
@@ -65,7 +93,7 @@ test("built stepped page presents the editor, accepts transport, timeline and or
     await expect(ruler).toHaveAttribute("aria-valuenow", "100");
     const bounds = await ruler.boundingBox();
     await page.mouse.click(bounds!.x + bounds!.width * 0.5, bounds!.y + bounds!.height / 2);
-    expect(Number(await ruler.getAttribute("aria-valuenow"))).toBeGreaterThan(1000);
+    expect(Number(await ruler.getAttribute("aria-valuenow"))).toBeGreaterThan(300);
     const surface = page.locator('[data-region="timeline-surface"]');
     const span = Number(await surface.getAttribute("data-view-span"));
     await page.mouse.wheel(0, -300);
@@ -95,6 +123,7 @@ test("built stepped page presents the editor, accepts transport, timeline and or
     await page.evaluate(() => window.kexeditSubject!.mount());
     await page.locator(shell).waitFor();
     await expect(canvas).toHaveCount(1);
+    await openFixture(page);
     await expect(ruler).toHaveAttribute("aria-valuenow", "0");
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await step(page, 0.05);
@@ -104,11 +133,16 @@ test("built stepped page presents the editor, accepts transport, timeline and or
 
 test("built refused ride shows its unsolved tail and keeps the authored timeline endpoint", async ({ page }) => {
     const errors = watchErrors(page);
-    await open(page, "&fixture=stalled");
+    await start(page);
+    expect(await openFixture(page, "stalled")).toEqual({ version: 3, length: 100, endReason: "stalled", endTick: 12 });
     await expect(page.locator('[data-region="dead-tail"]')).toBeVisible();
     await expect(page.locator('[data-region="end-mark"]')).toBeVisible();
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
+    await expect(ruler).toHaveAttribute("aria-valuemax", "100");
     await page.keyboard.press("End"); await step(page);
-    expect(await ruler.getAttribute("aria-valuenow")).toBe(await ruler.getAttribute("aria-valuemax"));
+    await expect(ruler).toHaveAttribute("aria-valuenow", "100");
+    expect(await page.evaluate(() => window.kexeditSubject!.inspectRide())).toMatchObject({
+        length: 100, endReason: "stalled", endTick: 12, held: true,
+    });
     expect(errors).toEqual([]);
 });

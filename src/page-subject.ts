@@ -1,7 +1,8 @@
+import { Gizmo } from "@dylanebert/shallot/extras";
 import { MeshMaterial, Transform, type App } from "@dylanebert/shallot";
 import { PathGeometry } from "./path/view";
 import { TrainAppearance } from "./presentation";
-import { readRide } from "./ride";
+import { RideHeader, Train, readRide } from "./ride";
 import { EditorScene } from "./world";
 
 /** The built-page subject owns explicit steps; ordinary pages retain the engine's rAF loop. */
@@ -14,6 +15,11 @@ export const pageSubject = typeof location !== "undefined" && new URLSearchParam
             await this.app.world.frameFence;
         },
         adapter() { return this.app?.world.gpu.adapter; },
+        inspectScene() {
+            const world = this.app!.world;
+            return { rides: [...world.query([RideHeader])].length, paths: [...world.query([Gizmo])].length,
+                trains: [...world.query([Train])].length };
+        },
         inspectRide() {
             const world = this.app!.world;
             const scene = world.resource(EditorScene);
