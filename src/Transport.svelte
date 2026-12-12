@@ -7,7 +7,6 @@
     let { lanes }: { lanes: LaneSpan[][] } = $props();
     let selectedSpan = $state.raw<LaneSpan>();
     import {
-        FIT_PADDING_PX,
         frameAll,
         panByPixels,
         pixelToTime,
@@ -31,7 +30,6 @@
     let snapshot = $state<TransportSnapshot | null>(transport.snapshot());
     let viewport = $state<TimelineViewport | null>(null);
     let viewMode = $state<"fit" | "manual">("fit");
-    let fittedWidth = $state(0);
     let surfaceWidth = $state(0);
     let surfaceElement = $state<HTMLDivElement | null>(null);
     let gesture = $state<Gesture | null>(null);
@@ -45,25 +43,17 @@
             if (!next) {
                 viewport = null;
                 viewMode = "fit";
-                fittedWidth = 0;
             }
         }),
     );
 
     $effect(() => {
         const next = snapshot;
-        const width = surfaceWidth;
-        if (!next || !(width > 2 * FIT_PADDING_PX)) return;
+        if (!next) return;
         const duration = next.length / next.headerRate;
         const minSpan = Math.min(duration, 1 / next.headerRate);
-        if (!viewport) {
-            viewport = frameAll(duration, next.headerRate, width);
-            fittedWidth = width;
-            return;
-        }
-        if (viewMode === "fit" && (viewport.duration !== duration || viewport.minSpan !== minSpan || fittedWidth !== width)) {
-            viewport = frameAll(duration, next.headerRate, width);
-            fittedWidth = width;
+        if (!viewport || (viewMode === "fit" && (viewport.duration !== duration || viewport.minSpan !== minSpan))) {
+            viewport = frameAll(duration, next.headerRate);
         } else if (viewMode === "manual" && (viewport.duration !== duration || viewport.minSpan !== minSpan)) {
             viewport = updateDomain(viewport, duration, next.headerRate);
         }
@@ -207,12 +197,8 @@
         }
         if (event.code === "KeyF" && !event.ctrlKey && !event.metaKey && !event.altKey && viewport) {
             event.preventDefault();
-            const width = widthForSurface();
-            if (width > 0) {
-                viewport = frameAll(viewport.duration, snapshot.headerRate, width);
-                fittedWidth = width;
-                viewMode = "fit";
-            }
+            viewport = frameAll(viewport.duration, snapshot.headerRate);
+            viewMode = "fit";
             return;
         }
         if (event.key === "Home") {

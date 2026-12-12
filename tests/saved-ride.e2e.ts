@@ -69,7 +69,7 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     const bounds = (await surface.boundingBox())!;
     const first = (await pitch.first().boundingBox())!;
     const second = (await pitch.last().boundingBox())!;
-    const fitWidth = bounds.width - 24;
+    const fitWidth = bounds.width / 1.1;
     expect(first.x - bounds.x).toBeCloseTo(0, 1);
     expect(first.width).toBeCloseTo(fitWidth / 2, 1);
     expect(second.x - bounds.x).toBeCloseTo(fitWidth / 2, 1);
@@ -136,7 +136,7 @@ test("a one-tick span still paints its quantity header at fit zoom", async ({ pa
     await page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(ride));
     const header = page.locator('[data-lane="0"] [data-quantity="normalG"] .timeline-span-header').first();
     const { x, y, width, height } = (await header.boundingBox())!;
-    expect(width).toBeCloseTo((1000 - 24) / 650, 1);
+    expect(width).toBeCloseTo(1000 / (650 * 1.1), 1);
     // The opaque header is Gruvbox normal-force blue mixed with the timeline ground.
     expect(await samplePixels(page, [{ x: Math.floor(x + width / 2), y: Math.floor(y + height / 2) }]))
         .toEqual([[107, 134, 124]]);

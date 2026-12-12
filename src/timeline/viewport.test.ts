@@ -1,7 +1,6 @@
 import { test } from "bun:test";
 import {
     clampViewport,
-    FIT_PADDING_PX,
     frameAll,
     panByPixels,
     pixelToTime,
@@ -27,19 +26,21 @@ function refuses(action: () => unknown): void {
 }
 
 test(
-    "timeline frame-all admits negative time or loses its fixed post-end clearance",
+    "timeline frame-all leaves a tenth of the authored duration after the ride",
     () => {
-        for (const width of [520, 1323]) {
-            const view = frameAll(12, 100, width);
-            if (view.start !== 0 || !close(timeToPixel(view, width, 0), 0) || !close(timeToPixel(view, width, 12), width - FIT_PADDING_PX)) {
-                throw new Error(`one-sided fit ${JSON.stringify({ width, view })}`);
+        for (const duration of [0.01, 12, 120]) {
+            const view = frameAll(duration, 100);
+            if (view.start !== 0 || !close(view.span - duration, duration / 10) || view.span > timelineDomainEnd(duration)) {
+                throw new Error(`illegal or disproportionate fit ${JSON.stringify(view)}`);
             }
-            if (!(view.span > 12 && view.span < 24)) {
-                throw new Error(`fit does not leave post-end context ${JSON.stringify({ width, view })}`);
+            for (const width of [48, 520, 1323]) {
+                if (!close(timeToPixel(view, width, 0), 0) || !close(timeToPixel(view, width, duration), width / 1.1)) {
+                    throw new Error(`one-sided fit ${JSON.stringify({ width, view })}`);
+                }
             }
         }
-        refuses(() => frameAll(1, 100, 48));
-        const view = frameAll(12, 100, 520);
+        refuses(() => frameAll(0, 100));
+        const view = frameAll(12, 100);
         for (const time of [0.25, 2, 6.5, 11.75]) {
             const pixel = timeToPixel(view, 1200, time);
             if (!close(pixelToTime(view, 1200, pixel), time)) throw new Error(`round trip at ${time}`);
@@ -50,7 +51,7 @@ test(
 test(
     "timeline maximum or pan bounds expose time outside zero through twice the duration",
     () => {
-        const fit = frameAll(20, 10, 1000);
+        const fit = frameAll(20, 10);
         const view = clampViewport({ ...fit, start: 5, span: 5 });
         const maximum = zoomAtPixel(view, 1000, 500, 1e12);
         const end = timelineDomainEnd(20);
@@ -75,7 +76,7 @@ test(
     "timeline cursor zoom translates before clamping or exposes an illegal edge to preserve its anchor",
     () => {
         const width = 1000;
-        const base = clampViewport({ ...frameAll(20, 10, width), start: 4, span: 8 });
+        const base = clampViewport({ ...frameAll(20, 10), start: 4, span: 8 });
         for (const fraction of [0, 0.25, 0.7, 1]) {
             const pixel = width * fraction;
             const before = pixelToTime(base, width, pixel);
@@ -86,7 +87,7 @@ test(
             }
         }
 
-        const fromFit = zoomAtPixel(frameAll(20, 10, width), width, 0, 2);
+        const fromFit = zoomAtPixel(frameAll(20, 10), width, 0, 2);
         if (fromFit.start !== 0) throw new Error(`outward fit zoom exposed negative time ${fromFit.start}`);
         const left = zoomAtPixel(clampViewport({ ...base, start: 0, span: 3 }), width, width, 100);
         if (left.start !== 0) throw new Error(`left boundary exception ${left.start}`);
@@ -99,13 +100,9 @@ test(
 );
 
 test(
-    "timeline fit resize or domain changes infer the wrong seconds interval",
+    "timeline domain changes preserve legal manual intervals and clamp the rest",
     () => {
-        const narrow = frameAll(12, 100, 520);
-        const wide = frameAll(12, 100, 1323);
-        if (narrow.start !== 0 || wide.start !== 0 || narrow.span === wide.span) throw new Error("fit did not recompute its width-dependent span");
-
-        const manual = clampViewport({ ...frameAll(20, 10, 1000), start: 22, span: 8 });
+        const manual = clampViewport({ ...frameAll(20, 10), start: 22, span: 8 });
         const retained = updateDomain(manual, 15, 10);
         if (retained.start !== 22 || retained.span !== 8 || retained.duration !== 15) throw new Error(`legal manual interval was reframed ${JSON.stringify(retained)}`);
         const clamped = updateDomain(manual, 10, 10);
@@ -119,9 +116,9 @@ test(
     "timeline ticks emit negative time, exceed the legal end, or clip visible post-end context",
     () => {
         const ranges = [
-            { view: frameAll(120, 10, 960), width: 960 },
-            { view: clampViewport({ ...frameAll(120, 10, 960), start: 23, span: 4 }), width: 960 },
-            { view: clampViewport({ ...frameAll(120, 10, 480), start: 30, span: 1 }), width: 480 },
+            { view: frameAll(120, 10), width: 960 },
+            { view: clampViewport({ ...frameAll(120, 10), start: 23, span: 4 }), width: 960 },
+            { view: clampViewport({ ...frameAll(120, 10), start: 30, span: 1 }), width: 480 },
         ];
         const observedSteps = new Set<number>();
         for (const { view, width } of ranges) {
@@ -166,7 +163,7 @@ test(
         const modified = wheelZoomRatio(0.01, 0, true);
         if (!(modified > fine) || !(modified < cap) || wheelZoomRatio(1e9, 0, true) !== cap) throw new Error("modified gain failed");
 
-        const start = clampViewport({ ...frameAll(100, 10, 1000), start: 30, span: 20 });
+        const start = clampViewport({ ...frameAll(100, 10), start: 30, span: 20 });
         const first = zoomAtPixel(start, 1000, 400, plain);
         const second = zoomAtPixel(first, 1000, 400, plain);
         if (!close(second.span / first.span, first.span / start.span) || second.span === Math.round(second.span)) throw new Error("wheel zoom was not continuous");

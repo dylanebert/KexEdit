@@ -11,7 +11,7 @@ export interface TimelineTick {
     label: string;
 }
 
-export const FIT_PADDING_PX = 24;
+const FIT_PADDING_RATIO = 0.1;
 export const POST_END_PADDING_RATIO = 1;
 export const MAX_SPAN_RATIO = 1 + POST_END_PADDING_RATIO;
 
@@ -33,16 +33,11 @@ function validateViewport(view: TimelineViewport): void {
     }
 }
 
-/** Fit the whole authored range inside a fixed screen-space inset. */
-export function frameAll(duration: number, headerRate: number, width: number): TimelineViewport {
+/** Fit the authored range with a trailing tenth of its duration. */
+export function frameAll(duration: number, headerRate: number): TimelineViewport {
     finitePositive(duration, "timeline duration");
     finitePositive(headerRate, "timeline header rate");
-    validateWidth(width);
-    if (!(width > 2 * FIT_PADDING_PX)) {
-        throw new Error(`timeline width: expected > ${2 * FIT_PADDING_PX}, got ${width}`);
-    }
-    const innerWidth = width - FIT_PADDING_PX;
-    const span = (duration * width) / innerWidth;
+    const span = duration * (1 + FIT_PADDING_RATIO);
     return { duration, minSpan: Math.min(duration, 1 / headerRate), start: 0, span };
 }
 
