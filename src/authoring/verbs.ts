@@ -39,7 +39,7 @@ export const usage = `usage: bun run kexedit COMMAND
     Read normal, lateral and longitudinal felt g, roll rate (rad/s), and speed (m/s).
     Offset is signed meters from the reference car (positive ahead), not a time delay.
     Defaults to zero for a file or to the host's offset. Nonzero offsets require forward travel.
-    Outside the solved ticks or station coverage, observation is null; the solve verdict remains.
+    Missing ticks, uncovered stations, and displaced stations at rest return observation: null.
   describe [RIDE | --target SOCKET]
   stop --target SOCKET
 `;

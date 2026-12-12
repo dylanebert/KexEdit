@@ -6,8 +6,9 @@ export type ReadObservation = (tick: number) => MotionObservation | null;
 
 /**
  * Read at integer solved ticks. Offset is signed meters from the reference car, positive ahead,
- * not a time shift. Nonzero offsets require strictly forward travel over the solved prefix.
- * Null means no solved tick, no input on immediate refusal, or no geometry at the displaced station.
+ * not a time shift. Nonzero offsets require nonnegative speed and strictly increasing sampled
+ * distance over the solved prefix. A displaced station at zero speed has no recoverable spatial rate.
+ * Null also covers unsolved ticks, immediate refusal, and stations outside the solved prefix.
  */
 export function observeTrajectory(trajectory: Trajectory, offsetMeters = 0): ReadObservation {
     if (!Number.isFinite(offsetMeters)) throw new Error("offset: expected finite meters");
@@ -15,9 +16,9 @@ export function observeTrajectory(trajectory: Trajectory, offsetMeters = 0): Rea
     const distance = (i: number) => trajectory.ticks[i * TICK_FLOATS + TICK_LANES.distance];
     if (offsetMeters !== 0 && endTick > 0) {
         for (let i = 0; i <= endTick; i++) {
-            if (!(trajectory.ticks[i * TICK_FLOATS + TICK_LANES.speed] > 0) ||
+            if (!(trajectory.ticks[i * TICK_FLOATS + TICK_LANES.speed] >= 0) ||
                 (i > 0 && !(distance(i) > distance(i - 1)))) {
-                throw new Error("nonzero offset requires a forward traversal (positive speed and increasing distance)");
+                throw new Error("nonzero offset requires a forward traversal (nonnegative speed and strictly increasing distance)");
             }
         }
     }
@@ -50,6 +51,7 @@ export function observeTrajectory(trajectory: Trajectory, offsetMeters = 0): Rea
                 const [pitch, yaw, roll] = end.omega;
                 rotation = applyRotationVector(start.rotation, [pitch * dt, yaw * dt, -roll * dt]);
             }
+            if (stationSpeed === 0) return null;
             // Convert body rate to radians per meter at the station, then apply today's speed.
             const [pitch, yaw, roll] = end.omega;
             const ratio = current.speed / stationSpeed;

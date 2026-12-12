@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { solveRide } from "../authoring/document";
 import { defaultLaneSelectors, observationSeries } from "../timeline/observations";
-import { march } from "./integrator";
+import { type Input, march } from "./integrator";
 import { bendDistance, bendDocument, bendObservation } from "./observation.fixture";
 import { observeTrajectory } from "./observe";
+import { TICK_FLOATS, TICK_LANES } from "./trajectory";
 
 const trajectory = solveRide(bendDocument).trajectory;
 
@@ -34,6 +35,16 @@ test("series are replaceable, come in quantity units, and preserve uncovered tic
     expect(alternate.pitch.valueAt(51)).toBeNull();
     expect(observeTrajectory(trajectory, 1)(50)).toBeNull();
     expect(observeTrajectory(trajectory)(50)?.speedMps).toBe(14);
+});
+
+test("a forward launch covers moving stations but not the zero-speed origin", () => {
+    const input: Input = { omega: [0, 2, 0], a: 20 };
+    const t = march({ ...bendDocument.initial, speed: 0, distance: 0 }, [input, input], 100, bendDocument.constants);
+    const station = t.ticks[TICK_FLOATS + TICK_LANES.distance];
+    expect(observeTrajectory(t, station)(0)).toMatchObject({ speedMps: 0, lateral: 0 });
+    expect(observeTrajectory(t, -station)(1)).toBeNull();
+    expect(observeTrajectory(t, station / 2)(1)?.lateral).toBeCloseTo(-(0.2 * 2) / Math.sqrt(1.5) / 10, 7);
+    expect(observeTrajectory(t)(0)).toMatchObject({ speedMps: 0, lateral: 0 });
 });
 
 test("strictly forward travel is required only for a nonzero offset", () => {

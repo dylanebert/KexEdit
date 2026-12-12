@@ -75,6 +75,28 @@ test("observe reads changing-speed geometry, reports missing coverage, and prese
     }
 }, 5_000);
 
+test("observe accepts a forward launch and reports no reading at its zero-speed station", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-launch-"));
+    try {
+        const file = join(dir, "ride.json");
+        const launch = { ...bendDocument, initial: { ...bendDocument.initial, speed: 0 } };
+        await Bun.write(file, saveRide(launch));
+        const moving = run("observe", file, "10", "--offset", "0.3");
+        expect(moving.code, moving.stderr).toBe(0);
+        const stationTime = 0.2; // s = 10t²; 0.1 m + 0.3 m lands at 0.4 m.
+        expect(JSON.parse(moving.stdout)).toMatchObject({ observation: {
+            speedMps: 2, rollRadPerSecond: expect.closeTo(1.5, 6),
+            normal: expect.closeTo((4 + 9 * Math.cos(Math.sqrt(13) * stationTime)) / 13, 6),
+        } });
+        // The stored distance at tick 10 is rounded to Float32.
+        const origin = run("observe", file, "10", "--offset", String(-Math.fround(0.1)));
+        expect(origin.code, origin.stderr).toBe(0);
+        expect(JSON.parse(origin.stdout)).toMatchObject({ endReason: "complete", observation: null });
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 2_000);
+
 const constantExtremes = (value: number) => ({ min: { value, tick: 0 }, max: { value, tick: 0 } });
 const straightExtremes = {
     height: constantExtremes(0), speed: constantExtremes(6),
