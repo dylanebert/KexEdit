@@ -6,6 +6,7 @@ export const laneRows = [
 
 type CurvePoint = { tick: number; y: number };
 type Range = { min: number; max: number };
+export type DisplayRanges = Partial<Record<Exclude<Region["quantity"], "free">, Range>>;
 const emptyRange = () => ({ min: Infinity, max: -Infinity });
 function include(range: Range, value: number) {
     range.min = Math.min(range.min, value);
@@ -21,13 +22,20 @@ export type LaneSpan = {
 } & ({ kind: "free"; quantity: "free" } | ({ quantity: Exclude<Region["quantity"], "free">; accelerationLimit?: number | readonly number[] } & (
     { kind: "hold"; y: number } | { kind: "transition" | "sampled"; curve: CurvePoint[] })));
 
-/** Project evaluated prescriptions onto half-open spans, sharing one vertical scale per lane. */
-export function projectLanes(lanes: PrescriptionLanes): LaneSpan[][] {
+/** Share one scale per quantity. Fixed bounds change only the viewport, not the prescription. */
+export function projectLanes(lanes: PrescriptionLanes, ranges: DisplayRanges = {}): LaneSpan[][] {
     return laneRows.map(([lane]) => {
         // Quantities in different units cannot share one vertical scale.
         const bounds = new Map<Region["quantity"], Range>();
         for (const region of lanes[lane]) {
             if (region.quantity === "free") continue;
+            const fixed = ranges[region.quantity];
+            if (fixed) {
+                if (!Number.isFinite(fixed.min) || !Number.isFinite(fixed.max) || fixed.min >= fixed.max)
+                    throw new Error(`${region.quantity}: expected finite increasing display bounds`);
+                bounds.set(region.quantity, fixed);
+                continue;
+            }
             const range = bounds.get(region.quantity) ?? emptyRange();
             for (const value of "value" in region ? [region.value] : region.values) include(range, value);
             bounds.set(region.quantity, range);

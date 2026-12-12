@@ -3,7 +3,7 @@ import type { Ride as ExecutionRide } from "./trajectory/execution";
 import type { Refusal } from "./trajectory/policies";
 import { evaluateRide } from "./trajectory/ride";
 import { resolveRide, type SavedRideDocument } from "./authoring/document";
-import { type LaneSpan, projectLanes } from "./timeline/lanes";
+import { type DisplayRanges, type LaneSpan, projectLanes } from "./timeline/lanes";
 import type { TransportValue } from "./trajectory/transport";
 import { END_REASONS, type EndReason, type Trajectory } from "./trajectory/trajectory";
 
@@ -39,14 +39,16 @@ export interface RideEntity {
     ride?: ExecutionRide; trajectory: Trajectory; refusal?: Refusal; lanes: LaneSpan[][];
 }
 
-function evaluateDocument(document: SavedRideDocument) {
+export const LaneDisplay = { create: (): { ranges: DisplayRanges } => ({ ranges: {} }) };
+
+function evaluateDocument(world: World, document: SavedRideDocument) {
     const source = resolveRide(document);
-    return { ...evaluateRide(source), lanes: projectLanes(source.lanes) };
+    return { ...evaluateRide(source), lanes: projectLanes(source.lanes, world.resource(LaneDisplay).ranges) };
 }
 
 /** Attach a document's lane projection and last-good execution to a new entity. */
 export function createRideEntity(world: World, document: SavedRideDocument): number {
-    const evaluation = evaluateDocument(document);
+    const evaluation = evaluateDocument(world, document);
     const eid = world.create();
     attachEvaluation(world, eid, evaluation);
     world.add(eid, Transport);
@@ -57,7 +59,7 @@ export function createRideEntity(world: World, document: SavedRideDocument): num
 export function replaceRideEntity(world: World, eid: number, document: SavedRideDocument): void {
     if (!world.exists(eid) || !world.has(eid, RideHeader) || !world.has(eid, Transport))
         throw new Error(`ride ${eid}: expected a live ride with transport`);
-    attachEvaluation(world, eid, evaluateDocument(document));
+    attachEvaluation(world, eid, evaluateDocument(world, document));
 }
 
 function attachEvaluation(world: World, eid: number, evaluation: Evaluation & { lanes: LaneSpan[][] }): void {

@@ -6,6 +6,18 @@ import straight from "../authoring/straight.ride.json";
 const firstDrop = openSavedRide(await Bun.file(new URL("../authoring/first-drop.ride.json", import.meta.url)).text());
 if (firstDrop.version !== 5) throw new Error("expected a v5 first drop");
 
+test("a lateral G display range keeps zero centered and excursions outside the viewport without rescaling other quantities", () => {
+    const lanes = readPrescriptions(firstDrop).lanes;
+    const mixed = { ...lanes, yaw: [
+        { start: 0, end: 3, quantity: "lateralG", values: [0, 0.5, 1.25] },
+        { start: 3, end: 4, quantity: "yawRadPerSecond", value: 0.75 },
+    ] as const };
+    const [samples, rate] = projectLanes(mixed, { lateralG: { min: -1, max: 1 } })[1];
+    expect(samples.kind === "sampled" && samples.curve.map(p => p.y)).toEqual([0.5, 0.25, -0.125]);
+    expect(rate).toEqual(projectLanes(mixed)[1][1]);
+    expect(() => projectLanes(mixed, { lateralG: { min: 1, max: 1 } })).toThrow("lateralG");
+});
+
 function project(document: LaneDocument) {
     return projectLanes(readPrescriptions(document).lanes);
 }

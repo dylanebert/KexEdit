@@ -9,7 +9,8 @@ import { poseAt } from "./path/path";
 import { PathGeometry, pathGizmo } from "./path/view";
 import { PresentationPlugin, TrainAppearance } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
-import { createRideEntity, readRide, replaceRideEntity, Train } from "./ride";
+import type { DisplayRanges } from "./timeline/lanes";
+import { createRideEntity, LaneDisplay, readRide, replaceRideEntity, Train } from "./ride";
 import type { SavedRideDocument } from "./authoring/document";
 
 export const EditorScene = { create: () => ({ camera: -1, ride: -1, train: -1, path: -1, grid: -1 }) };
@@ -112,11 +113,12 @@ export function liveRideStartup(initial: () => SavedRideDocument | undefined, la
 }
 
 /** The retained editor scene: integrated motion, frame ticks, a box train and an orbit camera. */
-export function editorWorld(initialRide?: () => SavedRideDocument): Plugin {
+export function editorWorld(initialRide?: () => SavedRideDocument, ranges: DisplayRanges = {}): Plugin {
     return {
         name: "KexEditView", dependencies: [PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin],
         systems: [FinishOpeningOrbit],
         initialize(world) {
+            world.resource(LaneDisplay).ranges = ranges;
             const scene = world.resource(EditorScene);
             const ambient = world.resource(GlobalAmbientLight);
             ambient.color = 0xd8e4ff;
