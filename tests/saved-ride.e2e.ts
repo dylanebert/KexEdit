@@ -65,7 +65,10 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     // A computed background can be correct while a covering layer tints the rendered line.
     const painted = await samplePixels(page, holdSamples.flatMap(({ x, y }) => [-1, 0, 1].map(dy => ({ x, y: y + dy }))));
     for (const [i, { rgb }] of holdSamples.entries()) expect(painted.slice(3 * i, 3 * i + 3)).toContainEqual(rgb);
-    await expect(surface.locator('[data-lane="3"] .timeline-span')).toHaveCount(0);
+    const free = surface.locator('[data-lane="3"] [data-kind="free"]');
+    await expect(free).toHaveText("Free");
+    await expect(free).toHaveAttribute("data-end", "650");
+    await expect(surface.locator('[data-lane="3"] [data-quantity="speedMps"]')).toHaveCount(0);
     const bounds = (await surface.boundingBox())!;
     const first = (await pitch.first().boundingBox())!;
     const second = (await pitch.last().boundingBox())!;
@@ -116,7 +119,8 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     await capture(page, "first-drop-selected");
 
     await open(fixture);
-    await expect(surface.locator('[data-region="timeline-lane"] .timeline-span')).toHaveCount(0);
+    await expect(surface.locator('[data-lane="0"] .timeline-span')).toHaveCount(3);
+    await expect(surface.locator('[data-lane="0"] [data-start="20"][data-end="50"]')).toHaveAttribute("data-quantity", "pitchRadPerMeter");
     await expect(ruler).toHaveAttribute("aria-valuenow", "0");
     const driven = JSON.parse(readFileSync(drop, "utf8"));
     driven.energy = { kind: "driven", target: 10, accel: 1 };
@@ -194,6 +198,15 @@ test("open saved v4 on the ordinary page and reopen a replacement at the same fi
         expect(solve()).toMatchObject({ endReason: baseline.endReason, endTick: baseline.endTick });
         await expect(ruler).toHaveAttribute("aria-valuemax", "75");
         await expect(deadTail).toHaveCount(0);
+        const spans = (lane: number) => page.locator(`[data-lane="${lane}"] .timeline-span`);
+        for (const lane of [0, 1, 2]) {
+            await expect(spans(lane)).toHaveCount(3);
+            expect(await spans(lane).evaluateAll(elements => elements.map(e => [e.getAttribute("data-start"), e.getAttribute("data-end")]))).toEqual([
+                ["0", "20"], ["20", "50"], ["50", "75"],
+            ]);
+        }
+        await expect(spans(3)).toHaveCount(1);
+        await capture(page, "legacy-v4");
         await page.keyboard.press("End");
         await expect(ruler).toHaveAttribute("aria-valuenow", "75");
 
@@ -213,6 +226,26 @@ test("open saved v4 on the ordinary page and reopen a replacement at the same fi
         await expect(page.evaluate(() => window.kexedit!.openRide("{}"))).rejects.toThrow();
         await expect(ruler).toHaveAttribute("aria-valuenow", "75");
         await expect(deadTail).toBeVisible();
+
+        const rate = { start: 0, end: 75, values: Array<number>(75).fill(0) };
+        const sampledRide = { version: 6, length: 75, initial: replacement.initial, constants: replacement.constants, lanes: {
+            pitch: [{ ...rate, quantity: "pitchRadPerSecond", values: rate.values.map((_, i) => i / 1000) }],
+            yaw: [{ ...rate, quantity: "yawRadPerSecond" }], roll: [{ ...rate, quantity: "rollRadPerSecond" }],
+            speed: [{ start: 0, end: 75, quantity: "free" }],
+        } };
+        writeFileSync(saved, JSON.stringify(sampledRide));
+        const v6 = await page.evaluate(text => window.kexedit!.openRide(text), readFileSync(saved, "utf8"));
+        expect(v6).toEqual({ version: 6, length: 75, endReason: "complete", endTick: 75 });
+        expect(solve()).toMatchObject({ endReason: v6.endReason, endTick: v6.endTick });
+        await expect(deadTail).toHaveCount(0);
+        for (const lane of [0, 1, 2]) {
+            await expect(spans(lane)).toHaveCount(1);
+            await expect(spans(lane)).toHaveAttribute("data-kind", "sampled");
+            await expect(spans(lane).locator("polyline")).toHaveAttribute("points", /74\.5,/);
+        }
+        await expect(spans(3)).toHaveText("Free");
+        await capture(page, "sampled-v6");
+        await expect(ruler).toHaveAttribute("aria-valuenow", "0");
         expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);
     } finally {
         rmSync(dir, { recursive: true, force: true });

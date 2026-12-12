@@ -3,15 +3,45 @@ import { GridPlugin } from "@dylanebert/shallot-grid";
 import { OrbitPlugin } from "@dylanebert/shallot/extras";
 import { expect, test } from "bun:test";
 import { PresentationPlugin } from "./presentation";
-import { TransportObservationPlugin } from "./transport";
+import { createTransport, TransportObservationPlugin } from "./transport";
 import straight from "./authoring/straight.ride.json";
-import { resolveRide, validateRide, type RideDocument } from "./authoring/document";
+import { resolveRide, validateRide, type RideDocument, type SavedRideDocument } from "./authoring/document";
 import { withHeldKey } from "./testing/legacy-ride";
 import { createRideEntity, readRide } from "./ride";
-import { EditorScene, editorWorld, liveRideStartup } from "./world";
+import { EditorScene, editorWorld, liveRideStartup, projectRideDocument } from "./world";
 
 test("the editor composes the published grid, orbit and integrated path plugins", () => {
     expect(editorWorld().dependencies).toEqual([PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin]);
+});
+
+test("uncovered prescriptions cannot mount or replace an editor ride", () => {
+    const world = new World();
+    try {
+        const initial = validateRide(straight);
+        const missing: SavedRideDocument = { version: 5, initial: initial.initial, constants: initial.constants,
+            length: 20, initialLanes: { pitch: { quantity: "normalG", value: 1 } }, transitions: [], energy: { kind: "free" } };
+        const scene = world.resource(EditorScene);
+        expect(() => projectRideDocument(world, missing)).toThrow("unsupported lane combination");
+        expect(scene.ride).toBe(-1);
+        expect(() => editorWorld(() => missing).initialize!(world)).toThrow("unsupported lane combination");
+        expect(scene.ride).toBe(-1);
+        const raw = resolveRide(initial);
+        expect(() => editorWorld(() => raw as unknown as SavedRideDocument).initialize!(world)).toThrow("unsupported version");
+        expect(scene.ride).toBe(-1);
+        const transport = createTransport();
+        transport.bind(world);
+        expect(transport.snapshot()).toBeNull();
+
+        scene.ride = createRideEntity(world, initial);
+        transport.scrub(0);
+        const lanes = transport.snapshot()!.lanes;
+        expect(lanes.map(row => row.length)).toEqual([1, 1, 1, 1]);
+        const before = readRide(world, scene.ride).ride;
+        expect(() => projectRideDocument(world, missing)).toThrow("unsupported lane combination");
+        expect(readRide(world, scene.ride).ride).toBe(before);
+        transport.scrub(0);
+        expect(transport.snapshot()!.lanes).toBe(lanes);
+    } finally { world.dispose(); }
 });
 
 test("a snapshot arriving during warmup is projected before simulation and the first draw", () => {
@@ -21,7 +51,7 @@ test("a snapshot arriving during warmup is projected before simulation and the f
     let active = true;
     let apply: ((document: RideDocument) => void) | undefined;
     const scene = world.resource(EditorScene);
-    scene.ride = createRideEntity(world, resolveRide(initial));
+    scene.ride = createRideEntity(world, initial);
     world.addSystem(liveRideStartup(() => initial, () => latest, project => { apply = project; },
         () => active, error => { throw error; }));
     const observed: number[] = [];

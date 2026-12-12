@@ -10,8 +10,7 @@ import { PathGeometry, pathGizmo } from "./path/view";
 import { PresentationPlugin, TrainAppearance } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
 import { createRideEntity, readRide, replaceRideEntity, Train } from "./ride";
-import { type RideDocument, type SavedRideDocument, resolveRide } from "./authoring/document";
-import type { RideSource } from "./trajectory/ride";
+import type { SavedRideDocument } from "./authoring/document";
 
 export const EditorScene = { create: () => ({ camera: -1, ride: -1, train: -1, path: -1, grid: -1 }) };
 const OpeningOrbit = { create: () => ({ restoreSmoothness: undefined as number | undefined }) };
@@ -32,9 +31,9 @@ function gizmo(world: World, asset: GizmoAsset): number {
     return eid;
 }
 
-function mountRide(world: World, source: RideSource): void {
+function mountRide(world: World, document: SavedRideDocument): void {
     const scene = world.resource(EditorScene);
-    scene.ride = createRideEntity(world, source);
+    scene.ride = createRideEntity(world, document);
     const ride = readRide(world, scene.ride).ride;
     const published = ride?.path();
     const asset = published ? pathGizmo(published.path) : new GizmoAsset();
@@ -53,15 +52,13 @@ function mountRide(world: World, source: RideSource): void {
     world.add(scene.train, MeshMaterial, appearance.normal);
 }
 
-/** Project a validated saved document into the existing scene; presentation updates on the next step. */
+/** Project a saved document into the existing scene; presentation updates on the next step. */
 export function projectRideDocument(world: World, document: SavedRideDocument) {
-    const source = resolveRide(document);
     const scene = world.resource(EditorScene);
     if (scene.ride === -1) {
-        mountRide(world, source);
+        mountRide(world, document);
         frameRide(world);
-    } else replaceRideEntity(world, scene.ride, source);
-    return source.laneSamples;
+    } else replaceRideEntity(world, scene.ride, document);
 }
 
 // Frame the solved prefix once when opening a ride, without disturbing the orbit on live edits.
@@ -94,8 +91,8 @@ function frameRide(world: World) {
 }
 
 /** Bind the newest startup document before the first simulation and draw, after renderer warmup. */
-export function liveRideStartup(initial: () => RideDocument | undefined, latest: () => RideDocument,
-    bind: (apply: (document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) => void, active: () => boolean,
+export function liveRideStartup(initial: () => SavedRideDocument | undefined, latest: () => SavedRideDocument,
+    bind: (apply: (document: SavedRideDocument) => void) => void, active: () => boolean,
     fail: (error: unknown) => void): System {
     let started = false;
     return {
@@ -115,7 +112,7 @@ export function liveRideStartup(initial: () => RideDocument | undefined, latest:
 }
 
 /** The retained editor scene: integrated motion, frame ticks, a box train and an orbit camera. */
-export function editorWorld(initialRide?: () => RideSource): Plugin {
+export function editorWorld(initialRide?: () => SavedRideDocument): Plugin {
     return {
         name: "KexEditView", dependencies: [PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin],
         systems: [FinishOpeningOrbit],

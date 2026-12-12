@@ -24,10 +24,8 @@
     import View from "./View.svelte";
     import { openSavedRide } from "./authoring/document";
     import { hostViewExchange, hostViewPage, hostViewRide } from "./authoring/host-view-route";
-    import { projectLanes, type LaneSpan } from "./timeline/lanes";
     import type { projectRideDocument } from "./world";
 
-    let lanes = $state.raw<LaneSpan[][]>([]);
     let project: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined;
     const hosted = location.pathname === hostViewPage;
     const sessionKey = "kexedit-host-view-session";
@@ -47,8 +45,7 @@
         const text = typeof source === "string" ? source : await source.text();
         if (!project || selected !== selection) throw new Error("Ride open was superseded");
         const document = openSavedRide(text);
-        const samples = project(document);
-        lanes = document.version === 5 && samples ? projectLanes(document, samples) : [];
+        project(document);
         // Opening starts paused at zero; a followed host edit keeps the person's playback.
         if (rewind) transport.setPlaying(false);
         transport.scrub(rewind ? 0 : transport.snapshot()!.playhead);
@@ -185,7 +182,7 @@
         <View onProject={(apply) => (project = apply)} onCapability={(outcome) => (capability = outcome)} onReady={viewReady} />
     </Panel>
     <Panel title="Timeline" region="timeline">
-        <Timeline {lanes} />
+        <Timeline />
     </Panel>
 </main>
 

@@ -1,13 +1,14 @@
 import { type Quat, UNIT_TOLERANCE, type Vec3 } from "../path/path";
-import type { EnergyIntent, Intent } from "../trajectory/policies";
+import type { EnergyIntent } from "../trajectory/policies";
 import { evaluateRide, type RideSource } from "../trajectory/ride";
 import type { RideConstants } from "../trajectory/trajectory";
 import { bodyRates, type BodyRateSpan } from "./body-rates";
-import { type ConstantSpan, resolveConstantSpan } from "./constant-span";
+import type { ConstantSpan } from "./constant-span";
 import { forces, type ForceSpan } from "./forces";
 import { geometry, type GeometryParameters } from "./geometry";
 import { checkJsonMembers } from "./json-members";
-import { resolveLaneIntent } from "./lane-resolution";
+import { checkShapedLanes, laneNames, type Lane, type PrescriptionLanes, type Region, resolvePrescriptions,
+    type SampledLanes, sampledQuantities } from "./prescriptions";
 import { builtInShapes } from "./shape-definitions";
 import { evaluateLanes, type LaneValues, quantities, type ShapedTransition } from "./shaped-transitions";
 
@@ -108,7 +109,9 @@ export type LaneDocument = RideState & {
     transitions: ShapedTransition[];
     energy: EnergyIntent;
 };
-export type SavedRideDocument = RideDocument | BodyRateDocument | HandoffDocument | LaneDocument;
+/** Manual per-tick prescriptions at 100 Hz. Every lane covers [0, length). */
+export type SampledDocument = RideState & { version: 6; length: number; lanes: SampledLanes };
+export type SavedRideDocument = RideDocument | BodyRateDocument | HandoffDocument | LaneDocument | SampledDocument;
 
 function invalid(field: string, message: string): never {
     throw new Error(`ride document ${field}: ${message}`);
@@ -452,20 +455,69 @@ function parseRide(text: string): unknown {
     }
 }
 
+function readSampledDocument(value: unknown): SampledDocument {
+    const doc = fields(value, "root", ["version", "initial", "constants", "length", "lanes"]);
+    const state = readState(doc);
+    const length = tick(doc.length, "length");
+    if (length === 0) invalid("length", "expected a positive tick length");
+    const source = fields(doc.lanes, "lanes", laneNames);
+    function readLane<L extends Lane>(lane: L): SampledLanes[L] {
+        const regions = source[lane];
+        if (!Array.isArray(regions)) invalid(`lanes.${lane}`, "expected an array");
+        let cursor = 0;
+        const canonical = Array.from(regions, (item, i) => {
+            const path = `lanes.${lane}[${i}]`;
+            const { quantity } = object(item, path);
+            if (!(sampledQuantities[lane] as readonly unknown[]).includes(quantity)) {
+                invalid(`${path}.quantity`, `expected ${sampledQuantities[lane].join(", ")}`);
+            }
+            const bounds = ["start", "end", "quantity"];
+            const region = fields(item, path, quantity === "free" ? bounds :
+                [...bounds, "values", ...(lane === "speed" ? ["accelerationLimit"] : [])]);
+            const start = tick(region.start, `${path}.start`);
+            const end = tick(region.end, `${path}.end`);
+            if (start !== cursor) invalid(`${path}.start`, `expected contiguous coverage starting at tick ${cursor}`);
+            if (end <= start || end > length) invalid(`${path}.end`, "expected end after start and at most length");
+            cursor = end;
+            if (quantity === "free") return { start, end, quantity };
+            const values = tuple(region.values, end - start, `${path}.values`);
+            if (lane !== "speed") return { start, end, quantity, values };
+            const limit = (value: unknown, field: string) => {
+                const n = finite(value, field);
+                if (n < 0) invalid(field, "acceleration limit must be nonnegative");
+                return n;
+            };
+            const at = `${path}.accelerationLimit`;
+            const raw = region.accelerationLimit;
+            const accelerationLimit = Array.isArray(raw)
+                ? tuple(raw, end - start, at).map((n, i) => limit(n, `${at}[${i}]`))
+                : limit(raw, at);
+            return { start, end, quantity, values, accelerationLimit };
+        });
+        if (cursor !== length) invalid(`lanes.${lane}`, `missing coverage at tick ${cursor}`);
+        return canonical as SampledLanes[L];
+    }
+    return { version: 6, ...state, length, lanes: {
+        pitch: readLane("pitch"), yaw: readLane("yaw"), roll: readLane("roll"), speed: readLane("speed"),
+    } };
+}
+
 function validateSavedRide(value: unknown): SavedRideDocument {
     switch (object(value, "root").version) {
         case 1: case 2: return validateRide(value);
         case 3: return readBodyRateDocument(value);
         case 4: return readHandoffDocument(value);
         case 5: return readLaneDocument(value);
-        default: return invalid("version", "unsupported version; expected 1, 2, 3, 4 or 5");
+        case 6: return readSampledDocument(value);
+        default: return invalid("version", "unsupported version; expected 1, 2, 3, 4, 5 or 6");
     }
 }
 
 /** Open a saved document for headless evaluation, without running motion policies. */
 export function openSavedRide(text: string): SavedRideDocument {
     const value = parseRide(text);
-    if (object(value, "root").version === 5) {
+    const { version } = object(value, "root");
+    if (version === 5 || version === 6) {
         checkJsonMembers(text, path => invalid(path, "duplicate JSON member"));
     }
     return validateSavedRide(value);
@@ -582,39 +634,120 @@ function prescribedAt(document: RideDocument, property: TransitionProperty, time
     return sampler(transitionKeys(document, span, property))(time);
 }
 
-/** Resolve a validated document to one policy intent per tick, retaining any sampled lane prescriptions. */
-export function resolveRide(document: SavedRideDocument): RideSource & { laneSamples?: LaneValues[] } {
-    if (document.version === 3) {
-        const { span, energy, initial, constants } = document;
-        return resolveConstantSpan(bodyRates, span, { initial: { ...initial, distance: 0 }, constants, rate: RATE, energy });
+function energyRegion(start: number, end: number, energy: EnergyIntent): Region<"speed"> {
+    return energy.kind === "free" ? { start, end, quantity: "free" }
+        : { start, end, quantity: "speedMps", value: energy.target, accelerationLimit: energy.accel };
+}
+
+function samplesBetween(start: number, end: number, sample: (tick: number) => number): number[] {
+    return Array.from({ length: end - start }, (_, i) => sample(start + i));
+}
+
+// Keep authored transition edges even when the values on both sides are equal.
+function regionsBetween(start: number, end: number, transitions: readonly { start: number; end: number }[]) {
+    const regions: { start: number; end: number; transition: boolean }[] = [];
+    let cursor = start;
+    for (const span of transitions) {
+        if (span.start < start || span.end > end) continue;
+        if (cursor < span.start) regions.push({ start: cursor, end: span.start, transition: false });
+        regions.push({ start: span.start, end: span.end, transition: true });
+        cursor = span.end;
     }
-    const source = { initial: { ...document.initial, distance: 0 }, constants: document.constants, rate: RATE };
+    if (cursor < end) regions.push({ start: cursor, end, transition: false });
+    return regions;
+}
+
+function legacyRegions(document: RideDocument, span: RideSpan, parameter: Parameter) {
+    const keys = parameter === "target" || parameter === "roll" ? transitionKeys(document, span, parameter) : span[parameter];
+    const sample = sampler(keys);
+    // The Speed prescription changes at both target and acceleration-limit keys.
+    const limitKeys = parameter === "target" ? span.accel : [];
+    let limit = 0;
+    return keys.flatMap((key, i) => {
+        let start = key.tick;
+        const next = keys[i + 1];
+        const end = next?.tick ?? span.end;
+        // An end key shapes the previous interval but never owns a tick.
+        if (start === end) return [];
+        const region = (end: number) => ({ start, end, ...(key.ease === "hold" || !next ? { value: key.value }
+            : { values: samplesBetween(start, end, sample), transition: true as const }) });
+        const regions: ReturnType<typeof region>[] = [];
+        while (limitKeys[limit]?.tick <= start) limit++;
+        while (limitKeys[limit]?.tick < end) {
+            const edge = limitKeys[limit++].tick;
+            regions.push(region(edge));
+            start = edge;
+        }
+        regions.push(region(end));
+        return regions;
+    });
+}
+
+/** Read the authoritative lane regions without solving motion. */
+export function readPrescriptions(input: SavedRideDocument): { length: number; lanes: PrescriptionLanes } {
+    const document = validateSavedRide(input);
+    if (document.version === 6) return document;
     if (document.version === 5) {
         const { length, transitions, initialLanes, energy } = document;
-        const laneSamples = evaluateLanes(length, transitions, builtInShapes, initialLanes);
-        const intents = laneSamples.map((lanes, tick) => resolveLaneIntent(tick, lanes, energy));
-        return { ...source, length, intents, laneSamples };
+        checkShapedLanes(0, initialLanes);
+        const samples = evaluateLanes(length, transitions, builtInShapes, initialLanes);
+        const regions = <L extends "pitch" | "yaw" | "roll", Q extends string>(lane: L, quantity: Q) =>
+            regionsBetween(0, length, transitions.filter(span => span.lane === lane)).map(({ start, end, transition }) => ({
+                start, end, quantity, ...(transition ? { transition: true as const,
+                    values: samplesBetween(start, end, tick => samples[tick][lane]!.value) }
+                    : { value: samples[start][lane]!.value }),
+            }));
+        return { length, lanes: {
+            pitch: regions("pitch", "normalG"), yaw: regions("yaw", "lateralG"), roll: regions("roll", "rollRadPerSecond"),
+            speed: [energyRegion(0, length, energy)],
+        } };
     }
-    const intents: Intent[] = [];
+    if (document.version === 3) {
+        const { start, end, parameters: p } = document.span;
+        return { length: end, lanes: {
+            pitch: [{ start, end, quantity: "pitchRadPerSecond", value: p.pitchRadPerSecond }],
+            yaw: [{ start, end, quantity: "yawRadPerSecond", value: p.yawRadPerSecond }],
+            roll: [{ start, end, quantity: "rollRadPerSecond", value: p.rollRadPerSecond }],
+            speed: [energyRegion(start, end, document.energy)],
+        } };
+    }
+    const lanes: { [L in Lane]: Region<L>[] } = { pitch: [], yaw: [], roll: [], speed: [] };
+    const length = document.spans.at(-1)!.end;
     if (document.version === 4) {
         for (const span of document.spans) {
-            const shape = span.definition === forces.id ? forces.resolve(span.parameters) : geometry.resolve(span.parameters);
-            const intent = { shape, energy: document.energy };
-            for (let tick = span.start; tick < span.end; tick++) intents.push(intent);
+            const { start, end } = span;
+            if (span.definition === forces.id) {
+                const p = span.parameters;
+                lanes.pitch.push({ start, end, quantity: "normalG", value: p.normalG });
+                lanes.yaw.push({ start, end, quantity: "lateralG", value: p.lateralG });
+                lanes.roll.push({ start, end, quantity: "rollRadPerSecond", value: p.rollRadPerSecond });
+            } else {
+                const p = span.parameters;
+                lanes.pitch.push({ start, end, quantity: "pitchRadPerMeter", value: p.pitchRadPerMeter });
+                lanes.yaw.push({ start, end, quantity: "yawRadPerMeter", value: p.yawRadPerMeter });
+                lanes.roll.push({ start, end, quantity: "rollRadPerMeter", value: p.rollRadPerMeter });
+            }
         }
-        return { ...source, length: intents.length, intents };
-    }
-    for (const span of document.spans) {
-        const [normal, lateral, roll, target, accel] = parameters.map(name =>
-            sampler(name === "target" || name === "roll" ? transitionKeys(document, span, name) : span[name]));
-        for (let tick = span.start; tick < span.end; tick++) {
-            intents.push({
-                shape: { kind: "forces", normal: normal(tick), lateral: lateral(tick), roll: roll(tick) },
-                energy: { kind: "driven", target: target(tick), accel: accel(tick) },
-            });
+        lanes.speed.push(energyRegion(0, length, document.energy));
+    } else {
+        for (const span of document.spans) {
+            for (const region of legacyRegions(document, span, "normal")) lanes.pitch.push({ ...region, quantity: "normalG" });
+            for (const region of legacyRegions(document, span, "lateral")) lanes.yaw.push({ ...region, quantity: "lateralG" });
+            for (const region of legacyRegions(document, span, "roll")) lanes.roll.push({ ...region, quantity: "rollRadPerSecond" });
+            const accel = sampler(span.accel);
+            for (const region of legacyRegions(document, span, "target")) {
+                lanes.speed.push({ ...region, quantity: "speedMps", accelerationLimit: samplesBetween(region.start, region.end, accel) });
+            }
         }
     }
-    return { ...source, length: intents.length, intents };
+    return { length, lanes };
+}
+
+/** Resolve the same lane regions used for display into one policy intent per tick. */
+export function resolveRide(document: SavedRideDocument): RideSource & { lanes: PrescriptionLanes } {
+    const { length, lanes } = readPrescriptions(document);
+    return { initial: { ...document.initial, distance: 0 }, constants: document.constants, rate: RATE,
+        length, lanes, intents: resolvePrescriptions(length, lanes) };
 }
 
 /** Solve a validated document through the existing scene-free evaluator. */

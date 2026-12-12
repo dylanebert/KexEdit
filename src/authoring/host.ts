@@ -25,7 +25,7 @@ export async function hostRide(ride: string, target: string, view?: { noOpen: bo
     let stopClient: Socket | undefined;
     await withRideWriter(ride, async file => {
         const document = openSavedRide(await readFile(file, "utf8"));
-        if (document.version !== 5) throw new Error("host requires a version 5 ride");
+        if (document.version !== 5 && document.version !== 6) throw new Error("host requires a version 5 or 6 ride");
         const run = rideSession(file, document);
         let queue = Promise.resolve();
         let stopping = false;

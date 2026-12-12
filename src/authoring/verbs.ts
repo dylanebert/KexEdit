@@ -1,9 +1,10 @@
 import { mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { feltForces, tickAt, type Trajectory } from "../trajectory/trajectory";
-import { type SavedRideDocument, saveRide, solveRide } from "./document";
+import { readPrescriptions, type SavedRideDocument, saveRide, solveRide } from "./document";
 import { checkJsonMembers } from "./json-members";
 import { applyOps, type RideOp } from "./ops";
+import { laneNames, valueAt } from "./prescriptions";
 import { builtInShapes } from "./shape-definitions";
 import { evaluateLanes } from "./shaped-transitions";
 
@@ -32,7 +33,7 @@ export const usage = `usage: bun run kexedit COMMAND
   capture RIDE --output FILE [--replace] | capture --target SOCKET --output FILE [--replace]
     Write the framed 3D view as a PNG. An existing file is kept unless --replace is passed.
   sample RIDE TICK | sample --target SOCKET TICK
-    Print v5 prescriptions at the center of a tick in [0, length).
+    Print lane prescriptions at a tick in [0, length). V5 prints its shaped lanes at tick centers.
   describe [RIDE | --target SOCKET]
   stop --target SOCKET
 `;
@@ -124,12 +125,24 @@ export function rideSession(file: string, document: SavedRideDocument) {
                 }
                 case "sample": {
                     if (args.length !== 1) break;
-                    if (document.version !== 5) throw new Error("sample requires a version 5 ride");
+                    const projected = document.version === 5 ? undefined : readPrescriptions(document);
+                    const length = projected?.length ?? (document.version === 5 ? document.length : 0);
                     const tick = Number(args[0]);
-                    if (!/^[0-9]+$/.test(args[0]) || !Number.isSafeInteger(tick) || tick >= document.length) {
-                        throw new Error(`sample tick: expected an integer in [0, ${document.length})`);
+                    if (!/^[0-9]+$/.test(args[0]) || !Number.isSafeInteger(tick) || tick >= length) {
+                        throw new Error(`sample tick: expected an integer in [0, ${length})`);
                     }
-                    return json(evaluateLanes(document.length, document.transitions, builtInShapes, document.initialLanes)[tick]);
+                    if (document.version === 5) {
+                        return json(evaluateLanes(length, document.transitions, builtInShapes, document.initialLanes)[tick]);
+                    }
+                    return json(Object.fromEntries(laneNames.map(lane => {
+                        const region = projected!.lanes[lane].find(({ start, end }) => start <= tick && tick < end)!;
+                        if (region.quantity === "free") return [lane, { quantity: "free" }];
+                        const value = valueAt(region, tick);
+                        if (region.quantity !== "speedMps") return [lane, { quantity: region.quantity, value }];
+                        const limit = region.accelerationLimit;
+                        return [lane, { quantity: region.quantity, value,
+                            accelerationLimit: typeof limit === "number" ? limit : limit[tick - region.start] }];
+                    })));
                 }
                 case "apply":
                 case "undo": {

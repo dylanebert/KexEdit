@@ -23,7 +23,7 @@ bun run typecheck       # Svelte diagnostics
 bun src/trajectory/headless.example.ts # scene-free motion
 ```
 
-`bun run kexedit describe` lists the verbs and their arguments. `get` prints the canonical document. `apply` and `undo` edit v5 rides in place; v1–v4 still open and solve. Copy a fixture before editing it:
+`bun run kexedit describe` lists the verbs and their arguments. `get` prints the canonical document. `apply` and `undo` edit v5 rides in place; all saved versions open and solve. Copy a fixture before editing it:
 
 ```bash
 dir=$(mktemp -d)
@@ -35,11 +35,15 @@ bun run kexedit sample "$ride" 0
 bun run kexedit undo "$ride" --ops-file "$dir/inverse.json"
 ```
 
-`apply` prints the inverse op list; `undo` prints the restored document. Both accept op lists as JSON text or via `--ops-file` where an op list argument is required. An op with a mismatched old value refuses the whole edit. `sample` prints v5 lane prescriptions at a tick center in `[0, length)`, without solving. `solve` exits 0 for completion or a physical refusal and prints either verdict on stdout. Input or operation errors exit 1; solve evaluation errors exit 2. Failures print diagnostics on stderr instead of data.
+`apply` prints the inverse op list; `undo` prints the restored document. Both accept op lists as JSON text or via `--ops-file` where an op list argument is required. An op with a mismatched old value refuses the whole edit. `sample` prints lane prescriptions at a tick in `[0, length)`, without solving. For v5 it prints the shaped lanes at tick centers. `solve` exits 0 for completion or a physical refusal and prints either verdict on stdout. Input or operation errors exit 1; solve evaluation errors exit 2. Failures print diagnostics on stderr instead of data.
 
 To share a ride between CLI clients, start `bun run kexedit host "$ride" --target "$dir/ride.sock"` in one shell. In another, replace the ride path with `--target SOCKET`, for example `bun run kexedit get --target "$dir/ride.sock"`. The host writes the ride and keeps undo history in memory; host `undo` takes no inverse argument. It completes one operation before starting another. A client disconnect does not stop it. If a mutation reports `outcome_unknown`, read the current document before deciding what to do; the client does not resend it.
 
 Stop with `bun run kexedit stop --target "$dir/ride.sock"`. The host creates an owner-only socket, refuses existing endpoints and excludes other KexEdit writers for its ride. Do not edit the file out of band while the host owns it. After forced termination, confirm the owner is gone before removing any leftover socket or `RIDE.kexedit-lock` directory.
+
+### Save manual samples
+
+A v6 document contains `version`, `initial`, `constants`, `length`, and `lanes`. Each of `lanes.pitch`, `yaw`, `roll`, and `speed` is an ordered list of regions that covers `[0, length)` without gaps or overlaps. Write one region per authored interval, with `start`, `end`, `quantity`, and one entry in `values` per tick at 100 Hz. For example, a two-tick pitch-rate region is `{"start":0,"end":2,"quantity":"pitchRadPerSecond","values":[0.1,0.2]}`. Rates use local +X, +Y, and −Z for pitch, yaw, and roll, respectively. Use the qualified force, body-rate, or geometric quantity combination. A `speedMps` region gives target speeds and requires `accelerationLimit` in m/s² (one number or one per tick). A `free` region has only `start`, `end`, and `quantity`: it prescribes free motion, not zero speed. Edit v6 samples in the saved JSON and use `get`, `sample`, or `solve` to check the result. A host can serve v6 rides read-only; stop it before editing the file.
 
 ### Watch a hosted ride in the browser
 

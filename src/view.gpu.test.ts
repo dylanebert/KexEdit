@@ -6,21 +6,25 @@ import { openGpuApp } from "@dylanebert/shallot/testing/gpu";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { EditorScene, editorWorld, projectRideDocument } from "./world";
-import { RIDE_CONSTANTS, RIDE_INTENTS, RIDE_RATE, RIDE_START } from "./trajectory/ride.fixture";
+import { RIDE_INTENTS, RIDE_START, SEGMENTS } from "./trajectory/ride.fixture";
 import { openRide } from "./authoring/document";
 import { withHeldKey } from "./testing/legacy-ride";
 import { PathGeometry } from "./path/view";
 import { TrainAppearance } from "./presentation";
 import { readRide } from "./ride";
+import { createTransport } from "./transport";
+
+import { sampledFixture } from "./testing/sampled-ride";
 
 let app: App;
 let pathHandle: number;
 beforeAll(async () => {
-    app = await openGpuApp({ plugins: [editorWorld(() => ({
-        length: RIDE_INTENTS.length, intents: RIDE_INTENTS, initial: RIDE_START, rate: RIDE_RATE, constants: RIDE_CONSTANTS,
-    }))] });
+    app = await openGpuApp({ plugins: [editorWorld(() => sampledFixture(RIDE_INTENTS))] });
     console.info("KexEdit Dawn adapter", app.world.gpu.adapter);
     const scene = app.world.resource(EditorScene);
+    const transport = createTransport();
+    transport.bind(app.world);
+    expect(transport.snapshot()!.lanes.map(row => row.length)).toEqual(Array(4).fill(SEGMENTS.length));
     pathHandle = app.world.storage(Gizmo).handle.get(scene.path);
     expect(app.world.has(scene.grid, Grid)).toBe(true);
     expect(app.world.has(scene.grid, MeshInstance)).toBe(false);

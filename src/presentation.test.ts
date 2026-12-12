@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { MotionPlugin } from "./playback";
 import { TrainAppearance, TrainAppearanceSystem } from "./presentation";
 import { createRideEntity, Train } from "./ride";
-import { RIDE_CONSTANTS, RIDE_START } from "./trajectory/ride.fixture";
+import { straightRates } from "./testing/sampled-ride";
 
 async function appearanceWorld() {
     const app = await createApp({ defaults: false, plugins: [MotionPlugin, {
@@ -16,11 +16,7 @@ async function appearanceWorld() {
 }
 
 function ride(world: Awaited<ReturnType<typeof appearanceWorld>>["world"]) {
-    return createRideEntity(world, { length: 1, rate: 100, constants: RIDE_CONSTANTS,
-        initial: { ...RIDE_START, speed: 2 },
-        intents: [{ shape: { kind: "rates", omega: [0, 0, 0] },
-            energy: { kind: "driven", target: 2, accel: 1 } }],
-    });
+    return createRideEntity(world, straightRates(1));
 }
 
 test("appearance skips a live ride reference without execution memory", async () => {

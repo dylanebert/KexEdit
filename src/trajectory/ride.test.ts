@@ -2,6 +2,7 @@ import { World } from "@dylanebert/shallot/ecs";
 import { test } from "bun:test";
 import { rotate } from "../path/path";
 import { createRideEntity, readRide } from "../ride";
+import { sampledFixture } from "../testing/sampled-ride";
 import { FORCE_FLOOR, run } from "./policies";
 import {
     ride,
@@ -45,13 +46,7 @@ test(
     "the ride entity infers length from a complete trajectory or loses the refusal end state",
     () => {
         const state = new World();
-        const eid = createRideEntity(state, {
-            length: RIDE_INTENTS.length,
-            intents: RIDE_INTENTS,
-            initial: RIDE_START,
-            rate: RIDE_RATE,
-            constants: RIDE_CONSTANTS,
-        });
+        const eid = createRideEntity(state, sampledFixture(RIDE_INTENTS));
         const record = readRide(state, eid);
         if (
             record.header.length !== RIDE_INTENTS.length ||
@@ -69,13 +64,7 @@ test(
     "a stalled ride truncates its authored length or drops the structured energy refusal",
     () => {
         const state = new World();
-        const eid = createRideEntity(state, {
-            length: RIDE_INTENTS_STALLED.length,
-            intents: RIDE_INTENTS_STALLED,
-            initial: RIDE_START,
-            rate: RIDE_RATE,
-            constants: RIDE_CONSTANTS,
-        });
+        const eid = createRideEntity(state, sampledFixture(RIDE_INTENTS_STALLED));
         const record = readRide(state, eid);
         if (record.header.endReason !== "stalled" || !(record.header.endTick < record.header.length)) {
             throw new Error(`header ${JSON.stringify(record.header)}`);

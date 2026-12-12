@@ -1,7 +1,9 @@
 import { component, entity, f32, type Plugin, type World, u8, u32 } from "@dylanebert/shallot";
 import type { Ride as ExecutionRide } from "./trajectory/execution";
 import type { Refusal } from "./trajectory/policies";
-import { evaluateRide, type RideSource } from "./trajectory/ride";
+import { evaluateRide } from "./trajectory/ride";
+import { resolveRide, type SavedRideDocument } from "./authoring/document";
+import { type LaneSpan, projectLanes } from "./timeline/lanes";
 import type { TransportValue } from "./trajectory/transport";
 import { END_REASONS, type EndReason, type Trajectory } from "./trajectory/trajectory";
 
@@ -16,7 +18,7 @@ export const Transport = component("KexEditTransport", {
 export const Train = component("KexEditTrain", { ride: entity, offset: f32 });
 
 type Evaluation = ReturnType<typeof evaluateRide>;
-type RideRecord = { refusal?: Refusal } & (
+type RideRecord = { refusal?: Refusal; lanes: LaneSpan[][] } & (
     { ride: ExecutionRide } | { ride?: undefined; trajectory: Trajectory }
 );
 
@@ -34,33 +36,38 @@ export interface RideHeaderValue {
 
 export interface RideEntity {
     eid: number; header: RideHeaderValue; transport: TransportValue;
-    ride?: ExecutionRide; trajectory: Trajectory; refusal?: Refusal;
+    ride?: ExecutionRide; trajectory: Trajectory; refusal?: Refusal; lanes: LaneSpan[][];
 }
 
-/** March named motion intents and attach their execution and last-good prefix to an entity. */
-export function createRideEntity(world: World, source: RideSource): number {
-    const evaluation = evaluateRide(source);
+function evaluateDocument(document: SavedRideDocument) {
+    const source = resolveRide(document);
+    return { ...evaluateRide(source), lanes: projectLanes(source.lanes) };
+}
+
+/** Attach a document's lane projection and last-good execution to a new entity. */
+export function createRideEntity(world: World, document: SavedRideDocument): number {
+    const evaluation = evaluateDocument(document);
     const eid = world.create();
-    attachEvaluation(world, eid, source, evaluation);
+    attachEvaluation(world, eid, evaluation);
     world.add(eid, Transport);
     return eid;
 }
 
 /** Evaluate before replacing motion so errors leave the retained ride and transport intact. */
-export function replaceRideEntity(world: World, eid: number, source: RideSource): void {
+export function replaceRideEntity(world: World, eid: number, document: SavedRideDocument): void {
     if (!world.exists(eid) || !world.has(eid, RideHeader) || !world.has(eid, Transport))
         throw new Error(`ride ${eid}: expected a live ride with transport`);
-    attachEvaluation(world, eid, source, evaluateRide(source));
+    attachEvaluation(world, eid, evaluateDocument(document));
 }
 
-function attachEvaluation(world: World, eid: number, source: RideSource, evaluation: Evaluation): void {
-    const { ride, trajectory, refusal } = evaluation;
+function attachEvaluation(world: World, eid: number, evaluation: Evaluation & { lanes: LaneSpan[][] }): void {
+    const { ride, trajectory, refusal, length, lanes } = evaluation;
     world.add(eid, RideHeader, {
-        length: source.length, count: trajectory.header.count, rate: source.rate,
+        length, count: trajectory.header.count, rate: trajectory.header.rate,
         endReason: END_REASONS.indexOf(trajectory.header.endReason), endTick: trajectory.header.endTick,
         generation: ride?.generation() ?? 0,
     });
-    world.resource(RideExecutions).set(eid, ride ? { ride, refusal } : { trajectory, refusal });
+    world.resource(RideExecutions).set(eid, ride ? { ride, refusal, lanes } : { trajectory, refusal, lanes });
 }
 
 export function readRide(world: World, eid: number): RideEntity {
@@ -76,6 +83,7 @@ export function readRide(world: World, eid: number): RideEntity {
             endReason, endTick: h.endTick.get(eid), generation: h.generation.get(eid) },
         transport: { playhead: t.playhead.get(eid), playing: t.playing.get(eid) !== 0,
             rate: t.rate.get(eid), loop: t.loop.get(eid) !== 0 },
-        ride: record.ride, trajectory: record.ride ? record.ride.trajectory() : record.trajectory, refusal: record.refusal,
+        ride: record.ride, trajectory: record.ride ? record.ride.trajectory() : record.trajectory,
+        refusal: record.refusal, lanes: record.lanes,
     };
 }

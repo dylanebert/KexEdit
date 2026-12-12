@@ -9,18 +9,15 @@ import { createRideEntity, readRide, RideExecutions, Train } from "./ride";
 import { openRide } from "./authoring/document";
 import { withHeldKey } from "./testing/legacy-ride";
 import { EditorScene, projectRideDocument } from "./world";
-import { RIDE_CONSTANTS, RIDE_INTENTS_STALLED, RIDE_RATE, RIDE_START } from "./trajectory/ride.fixture";
+import { sampledFixture, straightRates } from "./testing/sampled-ride";
+import { RIDE_INTENTS_STALLED, RIDE_START } from "./trajectory/ride.fixture";
 
 async function straightEditor(presentation = true) {
     const transport = createTransport();
     let ride = -1, train = -1;
     const app = await createApp({ defaults: false, plugins: [TransportObservationPlugin, { name: "CpuPresentation", components: [MeshMaterial], systems: presentation ? [PathSyncSystem, TrainAppearanceSystem] : [] }, {
         name: "AnalyticStraight", dependencies: [MotionPlugin], initialize(world) {
-            ride = createRideEntity(world, { length: 100, rate: 100, constants: RIDE_CONSTANTS,
-                initial: { ...RIDE_START, speed: 2 },
-                intents: Array.from({ length: 100 }, () => ({ shape: { kind: "rates", omega: [0, 0, 0] },
-                    energy: { kind: "driven", target: 2, accel: 1 } })),
-            });
+            ride = createRideEntity(world, straightRates(100));
             train = world.create();
             world.add(train, Train, { ride, offset: 0 });
             world.add(train, Transform);
@@ -124,8 +121,7 @@ test("a refused ride keeps its authored tail and holds the last good train pose"
     const transport = createTransport();
     const app = await createApp({ defaults: false, plugins: [TransportObservationPlugin, {
         name: "RefusedRide", dependencies: [MotionPlugin], initialize(world) {
-            ride = createRideEntity(world, { length: RIDE_INTENTS_STALLED.length, intents: RIDE_INTENTS_STALLED,
-                initial: RIDE_START, rate: RIDE_RATE, constants: RIDE_CONSTANTS });
+            ride = createRideEntity(world, sampledFixture(RIDE_INTENTS_STALLED));
             train = world.create(); world.add(train, Train, { ride }); world.add(train, Transform);
             transport.bind(world);
         },

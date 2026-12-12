@@ -4,7 +4,6 @@
     import { TRANSPORT_CONTEXT, type EditorTransport, type TransportSnapshot } from "./transport";
     import { curvePreview, laneRows, type LaneSpan } from "./timeline/lanes";
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
-    let { lanes }: { lanes: LaneSpan[][] } = $props();
     let selectedSpan = $state.raw<LaneSpan>();
     let lanePress: { pointerId: number; x: number; y: number; moved: boolean } | undefined;
     const laneClickSlop = 4;
@@ -36,7 +35,7 @@
         middle: boolean;
     };
 
-    let snapshot = $state<TransportSnapshot | null>(transport.snapshot());
+    let snapshot = $state.raw<TransportSnapshot | null>(transport.snapshot());
     let viewport = $state<TimelineViewport | null>(null);
     let viewMode = $state<"fit" | "manual">("fit");
     let surfaceWidth = $state(0);
@@ -361,20 +360,25 @@
             onclick={(event) => {
                 const stationary = event instanceof PointerEvent && lanePress?.pointerId === event.pointerId && !lanePress.moved;
                 lanePress = undefined;
-                if (stationary && event.target instanceof Element && !event.target.closest('button[data-kind="transition"]')) {
+                if (stationary && event.target instanceof Element && !event.target.closest('button.timeline-span')) {
                     selectedSpan = undefined;
                 }
             }}
         >
             {#each laneRows as [, label], lane}
                 <div class="timeline-lane" data-region="timeline-lane" data-lane={lane}>
-                    {#each lanes[lane] ?? [] as span (span)}
+                    {#each snapshot?.lanes[lane] ?? [] as span (span)}
                         {@const rate = snapshot?.headerRate ?? 1}
                         {@const style = snapshot && intervalStyle(span.start / rate, span.end / rate)}
                         {#if style && span.kind === "hold"}
                             <span class="timeline-span" data-kind="hold" data-quantity={span.quantity} {style}
+                                data-start={span.start} data-end={span.end}
+                                class:clipped-start={!!viewport && span.start < viewport.start * rate}
                                 style:--value-y={span.y} aria-hidden="true"></span>
-                        {:else if style && viewport && span.kind === "transition"}
+                        {:else if style && span.kind === "free"}
+                            <span class="timeline-span" data-kind="free" data-quantity="free" {style}
+                                data-start={span.start} data-end={span.end}>Free</span>
+                        {:else if style && viewport && "curve" in span}
                             {@const start = Math.max(span.start, viewport.start * rate)}
                             {@const end = Math.min(span.end, (viewport.start + viewport.span) * rate)}
                             {@const preview = curvePreview(span)}
@@ -384,7 +388,8 @@
                                 tabindex="-1"
                                 data-kind={span.kind}
                                 data-quantity={span.quantity}
-                                aria-label={`${label} transition`}
+                                data-start={span.start} data-end={span.end}
+                                aria-label={`${label} ${span.kind === "transition" ? "transition" : "samples"}`}
                                 class:clipped-start={start > span.start}
                                 class:clipped-end={end < span.end}
                                 aria-pressed={selectedSpan === span}

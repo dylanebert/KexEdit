@@ -384,7 +384,7 @@ canvas {
     z-index: 2;
 }
 
-.timeline-span[data-kind="transition"] {
+.timeline-span:is([data-kind="transition"], [data-kind="sampled"]) {
     --span-header: color-mix(in srgb, var(--span-hue, #928374) 78%, var(--surface-timeline));
     --span-edge: color-mix(in srgb, var(--span-hue, #928374) 70%, var(--surface-timeline));
     inset-block: var(--span-inset);
@@ -403,7 +403,7 @@ canvas {
     --span-edge: var(--span-header);
 }
 
-.timeline-span[data-kind="transition"]::after {
+.timeline-span:is([data-kind="transition"], [data-kind="sampled"])::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -419,7 +419,7 @@ canvas {
 
 /* Leave at least one pixel for the preview when both side edges would crowd it out. */
 @container timeline-span (width < 5px) {
-    .timeline-span[data-kind="transition"]::after {
+    .timeline-span:is([data-kind="transition"], [data-kind="sampled"])::after {
         border-inline: 0;
         box-shadow: none;
     }
@@ -459,6 +459,27 @@ canvas {
     background: var(--span-hue, #928374);
     pointer-events: none;
 }
+.timeline-span + .timeline-span[data-kind="hold"]:not(.clipped-start)::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    top: -4px;
+    width: 1px;
+    height: 9px;
+    background: inherit;
+}
+
+.timeline-span[data-kind="free"] {
+    inset-block: var(--span-inset);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-block-start: 1px dashed #928374;
+    color: #bdae93;
+    font-size: 11px;
+    pointer-events: none;
+}
+
 .timeline-span[data-quantity="normalG"] { --span-hue: #83a598; }
 .timeline-span[data-quantity="lateralG"] { --span-hue: #b8bb26; }
 .timeline-span[data-quantity="rollRadPerSecond"] { --span-hue: #fb4934; }

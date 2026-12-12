@@ -31,7 +31,7 @@ test("rejects duplicate v5 members at their decoded path without changing legacy
 
 // Replace one member at a time, retaining the real fixture everywhere else.
 const malformed: [string, string, string][] = [
-    ['"version": 5', '"version": 6', 'version: unsupported version; expected 1, 2, 3, 4 or 5'],
+    ['"version": 5', '"version": 7', 'version: unsupported version; expected 1, 2, 3, 4, 5 or 6'],
     ['"initial": {', '"initial": {"distance": 0,', 'initial.distance: unknown member'],
     ['"mass": 500', '"mass": 0', 'constants.mass: expected a positive number'],
     ['"length": 650', '"length": 0', 'length: expected a positive tick length'],
