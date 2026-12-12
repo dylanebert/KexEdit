@@ -339,7 +339,16 @@
             </div>
         </div>
 
-        <div class="timeline-lanes" data-region="reserved-lanes" aria-label="Timeline lanes">
+        <div
+            class="timeline-lanes"
+            data-region="reserved-lanes"
+            role="presentation"
+            onclick={(event) => {
+                if (event.target instanceof Element && !event.target.closest('button[data-kind="transition"]')) {
+                    selectedSpan = undefined;
+                }
+            }}
+        >
             {#each laneRows as [, label], lane}
                 <div class="timeline-lane" data-region="timeline-lane" data-lane={lane}>
                     {#each lanes[lane] ?? [] as span (span)}
