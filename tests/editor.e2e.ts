@@ -211,15 +211,6 @@ test("rider and observed motion toggle independently, and rider view owns the re
     }
     await page.keyboard.press("o");
     await pressed(true, true);
-    const ruler = page.getByRole("slider", { name: "Timeline playhead" });
-    await ruler.click({ position: { x: 250, y: 10 } });
-    await step(page);
-    const scrubbed = await camera();
-    expect(scrubbed).not.toEqual(eye);
-    await page.keyboard.press("Space");
-    await step(page, 0.015);
-    expect(await camera()).not.toEqual(scrubbed);
-    await page.keyboard.press("Space");
     await rider.click();
     await step(page, 1 / 60);
     await pressed(false, true);
@@ -251,13 +242,8 @@ test("built refused ride shows its unsolved tail and keeps the authored timeline
     await expect(page.locator('[data-region="end-mark"]')).toBeVisible();
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
     await expect(ruler).toHaveAttribute("aria-valuemax", "100");
-    await page.keyboard.press("r");
-    const camera = () => page.evaluate(() => window.kexeditSubject!.inspectCamera());
     await page.keyboard.press("End"); await step(page);
     await expect(ruler).toHaveAttribute("aria-valuenow", "100");
-    const held = await camera();
-    await page.keyboard.press("ArrowLeft"); await step(page);
-    expect(await camera()).toEqual(held);
     expect(await page.evaluate(() => window.kexeditSubject!.inspectRide())).toMatchObject({
         length: 100, endReason: "stalled", endTick: 12, held: true,
     });

@@ -1,4 +1,4 @@
-import { World } from "@dylanebert/shallot";
+import { GlobalTransform, TransformPlugin, World } from "@dylanebert/shallot";
 import { GridPlugin } from "@dylanebert/shallot-grid";
 import { Gizmo, Orbit, OrbitPlugin } from "@dylanebert/shallot/extras";
 import { expect, test } from "bun:test";
@@ -8,11 +8,34 @@ import straight from "./authoring/straight.ride.json";
 import { resolveRide, validateRide, type RideDocument, type SavedRideDocument } from "./authoring/document";
 import { withHeldKey } from "./testing/legacy-ride";
 import { createRideEntity, readRide } from "./ride";
-import { EditorScene, editorWorld, liveRideStartup, projectRideDocument } from "./world";
+import { EditorScene, editorWorld, liveRideStartup, projectRideDocument, toggleRiderView } from "./world";
 import { straightRates } from "./testing/sampled-ride";
+import { TransportSystem } from "./playback";
 
 test("the editor composes the published grid, orbit and integrated path plugins", () => {
     expect(editorWorld().dependencies).toEqual([PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin]);
+});
+
+test("rider camera derives the solved midpoint at a scrubbed fractional playhead without a GPU", () => {
+    const world = new World();
+    try {
+        const editor = editorWorld(() => straightRates(100));
+        editor.initialize!(world);
+        for (const system of [TransportSystem, ...OrbitPlugin.systems!, ...editor.systems!, ...TransformPlugin.systems!]) {
+            world.addSystem(system);
+        }
+        const { camera } = world.resource(EditorScene);
+        const transport = createTransport();
+        transport.bind(world);
+        expect(toggleRiderView(world)).toBe(true);
+        transport.scrub(26.5);
+        world.step(0);
+        // The fixture travels along -Z at 2 m/s, with unrotated local up.
+        const { translation } = world.storage(GlobalTransform);
+        expect(translation.x.get(camera)).toBeCloseTo(0, 5);
+        expect(translation.y.get(camera)).toBeCloseTo(0.30, 5);
+        expect(translation.z.get(camera)).toBeCloseTo(-0.53, 5);
+    } finally { world.dispose(); }
 });
 
 test("editor composition applies a custom train to the first live projection only", () => {
