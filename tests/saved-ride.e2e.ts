@@ -126,6 +126,21 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     await expect(surface.locator('[data-lane="3"] span[data-kind="hold"]')).toHaveCSS("background-color", "rgb(235, 219, 178)");
 });
 
+test("clicking empty timeline space deselects the span without moving the playhead", async ({ page }) => {
+    await page.goto("/");
+    await page.locator('[data-shell-ready="true"]').waitFor();
+    await page.evaluate(text => window.kexedit!.openRide(text), readFileSync("src/authoring/first-drop.ride.json", "utf8"));
+    const span = page.getByRole("button", { name: "Pitch transition" }).first();
+    const ruler = page.getByRole("slider", { name: "Timeline playhead" });
+    await span.click();
+    await expect(span).toHaveAttribute("aria-pressed", "true");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "325");
+
+    await page.locator('[data-lane="3"]').click();
+    await expect(span).toHaveAttribute("aria-pressed", "false");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "325");
+});
+
 test("a one-tick span still paints its quantity header at fit zoom", async ({ page }) => {
     await page.setViewportSize({ width: 1112, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
