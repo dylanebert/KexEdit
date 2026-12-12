@@ -11,7 +11,7 @@
     --timeline-dark-rgb: 20 22 23;
     --timeline-post-end-ground: var(--darker-background-role);
     --timeline-controls-height: 2.5rem;
-    --timeline-lane-height: 2.75rem;
+    --timeline-lane-height: 2.5rem;
     --shell-timeline-height: calc(1px + var(--timeline-controls-height) + var(--timeline-ruler-height) + 4 * var(--timeline-lane-height));
     --timeline-gutter-width: min(7rem, 20vw);
     --timeline-ruler-height: 1.875rem;
