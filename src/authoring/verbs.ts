@@ -4,9 +4,8 @@ import { feltForces, tickAt, type Trajectory } from "../trajectory/trajectory";
 import { readPrescriptions, type SavedRideDocument, saveRide, solveRide } from "./document";
 import { checkJsonMembers } from "./json-members";
 import { applyOps, type RideOp } from "./ops";
-import { laneNames, valueAt } from "./prescriptions";
+import { accelerationLimitAt, laneNames, valueAt } from "./prescriptions";
 import { builtInShapes } from "./shape-definitions";
-import { evaluateLanes } from "./shaped-transitions";
 
 const presets = Object.keys(builtInShapes).filter(id => id !== "bezier").join(", ");
 
@@ -33,7 +32,7 @@ export const usage = `usage: bun run kexedit COMMAND
   capture RIDE --output FILE [--replace] | capture --target SOCKET --output FILE [--replace]
     Write the framed 3D view as a PNG. An existing file is kept unless --replace is passed.
   sample RIDE TICK | sample --target SOCKET TICK
-    Print lane prescriptions at a tick in [0, length). V5 prints its shaped lanes at tick centers.
+    Print all four lane prescriptions at a tick in [0, length). V5 shapes are sampled at tick centers.
   describe [RIDE | --target SOCKET]
   stop --target SOCKET
 `;
@@ -125,23 +124,17 @@ export function rideSession(file: string, document: SavedRideDocument) {
                 }
                 case "sample": {
                     if (args.length !== 1) break;
-                    const projected = document.version === 5 ? undefined : readPrescriptions(document);
-                    const length = projected?.length ?? (document.version === 5 ? document.length : 0);
+                    const { length, lanes } = readPrescriptions(document);
                     const tick = Number(args[0]);
                     if (!/^[0-9]+$/.test(args[0]) || !Number.isSafeInteger(tick) || tick >= length) {
                         throw new Error(`sample tick: expected an integer in [0, ${length})`);
                     }
-                    if (document.version === 5) {
-                        return json(evaluateLanes(length, document.transitions, builtInShapes, document.initialLanes)[tick]);
-                    }
                     return json(Object.fromEntries(laneNames.map(lane => {
-                        const region = projected!.lanes[lane].find(({ start, end }) => start <= tick && tick < end)!;
+                        const region = lanes[lane].find(({ start, end }) => start <= tick && tick < end)!;
                         if (region.quantity === "free") return [lane, { quantity: "free" }];
                         const value = valueAt(region, tick);
                         if (region.quantity !== "speedMps") return [lane, { quantity: region.quantity, value }];
-                        const limit = region.accelerationLimit;
-                        return [lane, { quantity: region.quantity, value,
-                            accelerationLimit: typeof limit === "number" ? limit : limit[tick - region.start] }];
+                        return [lane, { quantity: region.quantity, value, accelerationLimit: accelerationLimitAt(region, tick) }];
                     })));
                 }
                 case "apply":

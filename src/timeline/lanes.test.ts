@@ -49,9 +49,16 @@ test("legacy keys retain half-open hold and interpolation boundaries", () => {
     const span = document.spans[0];
     span.roll = [{ tick: 0, value: 0, ease: "hold" }, { tick: 10, value: 0, ease: "hold" },
         { tick: 20, value: 1, ease: "linear" }, { tick: 30, value: 2, ease: "hold" }];
+    span.accel[0].ease = "linear";
     span.accel.push({ tick: 40, value: 2, ease: "hold" });
     const [, , roll, speed] = projectLanes(readPrescriptions(document).lanes);
     expect(speed.map(({ kind, start, end }) => [kind, start, end])).toEqual([["hold", 0, 40], ["hold", 40, span.end]]);
+    expect(speed[0]).toMatchObject({ limit: { curve: [
+        { tick: 0.5, y: 1 }, ...Array(39).fill(expect.anything()),
+    ] } });
+    const heldSpeed = speed[0];
+    if (heldSpeed.kind !== "hold" || !heldSpeed.limit) throw new Error("expected constrained speed hold");
+    expect(heldSpeed.limit.curve[20]).toEqual({ tick: 20.5, y: 0.5 });
     expect(roll.map(({ kind, start, end }) => [kind, start, end])).toEqual([
         ["hold", 0, 10], ["hold", 10, 20], ["transition", 20, 30], ["hold", 30, span.end],
     ]);
@@ -62,6 +69,7 @@ test("legacy keys retain half-open hold and interpolation boundaries", () => {
 
 test("only driven energy draws a ride-wide target speed hold", () => {
     expect(project({ ...firstDrop, energy: { kind: "driven", target: 10, accel: 1 } })[3]).toEqual([
-        { kind: "hold", quantity: "speedMps", start: 0, end: 650, y: 0.5 },
+        { kind: "hold", quantity: "speedMps", start: 0, end: 650, y: 0.5,
+            limit: { curve: [{ tick: 0.5, y: 0.5 }], label: "Acceleration limit: 1 m/s²" } },
     ]);
 });

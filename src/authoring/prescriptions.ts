@@ -32,6 +32,11 @@ export function valueAt(region: Exclude<Region, FreeRegion>, tick: number): numb
     return "value" in region ? region.value : region.values[tick - region.start];
 }
 
+export function accelerationLimitAt(region: NumericRegion<"speed">, tick: number): number {
+    const limit = region.accelerationLimit;
+    return typeof limit === "number" ? limit : limit[tick - region.start];
+}
+
 /** Jointly dispatch complete lane coverage, without consulting solved motion. */
 export function resolvePrescriptions(length: number, lanes: PrescriptionLanes): Intent[] {
     const indices = [0, 0, 0, 0];
@@ -54,9 +59,8 @@ export function resolvePrescriptions(length: number, lanes: PrescriptionLanes): 
                     : undefined;
         if (!shape) throw new Error(`tick ${tick}: unsupported lane combination (${pitch.quantity}, ${yaw.quantity}, ${roll.quantity})`);
         if (speed.quantity === "free") return { shape, energy: { kind: "free" } };
-        const limit = speed.accelerationLimit;
         return { shape, energy: { kind: "driven", target: valueAt(speed, tick),
-            accel: typeof limit === "number" ? limit : limit[tick - speed.start] } };
+            accel: accelerationLimitAt(speed, tick) } };
     });
 }
 

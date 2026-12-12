@@ -29,7 +29,7 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     await page.locator('[data-shell-ready="true"]').waitFor();
     const open = (path: string) => page.evaluate(text => window.kexedit!.openRide(text), readFileSync(path, "utf8"));
     const labels = page.locator(".timeline-lane-label");
-    await expect(labels).toHaveText(["Pitch", "Yaw", "Roll", "Speed"]);
+    await expect(labels).toHaveText(["Normal", "Lateral", "Roll", "Velocity"]);
     await capture(page, "empty-startup");
     const drop = "src/authoring/first-drop.ride.json";
     expect(await open(drop)).toEqual({ version: 5, length: 650, endReason: "complete", endTick: 650 });
@@ -126,14 +126,16 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     driven.energy = { kind: "driven", target: 10, accel: 1 };
     await page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(driven));
     await expect(pitch.first()).toHaveAttribute("aria-pressed", "false");
-    await expect(surface.locator('[data-lane="3"] span[data-kind="hold"]')).toHaveCSS("background-color", "rgb(235, 219, 178)");
+    const heldSpeed = surface.locator('[data-lane="3"] span[data-kind="hold"]');
+    await expect(heldSpeed.locator('.speed-hold-target')).toHaveCSS("background-color", "rgb(235, 219, 178)");
+    await expect(heldSpeed.getByRole("img", { name: "Acceleration limit: 1 m/s²" })).toBeVisible();
 });
 
 test("clicking empty timeline space deselects the span without moving the playhead", async ({ page }) => {
     await page.goto("/");
     await page.locator('[data-shell-ready="true"]').waitFor();
     await page.evaluate(text => window.kexedit!.openRide(text), readFileSync("src/authoring/first-drop.ride.json", "utf8"));
-    const span = page.getByRole("button", { name: "Pitch transition" }).first();
+    const span = page.getByRole("button", { name: "Normal transition" }).first();
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
     await span.click();
     await expect(span).toHaveAttribute("aria-pressed", "true");
@@ -150,7 +152,7 @@ test("dragging across an empty timeline lane keeps the span selected", async ({ 
     await page.goto("/");
     await page.locator('[data-shell-ready="true"]').waitFor();
     await page.evaluate(text => window.kexedit!.openRide(text), readFileSync("src/authoring/first-drop.ride.json", "utf8"));
-    const span = page.getByRole("button", { name: "Pitch transition" }).first();
+    const span = page.getByRole("button", { name: "Normal transition" }).first();
     await span.click();
     await expect(span).toHaveAttribute("aria-pressed", "true");
 
@@ -244,6 +246,19 @@ test("open saved v4 on the ordinary page and reopen a replacement at the same fi
             await expect(spans(lane).locator("polyline")).toHaveAttribute("points", /74\.5,/);
         }
         await expect(spans(3)).toHaveText("Free");
+        const openWithLimit = async (limits: number[]) => {
+            const driven = { ...sampledRide, lanes: { ...sampledRide.lanes, speed: [{ ...rate,
+                quantity: "speedMps", accelerationLimit: limits, values: rate.values.map(() => 10),
+            }] } };
+            await page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(driven));
+            await expect(spans(3)).toHaveCount(1);
+            const limit = spans(3).getByRole("img", { name: "Acceleration limit: 1–2 m/s²" });
+            await expect(limit).toBeVisible();
+            return limit.locator("polyline").getAttribute("points");
+        };
+        const limits = rate.values.map((_, i) => i < 37 ? 1 : 2);
+        expect(await openWithLimit(limits)).toMatch(/^0,1 /);
+        expect(await openWithLimit(limits.reverse())).toMatch(/^0,0 /);
         await capture(page, "sampled-v6");
         await expect(ruler).toHaveAttribute("aria-valuenow", "0");
         expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);

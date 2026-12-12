@@ -161,12 +161,26 @@ test("sample prints the prescription at the center of the requested tick", async
         const from = index === 0 ? initialLanes.pitch.value : transitions[index - 1].to;
         const sampled = run("sample", file, String(tick));
         expect(sampled.code, sampled.stderr).toBe(0);
-        const { pitch } = JSON.parse(sampled.stdout);
+        const { pitch, speed } = JSON.parse(sampled.stdout);
+        expect(speed).toEqual({ quantity: "free" });
         expect(pitch.quantity).toBe("normalG");
         expect(Math.abs(pitch.value - cubic((tick - start + 0.5) / (end - start), from, c1, c2, to)), `tick ${tick}`)
             .toBeLessThan(1e-12);
     }
 }, 1_000);
+
+test("sample reports a v5 driven target and its acceleration limit", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kexedit-driven-"));
+    try {
+        const file = join(dir, "driven.ride.json");
+        const ride = openSavedRide(await Bun.file(fixture("first-drop")).text());
+        if (ride.version !== 5) throw new Error("expected a v5 first drop");
+        await Bun.write(file, saveRide({ ...ride, energy: { kind: "driven", target: 12, accel: 2 } }));
+        const sampled = run("sample", file, "3");
+        expect(sampled.code, sampled.stderr).toBe(0);
+        expect(JSON.parse(sampled.stdout).speed).toEqual({ quantity: "speedMps", value: 12, accelerationLimit: 2 });
+    } finally { await rm(dir, { recursive: true, force: true }); }
+});
 
 test("the CLI describes current arguments and rejects retired commands", () => {
     const described = run("describe");

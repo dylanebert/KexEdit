@@ -28,6 +28,19 @@ test("sampled lanes survive save/reopen and supply both the march and one previe
     expect([pitch.length, yaw.length, roll.length, speed.length]).toEqual([1, 1, 1, 2]);
     expect(pitch[0]).toMatchObject({ kind: "sampled", start: 0, end: 3,
         curve: [{ tick: 0.5, y: 1 }, { tick: 1.5, y: 0 }, { tick: 2.5, y: expect.closeTo(0.5) }] });
+    const reversed: SampledDocument = { ...document, lanes: { ...document.lanes, speed: [
+        { start: 0, end: 2, quantity: "speedMps", values: [10, 12], accelerationLimit: [20, 1] },
+        { start: 2, end: 3, quantity: "free" },
+    ] } };
+    const reversedRide = resolveRide(reversed);
+    expect(reversedRide.intents.map(intent => intent.energy)).toEqual([
+        { kind: "driven", target: 10, accel: 20 }, { kind: "driven", target: 12, accel: 1 }, { kind: "free" },
+    ]);
+    const reversedSpeed = projectLanes(reversedRide.lanes)[3];
+    expect(reversedSpeed).toHaveLength(speed.length);
+    expect(reversedSpeed[0]).toMatchObject({ curve: [{ tick: 0.5, y: 1 }, { tick: 1.5, y: 0 }] });
+    expect(speed[0]).toMatchObject({ limit: { curve: [{ tick: 0.5, y: 1 }, { tick: 1.5, y: 0 }] } });
+    expect(reversedSpeed[0]).toMatchObject({ limit: { curve: [{ tick: 0.5, y: 0 }, { tick: 1.5, y: 1 }] } });
     expect(speed[1]).toEqual({ kind: "free", quantity: "free", start: 2, end: 3 });
 });
 
