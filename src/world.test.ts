@@ -1,8 +1,8 @@
 import { World } from "@dylanebert/shallot";
 import { GridPlugin } from "@dylanebert/shallot-grid";
-import { OrbitPlugin } from "@dylanebert/shallot/extras";
+import { Gizmo, OrbitPlugin } from "@dylanebert/shallot/extras";
 import { expect, test } from "bun:test";
-import { PresentationPlugin } from "./presentation";
+import { DEFAULT_TRAIN_DISPLAY, PresentationPlugin, TrainCar } from "./presentation";
 import { createTransport, TransportObservationPlugin } from "./transport";
 import straight from "./authoring/straight.ride.json";
 import { resolveRide, validateRide, type RideDocument, type SavedRideDocument } from "./authoring/document";
@@ -12,6 +12,26 @@ import { EditorScene, editorWorld, liveRideStartup, projectRideDocument } from "
 
 test("the editor composes the published grid, orbit and integrated path plugins", () => {
     expect(editorWorld().dependencies).toEqual([PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin]);
+});
+
+test("editor composition applies a custom train to the first live projection only", () => {
+    const world = new World();
+    try {
+        const document = validateRide(straight);
+        const compare = readRide(world, createRideEntity(world, document));
+        const car = { ...DEFAULT_TRAIN_DISPLAY.cars[0], length: 3, wheelbase: 2, offset: [0, -0.8, 0] as const };
+        editorWorld(undefined, {}, { cars: [car], gap: 0 }).initialize!(world);
+        projectRideDocument(world, document);
+        const { cars, ride } = world.resource(EditorScene);
+        expect(cars).toHaveLength(1);
+        const fields = world.storage(TrainCar);
+        expect(fields.station.get(cars[0])).toBe(0);
+        expect(fields.wheelbase.get(cars[0])).toBe(2);
+        expect(fields.y.get(cars[0])).toBeCloseTo(-0.8);
+        expect(world.storage(Gizmo).handle.get(cars[0])).toBeGreaterThan(0);
+        expect(readRide(world, ride).trajectory).toEqual(compare.trajectory);
+        expect(readRide(world, ride).ride!.path()).toEqual(compare.ride!.path());
+    } finally { world.dispose(); }
 });
 
 test("uncovered prescriptions cannot mount or replace an editor ride", () => {

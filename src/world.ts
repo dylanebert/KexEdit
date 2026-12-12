@@ -1,19 +1,19 @@
 import {
-    AlphaMode, Camera, DirectionalLight, GlobalAmbientLight, lookAtRotation,
-    Materials, MeshInstance, MeshMaterial, type Plugin, StandardMaterial, StandardRenderer,
+    Camera, DirectionalLight, GlobalAmbientLight, lookAtRotation, type Plugin, StandardRenderer,
     Transform, type System, type World,
 } from "@dylanebert/shallot";
 import { Gizmo, GizmoAsset, Orbit, OrbitPlugin, registerGizmo } from "@dylanebert/shallot/extras";
 import { Grid, GridPlugin } from "@dylanebert/shallot-grid";
 import { poseAt } from "./path/path";
 import { PathGeometry, pathGizmo } from "./path/view";
-import { PresentationPlugin, TrainAppearance } from "./presentation";
+import { CAR_EDGE_WIDTH, carStations, carWireframe, DEFAULT_TRAIN_DISPLAY, PresentationPlugin, TrainCar, type TrainDisplay } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
 import type { DisplayRanges } from "./timeline/lanes";
-import { createRideEntity, LaneDisplay, readRide, replaceRideEntity, Train } from "./ride";
+import { createRideEntity, LaneDisplay, readRide, replaceRideEntity } from "./ride";
 import type { SavedRideDocument } from "./authoring/document";
 
-export const EditorScene = { create: () => ({ camera: -1, ride: -1, train: -1, path: -1, grid: -1 }) };
+export const EditorScene = { create: () => ({ camera: -1, ride: -1, cars: [] as number[], path: -1, grid: -1 }) };
+const TrainDisplayConfig = { create: () => ({ display: DEFAULT_TRAIN_DISPLAY }) };
 const OpeningOrbit = { create: () => ({ restoreSmoothness: undefined as number | undefined }) };
 const FinishOpeningOrbit: System = {
     name: "KexEditFinishOpeningOrbit", group: "draw", update(world) {
@@ -42,15 +42,17 @@ function mountRide(world: World, document: SavedRideDocument): void {
     world.resource(PathGeometry).set(scene.ride, { asset, ride, generation: published?.generation ?? 0 });
     scene.grid = world.create();
     world.add(scene.grid, Grid);
-    const materials = world.resource(Materials);
-    const appearance = world.resource(TrainAppearance);
-    appearance.normal = materials.add(StandardMaterial({ baseColor: [0.72, 0.4, 0.05, 1], perceptualRoughness: 0.38 }));
-    appearance.held = materials.add(StandardMaterial({ baseColor: [0.72, 0.4, 0.05, 0.34], perceptualRoughness: 0.38 }), { alphaMode: AlphaMode.Blend });
-    scene.train = world.create();
-    world.add(scene.train, Train, { ride: scene.ride, offset: 0 });
-    world.add(scene.train, Transform, { scale: [0.6, 0.4, 1.6] });
-    world.add(scene.train, MeshInstance);
-    world.add(scene.train, MeshMaterial, appearance.normal);
+    const display = world.resource(TrainDisplayConfig).display;
+    const minimumLength = Math.max(0, ...display.cars.map(car => car.wheelbase));
+    scene.cars = carStations(display).map((station, i) => {
+        const car = display.cars[i];
+        const eid = world.create();
+        world.add(eid, Transform);
+        const [x, y, z] = car.offset;
+        world.add(eid, TrainCar, { ride: scene.ride, station, wheelbase: car.wheelbase, x, y, z, minimumLength });
+        world.add(eid, Gizmo, { handle: registerGizmo(world, carWireframe(car)), width: CAR_EDGE_WIDTH, opacity: 0 });
+        return eid;
+    });
 }
 
 /** Project a saved document into the existing scene; presentation updates on the next step. */
@@ -112,13 +114,15 @@ export function liveRideStartup(initial: () => SavedRideDocument | undefined, la
     };
 }
 
-/** The retained editor scene: integrated motion, frame ticks, a box train and an orbit camera. */
-export function editorWorld(initialRide?: () => SavedRideDocument, ranges: DisplayRanges = {}): Plugin {
+/** Compose the retained editor scene. Train dimensions are presentation only, never saved. */
+export function editorWorld(initialRide?: () => SavedRideDocument, ranges: DisplayRanges = {},
+    train: TrainDisplay = DEFAULT_TRAIN_DISPLAY): Plugin {
     return {
         name: "KexEditView", dependencies: [PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin],
         systems: [FinishOpeningOrbit],
         initialize(world) {
             world.resource(LaneDisplay).ranges = ranges;
+            world.resource(TrainDisplayConfig).display = train;
             const scene = world.resource(EditorScene);
             const ambient = world.resource(GlobalAmbientLight);
             ambient.color = 0xd8e4ff;

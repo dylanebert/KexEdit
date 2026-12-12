@@ -167,6 +167,24 @@ export function rotate(q: Quat, v: Vec3): Vec3 {
     ];
 }
 
+/** Interpolate unit orientations along their shortest quaternion arc. */
+export function slerp(p: Quat, q: Quat, u: number): Quat {
+    let dot = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3];
+    const sign = dot < 0 ? -1 : 1;
+    dot *= sign;
+    let a = 1 - u;
+    let b = u * sign;
+    if (dot < 1 - 1e-9) {
+        const theta = Math.acos(dot);
+        const s = Math.sin(theta);
+        a = Math.sin((1 - u) * theta) / s;
+        b = (Math.sin(u * theta) / s) * sign;
+    }
+    const r: Quat = [a * p[0] + b * q[0], a * p[1] + b * q[1], a * p[2] + b * q[2], a * p[3] + b * q[3]];
+    const norm = Math.hypot(r[0], r[1], r[2], r[3]);
+    return [r[0] / norm, r[1] / norm, r[2] / norm, r[3] / norm];
+}
+
 /** The quaternion whose rotation maps local -Z to `forward` and +Y to `up` (orthonormal inputs). */
 export function frameQuat(forward: Vec3, up: Vec3): Quat {
     const zx = -forward[0];

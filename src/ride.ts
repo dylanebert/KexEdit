@@ -1,4 +1,4 @@
-import { component, entity, f32, type Plugin, type World, u8, u32 } from "@dylanebert/shallot";
+import { component, f32, type Plugin, type World, u8, u32 } from "@dylanebert/shallot";
 import type { Ride as ExecutionRide } from "./trajectory/execution";
 import type { Refusal } from "./trajectory/policies";
 import { evaluateRide } from "./trajectory/ride";
@@ -15,7 +15,6 @@ export const RideHeader = component("KexEditRide", {
 export const Transport = component("KexEditTransport", {
     playhead: f32, playing: u8, rate: f32, loop: u8,
 }, { defaults: () => ({ playhead: 0, playing: 0, rate: 1, loop: 1 }) });
-export const Train = component("KexEditTrain", { ride: entity, offset: f32 });
 
 type Evaluation = ReturnType<typeof evaluateRide>;
 type RideRecord = { refusal?: Refusal; lanes: LaneSpan[][] } & (
@@ -28,7 +27,7 @@ export const RideExecutions = { create(world: World) {
     world.onDispose(() => records.clear());
     return records;
 } };
-export const RidePlugin: Plugin = { name: "KexEditRide", components: [RideHeader, Transport, Train] };
+export const RidePlugin: Plugin = { name: "KexEditRide", components: [RideHeader, Transport] };
 
 export interface RideHeaderValue {
     length: number; count: number; rate: number; endReason: EndReason; endTick: number; generation: number;

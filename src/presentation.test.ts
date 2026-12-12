@@ -1,55 +1,65 @@
-import { createApp, MeshMaterial, Transform } from "@dylanebert/shallot";
 import { expect, test } from "bun:test";
-import { MotionPlugin } from "./playback";
-import { TrainAppearance, TrainAppearanceSystem } from "./presentation";
-import { createRideEntity, Train } from "./ride";
-import { straightRates } from "./testing/sampled-ride";
+import { POSE_FLOATS, POSE_LANES, rotate, sampleCurve, type Curve, type Vec3 } from "./path/path";
+import { pathOffsetPose } from "./path/placement";
+import { carStations, carWireframe, DEFAULT_TRAIN_DISPLAY } from "./presentation";
 
-async function appearanceWorld() {
-    const app = await createApp({ defaults: false, plugins: [MotionPlugin, {
-        name: "CpuTrainAppearance", components: [MeshMaterial], systems: [TrainAppearanceSystem],
-    }] });
-    app.world.resource(TrainAppearance).normal = {
-        type: 1, material: 7, alphaMode: 0, alphaCutoff: 0.5, cullMode: 0,
-    };
-    return app;
+function close(actual: Vec3, expected: Vec3) {
+    actual.forEach((value, axis) => expect(value).toBeCloseTo(expected[axis], 5));
 }
 
-function ride(world: Awaited<ReturnType<typeof appearanceWorld>>["world"]) {
-    return createRideEntity(world, straightRates(1));
-}
+const straight = sampleCurve({ length: 2.25, position: s => [0, 0, -s],
+    forward: () => [0, 0, -1], up: () => [0, 1, 0] }, 0.5);
 
-test("appearance skips a live ride reference without execution memory", async () => {
-    const app = await appearanceWorld();
-    try {
-        const invalidRide = app.world.create(), train = app.world.create();
-        app.world.add(train, Train, { ride: invalidRide });
-        app.world.add(train, Transform);
-        app.world.add(train, MeshMaterial, { material: 3 });
-        expect(() => app.world.step(0)).not.toThrow();
-        expect(app.world.storage(MeshMaterial).material.get(train)).toBe(3);
-    } finally { app.dispose(); }
+test("default wireframes use four centered stations at fixed pitch and twelve edges each", () => {
+    const stations = carStations(DEFAULT_TRAIN_DISPLAY);
+    expect(stations).toHaveLength(4);
+    for (const [i, station] of stations.entries()) {
+        expect(station).toBeCloseTo((1.5 - i) * 2.45, 10);
+        const car = DEFAULT_TRAIN_DISPLAY.cars[i];
+        expect(carWireframe(car).segments.count).toBe(12);
+        // Placement is invariant in distance even when the reference travels at launch speed.
+        for (const reference of [0, 0.08, 1.5, 2.25]) {
+            const pose = pathOffsetPose(straight, reference + station, car.wheelbase, car.offset);
+            close(pose.position, [0, -0.5, -(reference + station)]);
+        }
+    }
+    const [long, short] = [{ ...DEFAULT_TRAIN_DISPLAY.cars[0], length: 4 }, DEFAULT_TRAIN_DISPLAY.cars[1]];
+    const [nose, tail] = carStations({ cars: [long, short], gap: 0.25 });
+    expect(nose + long.length / 2).toBeCloseTo(-(tail - short.length / 2), 10);
+    expect(nose - long.length / 2 - (tail + short.length / 2)).toBeCloseTo(0.25, 10);
 });
 
-test("appearance gives a placed train its configured material even without MeshMaterial", async () => {
-    const app = await appearanceWorld();
-    try {
-        const train = app.world.create();
-        app.world.add(train, Train, { ride: ride(app.world) });
-        app.world.add(train, Transform);
-        app.world.step(0);
-        expect(app.world.has(train, MeshMaterial)).toBe(true);
-        expect(app.world.storage(MeshMaterial).material.get(train)).toBe(7);
-    } finally { app.dispose(); }
+const radius = 5;
+const circle: Curve = { length: 5, position: s => [radius * (1 - Math.cos(s / radius)), 0, -radius * Math.sin(s / radius)],
+    forward: s => [Math.sin(s / radius), 0, -Math.cos(s / radius)], up: () => [0, 1, 0] };
+
+test("bend pose blends axle positions and the shortest rotation, then applies local offset", () => {
+    const path = sampleCurve(circle, 0.25);
+    // Antipodal quaternion at the front axle is the same frame, not a long-arc turn.
+    const alternate = { ...path, poses: path.poses.slice() };
+    const axle = 14 * POSE_FLOATS + POSE_LANES.rotation;
+    for (let i = axle; i < axle + 4; i++) alternate.poses[i] *= -1;
+    const pose = pathOffsetPose(alternate, 2.5, 2, [0.3, -0.5, -0.2]);
+    const cos = Math.cos(0.5), sin = Math.sin(0.5), chordRadius = radius * Math.cos(0.2);
+    close(pose.position, [radius - chordRadius * cos + 0.3 * cos + 0.2 * sin,
+        -0.5, -chordRadius * sin + 0.3 * sin - 0.2 * cos]);
+    close(rotate(pose.rotation, [0, 0, -1]), [sin, 0, -cos]);
 });
 
-test("appearance leaves trains without Transform untouched", async () => {
-    const app = await appearanceWorld();
-    try {
-        const train = app.world.create();
-        app.world.add(train, Train, { ride: ride(app.world) });
-        app.world.add(train, MeshMaterial, { material: 3 });
-        app.world.step(0);
-        expect(app.world.storage(MeshMaterial).material.get(train)).toBe(3);
-    } finally { app.dispose(); }
+test("endpoint projection uses each tangent and preserves its frame without extending the path", () => {
+    const path = sampleCurve(circle, 0.3);
+    close(pathOffsetPose(path, -2, 1, [0, 0, 0]).position, [0, 0, 2]);
+    const pose = pathOffsetPose(path, 7, 1, [0, 0, 0]);
+    const tip = circle.position(5), tangent = circle.forward(5);
+    close(pose.position, [tip[0] + 2 * tangent[0], 0, tip[2] + 2 * tangent[2]]);
+    close(rotate(pose.rotation, [0, 0, -1]), tangent);
+    expect(path.header.length).toBe(5);
+
+    const reverse = sampleCurve({ length: 2, position: s => [0, 0, s],
+        forward: () => [0, 0, -1], up: () => [0, 1, 0] }, 0.5);
+    const backing = pathOffsetPose(reverse, 3, 1, [0, 0, 0], [-1, -1]);
+    close(backing.position, [0, 0, 3]);
+    close(rotate(backing.rotation, [0, 0, -1]), [0, 0, -1]);
+    // A terminal reversal can face the same way with travel opposing the last sampled chord.
+    close(pathOffsetPose(reverse, 3, 1, [0, 0, 0], [-1, 1]).position, [0, 0, 1]);
 });

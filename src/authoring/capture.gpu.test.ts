@@ -3,7 +3,7 @@ import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { poseAt, type Quat, rotate, type Vec3 } from "../path/path";
-import { tickAt } from "../trajectory/trajectory";
+import { pathOffsetPose } from "../path/placement";
 import { openSavedRide, solveRide } from "./document";
 
 const cli = join(import.meta.dir, "cli.ts");
@@ -30,7 +30,7 @@ function pixel(point: Vec3, { camera, width, height }: Receipt) {
     return [Math.floor(width / 2 + x * scale), Math.floor(height / 2 - y * scale)];
 }
 
-// At the crest the box hides the chord's end and the grid can supply green pixels.
+// The grid can supply green pixels, so only count them near the trough.
 const pathRadius = 5;
 function hasPathPixel(image: PNG, x: number, y: number, allowGreen: boolean) {
     for (let j = y - pathRadius; j <= y + pathRadius; j++) {
@@ -68,21 +68,24 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
         expect([image.width, image.height]).toEqual([receipt.width, receipt.height]);
 
         const solved = solveRide(openSavedRide(bytes));
-        const [trainX, trainY] = pixel(tickAt(solved.trajectory, 0).position, receipt);
-        expect(trainX).toBeGreaterThan(1);
-        expect(trainY).toBeGreaterThan(1);
-        expect(trainX).toBeLessThan(image.width - 1);
-        expect(trainY).toBeLessThan(image.height - 1);
-        let gold = 0;
-        for (let j = trainY - 1; j <= trainY + 1; j++) {
-            for (let i = trainX - 1; i <= trainX + 1; i++) {
-                const [r, g, b] = image.data.subarray((j * image.width + i) * 4, (j * image.width + i) * 4 + 3);
-                if (r > 80 && g > 0.65 * r && g < 0.9 * r && b < 0.55 * g) gold++;
-            }
-        }
-        expect(gold, `train at (${trainX}, ${trainY})`).toBeGreaterThanOrEqual(5);
-
         const path = solved.ride!.path().path;
+        for (const station of [3.675, 1.225, -1.225, -3.675]) {
+            const { position, rotation } = pathOffsetPose(path, station, 1.8, [0, -0.5, 0]);
+            // Look for the warm longitudinal edges, not a solid pixel at the heartline.
+            let edges = 0;
+            for (const x of [-0.75, 0.75]) for (const y of [-0.675, 0.675]) {
+                const [dx, dy, dz] = rotate(rotation, [x, y, 0]);
+                const [px, py] = pixel([position[0] + dx, position[1] + dy, position[2] + dz], receipt);
+                let warm = false;
+                for (let j = py - 2; j <= py + 2; j++) for (let i = px - 2; i <= px + 2; i++) {
+                    if (i < 0 || i >= image.width || j < 0 || j >= image.height) continue;
+                    const [r, g, b] = image.data.subarray((j * image.width + i) * 4, (j * image.width + i) * 4 + 3);
+                    if (r > 180 && g > 145 && g < 0.92 * r && b < 0.8 * g) warm = true;
+                }
+                if (warm) edges++;
+            }
+            expect(edges, `car at station ${station}`).toBeGreaterThanOrEqual(3);
+        }
         const points = Array.from({ length: path.header.count }, (_, i) => poseAt(path, i).position);
         const crest = points.reduce((high, point) => point[1] > high[1] ? point : high);
         const trough = points.slice(points.indexOf(crest) + 1).reduce((low, point) => point[1] < low[1] ? point : low);

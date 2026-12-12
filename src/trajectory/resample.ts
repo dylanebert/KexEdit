@@ -11,7 +11,7 @@
 // so at curvature κ it departs from the curve by at most κ·spacing²/8, the sagitta. The default is 0.5 m (NoLimits 2's export default; 0.25 m is track-recording
 // practice).
 
-import { PATH_VERSION, type Path, POSE_FLOATS, POSE_LANES, type Quat, readPath, rotate, type Vec3 } from "../path/path";
+import { PATH_VERSION, type Path, POSE_FLOATS, POSE_LANES, type Quat, readPath, rotate, slerp, type Vec3 } from "../path/path";
 import { TICK_FLOATS, TICK_LANES, type Trajectory, readTrajectory } from "./trajectory";
 
 export const DEFAULT_SPACING = 0.5;
@@ -22,23 +22,6 @@ export function chordError(spacing: number, curvature: number): number {
 }
 
 const FORWARD: Vec3 = [0, 0, -1];
-
-function slerp(p: Quat, q: Quat, u: number): Quat {
-    let dot = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3];
-    const sign = dot < 0 ? -1 : 1;
-    dot *= sign;
-    let a = 1 - u;
-    let b = u * sign;
-    if (dot < 1 - 1e-9) {
-        const theta = Math.acos(dot);
-        const s = Math.sin(theta);
-        a = Math.sin((1 - u) * theta) / s;
-        b = (Math.sin(u * theta) / s) * sign;
-    }
-    const r: Quat = [a * p[0] + b * q[0], a * p[1] + b * q[1], a * p[2] + b * q[2], a * p[3] + b * q[3]];
-    const norm = Math.hypot(r[0], r[1], r[2], r[3]);
-    return [r[0] / norm, r[1] / norm, r[2] / norm, r[3] / norm];
-}
 
 /** Resample `trajectory` by arclength at `spacing` m into a validated path. */
 export function resample(trajectory: Trajectory, spacing = DEFAULT_SPACING): Path {

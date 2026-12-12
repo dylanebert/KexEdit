@@ -1,8 +1,8 @@
 import { Gizmo } from "@dylanebert/shallot/extras";
-import { MeshMaterial, Transform, type App } from "@dylanebert/shallot";
+import type { App } from "@dylanebert/shallot";
 import { PathGeometry } from "./path/view";
-import { TrainAppearance } from "./presentation";
-import { RideHeader, Train, readRide } from "./ride";
+import { TrainCar } from "./presentation";
+import { RideHeader, readRide } from "./ride";
 import { EditorScene } from "./world";
 
 /** The built-page subject owns explicit steps; ordinary pages retain the engine's rAF loop. */
@@ -17,17 +17,17 @@ export const pageSubject = typeof location !== "undefined" && new URLSearchParam
         adapter() { return this.app?.world.gpu.adapter; },
         inspectScene() {
             const world = this.app!.world;
-            return { rides: [...world.query([RideHeader])].length, paths: [...world.query([Gizmo])].length,
-                trains: [...world.query([Train])].length };
+            return { rides: [...world.query([RideHeader])].length, paths: world.resource(PathGeometry).size,
+                cars: [...world.query([TrainCar, Gizmo])].length };
         },
         inspectRide() {
             const world = this.app!.world;
             const scene = world.resource(EditorScene);
-            const { endReason, endTick, length } = readRide(world, scene.ride).header;
+            const { header: { endReason, endTick, length }, transport } = readRide(world, scene.ride);
             return { endReason, endTick, length,
                 segments: world.resource(PathGeometry).get(scene.ride)!.asset.segments.count,
-                trainZ: world.storage(Transform).translation.z.get(scene.train),
-                held: world.storage(MeshMaterial).material.get(scene.train) === world.resource(TrainAppearance).held?.material,
+                carOpacities: scene.cars.map(eid => world.storage(Gizmo).opacity.get(eid)),
+                held: endReason !== "complete" && transport.playhead > endTick,
             };
         },
     } : undefined;

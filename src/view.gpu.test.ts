@@ -1,4 +1,4 @@
-import { DirectionalLight, GlobalAmbientLight, Materials, MeshInstance, Tonemapping, type App } from "@dylanebert/shallot";
+import { DirectionalLight, GlobalAmbientLight, MeshInstance, Tonemapping, type App } from "@dylanebert/shallot";
 import { Gizmo, Orbit } from "@dylanebert/shallot/extras";
 import { Grid } from "@dylanebert/shallot-grid";
 import { attachTexture, captureTexture } from "@dylanebert/shallot/rendering";
@@ -10,7 +10,7 @@ import { RIDE_INTENTS, RIDE_START, SEGMENTS } from "./trajectory/ride.fixture";
 import { openRide } from "./authoring/document";
 import { withHeldKey } from "./testing/legacy-ride";
 import { PathGeometry } from "./path/view";
-import { TrainAppearance } from "./presentation";
+import { CAR_EDGE_WIDTH } from "./presentation";
 import { readRide } from "./ride";
 import { createTransport } from "./transport";
 
@@ -18,6 +18,7 @@ import { sampledFixture } from "./testing/sampled-ride";
 
 let app: App;
 let pathHandle: number;
+let carHandles: number[];
 beforeAll(async () => {
     app = await openGpuApp({ plugins: [editorWorld(() => sampledFixture(RIDE_INTENTS))] });
     console.info("KexEdit Dawn adapter", app.world.gpu.adapter);
@@ -25,7 +26,9 @@ beforeAll(async () => {
     const transport = createTransport();
     transport.bind(app.world);
     expect(transport.snapshot()!.lanes.map(row => row.length)).toEqual(Array(4).fill(SEGMENTS.length));
-    pathHandle = app.world.storage(Gizmo).handle.get(scene.path);
+    const { handle } = app.world.storage(Gizmo);
+    pathHandle = handle.get(scene.path);
+    carHandles = scene.cars.map(eid => handle.get(eid));
     expect(app.world.has(scene.grid, Grid)).toBe(true);
     expect(app.world.has(scene.grid, MeshInstance)).toBe(false);
     attachTexture(app.world, scene.camera, { width: 256, height: 192 });
@@ -48,7 +51,15 @@ function different(a: Uint8ClampedArray, b: Uint8ClampedArray) {
     return count;
 }
 
-test("editor uses minimal welcome lighting and gold for both train states with default presentation", () => {
+function showCars(show: boolean) {
+    const { world } = app;
+    world.resource(EditorScene).cars.forEach((eid, i) => {
+        if (show) world.add(eid, Gizmo, { handle: carHandles[i], width: CAR_EDGE_WIDTH });
+        else world.remove(eid, Gizmo);
+    });
+}
+
+test("editor retains minimal welcome lighting and no solid car meshes", () => {
     const { world } = app, scene = world.resource(EditorScene);
     const ambient = world.resource(GlobalAmbientLight);
     expect([ambient.color, ambient.brightness]).toEqual([0xd8e4ff, 380]);
@@ -57,20 +68,13 @@ test("editor uses minimal welcome lighting and gold for both train states with d
     expect(suns).toHaveLength(1);
     expect([lights.color.get(suns[0]), lights.illuminance.get(suns[0]), lights.shadowMapsEnabled.get(suns[0])]).toEqual([0xffe8cc, 6000, 1]);
     expect(world.has(scene.camera, Tonemapping)).toBe(false);
-    const appearance = world.resource(TrainAppearance);
-    for (const [handle, alpha] of [[appearance.normal, 1], [appearance.held, 0.34]] as const) {
-        const material = world.resource(Materials).get(handle!)!;
-        expect(material.baseColor.x).toBeCloseTo(0.72);
-        expect(material.baseColor.y).toBeCloseTo(0.4);
-        expect(material.baseColor.z).toBeCloseTo(0.05);
-        expect(material.baseColor.w).toBeCloseTo(alpha);
-        expect(material.perceptualRoughness).toBeCloseTo(0.38);
-    }
+    expect(scene.cars).toHaveLength(4);
+    for (const eid of scene.cars) expect(world.has(eid, MeshInstance)).toBe(false);
 });
 
 test("Dawn draws integrated path chords and both orientation axes into the camera", async () => {
     const { world } = app, scene = world.resource(EditorScene);
-    world.remove(scene.train, MeshInstance);
+    showCars(false);
     const drawn = await frame();
     const gizmo = world.storage(Gizmo).handle.get(scene.path);
     world.remove(scene.path, Gizmo);
@@ -89,17 +93,40 @@ test("Dawn draws integrated path chords and both orientation axes into the camer
     expect(chord).toBeGreaterThan(10);
 }, TIMEOUT.gpu);
 
-test("Dawn draws the train box rather than only the path or clear", async () => {
+test("Dawn draws visible warm edges from each car, and dims them when the playhead enters a refusal", async () => {
     const { world } = app, scene = world.resource(EditorScene);
+    const document = openRide(await Bun.file(new URL("./authoring/straight.ride.json", import.meta.url)).text());
+    projectRideDocument(world, withHeldKey(document, "normal", 75, -1));
+    const transport = createTransport();
+    transport.bind(world);
+    transport.scrub(75);
     world.remove(scene.path, Gizmo);
-    world.remove(scene.train, MeshInstance);
-    const clear = await frame();
-    world.add(scene.train, MeshInstance);
+    const orbit = world.storage(Orbit);
+    orbit.distance.set(scene.camera, 15);
+    orbit.yaw.set(scene.camera, 1.4);
+    showCars(true);
     const drawn = await frame();
-    expect(different(drawn, clear)).toBeGreaterThan(100);
+    for (const [i, eid] of scene.cars.entries()) {
+        world.remove(eid, Gizmo);
+        expect(different(drawn, await frame())).toBeGreaterThan(30);
+        world.add(eid, Gizmo, { handle: carHandles[i], width: CAR_EDGE_WIDTH });
+    }
+    transport.scrub(100);
+    const held = await frame();
+    showCars(false);
+    const clear = await frame();
+    expect(different(held, clear)).toBeGreaterThan(100);
+    let dimmed = 0;
+    for (let i = 0; i < drawn.length; i += 4) {
+        const [r, g, b] = drawn.subarray(i, i + 3);
+        if (r > 200 && g > 145 && g < r && b < g && held[i] < r - 20 && held[i] > clear[i] + 15) dimmed++;
+    }
+    expect(dimmed).toBeGreaterThan(100);
+    projectRideDocument(world, sampledFixture(RIDE_INTENTS));
+    transport.scrub(0);
 }, TIMEOUT.gpu);
 
-test("Dawn composes the package grid with the path and opaque train across orbit and zoom", async () => {
+test("Dawn composes the package grid with the path and train wireframes across orbit and zoom", async () => {
     const { world } = app, scene = world.resource(EditorScene);
     const orbit = world.storage(Orbit);
     for (const [distance, yaw, pitch] of [[6, 0.6, 0.35], [18, 1.2, 0.6], [60, -0.5, 0.4]]) {
@@ -107,7 +134,7 @@ test("Dawn composes the package grid with the path and opaque train across orbit
         orbit.yaw.set(scene.camera, yaw);
         orbit.pitch.set(scene.camera, pitch);
         world.remove(scene.path, Gizmo);
-        world.remove(scene.train, MeshInstance);
+        showCars(false);
         world.remove(scene.grid, Grid);
         const clear = await frame();
         world.add(scene.grid, Grid);
@@ -116,19 +143,11 @@ test("Dawn composes the package grid with the path and opaque train across orbit
         world.add(scene.path, Gizmo, { handle: pathHandle });
         const path = await frame();
         expect(different(path, grid)).toBeGreaterThan(10);
-        world.add(scene.train, MeshInstance);
+        showCars(true);
         const composed = await frame();
         expect(different(composed, path)).toBeGreaterThan(5);
-        // Compare opaque occlusion to the same scene without a grid, not shader arithmetic.
-        if (distance === 6) {
-            world.remove(scene.grid, Grid);
-            const noGrid = await frame();
-            let hidden = 0;
-            for (let i = 0; i < composed.length; i += 4) {
-                if (delta(grid, clear, i) > 8 && delta(composed, path, i) > 8 && delta(composed, noGrid, i) < 2) hidden++;
-            }
-            expect(hidden).toBeGreaterThan(5);
-        }
+        // Most grid/path pixels remain visible through the open bodies.
+        expect(different(composed, path)).toBeLessThan(different(path, clear));
     }
     orbit.distance.set(scene.camera, 6);
     orbit.yaw.set(scene.camera, 0.6);
@@ -138,7 +157,7 @@ test("Dawn composes the package grid with the path and opaque train across orbit
 
 test("a new integrated generation updates the retained path without registering another asset", async () => {
     const { world } = app, scene = world.resource(EditorScene);
-    world.remove(scene.train, MeshInstance);
+    showCars(false);
     world.remove(scene.grid, Grid);
     const view = world.resource(PathGeometry).get(scene.ride)!;
     if (!world.has(scene.path, Gizmo)) world.add(scene.path, Gizmo, { handle: pathHandle });
@@ -157,7 +176,7 @@ test("Dawn redraws equal-generation saved projections and clears the retained pa
     const entities = { ...scene };
     const view = world.resource(PathGeometry).get(scene.ride)!;
     const asset = view.asset;
-    world.remove(scene.train, MeshInstance);
+    showCars(false);
     world.remove(scene.grid, Grid);
     const gizmos = world.storage(Gizmo);
     const handle = gizmos.handle.get(scene.path);
@@ -168,6 +187,7 @@ test("Dawn redraws equal-generation saved projections and clears the retained pa
     const refuseAt = (tick: number) => withHeldKey(document, "normal", tick, -1);
 
     projectRideDocument(world, document);
+    showCars(true);
     const full = await frame();
     const fullRide = view.ride!;
     expect(fullRide.path().path.header.length).toBeCloseTo(6, 5);
@@ -175,6 +195,9 @@ test("Dawn redraws equal-generation saved projections and clears the retained pa
 
     projectRideDocument(world, refuseAt(25));
     const prefix = await frame();
+    showCars(false);
+    expect(await frame()).toEqual(prefix);
+    showCars(true);
     expect(view.ride).not.toBe(fullRide);
     expect(view.generation).toBe(fullRide.generation());
     expect(view.ride!.path().path.header.length).toBeCloseTo(1.5, 5);
@@ -192,7 +215,9 @@ test("Dawn redraws equal-generation saved projections and clears the retained pa
     expect(asset.segments.count).toBe(fullCount);
     expect(world.resource(EditorScene)).toBe(scene);
     expect(scene).toEqual(entities);
-    for (const eid of Object.values(entities)) expect(world.exists(eid)).toBe(true);
+    const { cars, ...otherEntities } = entities;
+    for (const eid of [...cars, ...Object.values(otherEntities)]) expect(world.exists(eid)).toBe(true);
+    expect(cars.map(eid => gizmos.handle.get(eid))).toEqual(carHandles);
     expect(gizmos.handle.get(scene.path)).toBe(handle);
     expect(world.resource(PathGeometry).get(scene.ride)?.asset).toBe(asset);
 }, TIMEOUT.gpu);

@@ -1,6 +1,6 @@
-import { type Plugin, type System, Transform, TransformPlugin } from "@dylanebert/shallot";
-import { RideExecutions, readRide, RideHeader, RidePlugin, Train, Transport } from "./ride";
-import { advance, placeAt } from "./trajectory/transport";
+import { type Plugin, type System } from "@dylanebert/shallot";
+import { readRide, RideHeader, RidePlugin, Transport } from "./ride";
+import { advance } from "./trajectory/transport";
 
 /** World-owned tick advancement; presentation and UI observation run after placement. */
 export const TransportSystem: System = {
@@ -16,22 +16,6 @@ export const TransportSystem: System = {
     },
 };
 
-/** Place at the discrete transport tick, holding the last good pose beyond a refusal. */
-export const TrainSystem: System = {
-    name: "KexEditTrain", group: "simulation", after: [TransportSystem],
-    update(world) {
-        const trains = world.storage(Train), transforms = world.storage(Transform);
-        for (const eid of world.query([Train, Transform])) {
-            const rideEid = trains.ride.get(eid);
-            if (!world.exists(rideEid) || !world.resource(RideExecutions).has(rideEid)) continue;
-            const ride = readRide(world, rideEid);
-            const { position, rotation } = placeAt(ride.trajectory, ride.transport.playhead, trains.offset.get(eid));
-            transforms.translation.set(eid, ...position);
-            transforms.rotation.set(eid, ...rotation);
-        }
-    },
-};
-
 export const MotionPlugin: Plugin = {
-    name: "KexEditMotion", dependencies: [RidePlugin, TransformPlugin], systems: [TransportSystem, TrainSystem],
+    name: "KexEditMotion", dependencies: [RidePlugin], systems: [TransportSystem],
 };

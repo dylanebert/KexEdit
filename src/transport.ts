@@ -1,7 +1,7 @@
 import type { Plugin, System, World } from "@dylanebert/shallot";
 import { LaneDisplay, readRide, RideHeader, Transport, type RideEntity } from "./ride";
 import { scrub } from "./trajectory/transport";
-import { MotionPlugin, TrainSystem } from "./playback";
+import { MotionPlugin, TransportSystem } from "./playback";
 import type { LaneSpan } from "./timeline/lanes";
 import { projectObservations, type ObservationSeries, type ObservationTrace } from "./timeline/observations";
 import type { Trajectory } from "./trajectory/trajectory";
@@ -17,7 +17,7 @@ export interface TransportSnapshot {
 type Listener = (snapshot: TransportSnapshot | null) => void;
 export const TransportObservers = { create: () => new Set<() => void>() };
 const TransportObservationSystem: System = {
-    name: "KexEditTransportObservation", group: "simulation", after: [TrainSystem],
+    name: "KexEditTransportObservation", group: "simulation", after: [TransportSystem],
     update(world) {
         for (const publish of world.resource(TransportObservers)) publish();
     },

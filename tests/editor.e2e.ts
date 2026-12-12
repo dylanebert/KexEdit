@@ -41,7 +41,7 @@ test("startup has no ride until a saved ride is opened", async ({ page }) => {
     const play = page.getByRole("button", { name: "Play", exact: true });
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
     const spans = page.locator(".timeline-span");
-    expect(await inspect()).toEqual({ rides: 0, paths: 0, trains: 0 });
+    expect(await inspect()).toEqual({ rides: 0, paths: 0, cars: 0 });
     await expect(spans).toHaveCount(0);
     await expect(play).toBeDisabled();
     await expect(ruler).toBeDisabled();
@@ -52,8 +52,10 @@ test("startup has no ride until a saved ride is opened", async ({ page }) => {
 
     await openFixture(page);
     await step(page);
-    expect(await inspect()).toEqual({ rides: 1, paths: 1, trains: 1 });
-    expect((await page.evaluate(() => window.kexeditSubject!.inspectRide())).segments).toBeGreaterThan(0);
+    expect(await inspect()).toEqual({ rides: 1, paths: 1, cars: 4 });
+    const scene = await page.evaluate(() => window.kexeditSubject!.inspectRide());
+    expect(scene.segments).toBeGreaterThan(0);
+    expect(scene.carOpacities).toEqual([1, 1, 1, 1]);
     // First-drop prescribes free motion across the full Velocity lane, not a target speed.
     await expect(spans).toHaveCount(5);
     const velocity = page.locator('[data-lane="3"] .timeline-span');

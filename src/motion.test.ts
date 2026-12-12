@@ -1,25 +1,29 @@
-import { createApp, MeshMaterial, Transform } from "@dylanebert/shallot";
+import { createApp, Transform, TransformPlugin } from "@dylanebert/shallot";
+import { Gizmo } from "@dylanebert/shallot/extras";
 import { expect, test } from "bun:test";
 import { PathGeometry, PathSyncSystem, pathGizmo } from "./path/view";
 import { RideHeader } from "./ride";
-import { TrainAppearance, TrainAppearanceSystem } from "./presentation";
+import { HELD_CAR_OPACITY, TrainCar, TrainDisplaySystem } from "./presentation";
 import { MotionPlugin } from "./playback";
 import { createTransport, TransportObservationPlugin } from "./transport";
-import { createRideEntity, readRide, RideExecutions, Train } from "./ride";
+import { createRideEntity, readRide, RideExecutions } from "./ride";
 import { openRide } from "./authoring/document";
 import { withHeldKey } from "./testing/legacy-ride";
 import { EditorScene, projectRideDocument } from "./world";
 import { sampledFixture, straightRates } from "./testing/sampled-ride";
 import { RIDE_INTENTS_STALLED, RIDE_START } from "./trajectory/ride.fixture";
 
-async function straightEditor(presentation = true) {
+const CpuCars = { name: "CpuCars", dependencies: [TransformPlugin], components: [TrainCar, Gizmo], systems: [TrainDisplaySystem] };
+
+async function straightEditor(drawPath = true, station = 0, document = straightRates(100)) {
     const transport = createTransport();
     let ride = -1, train = -1;
-    const app = await createApp({ defaults: false, plugins: [TransportObservationPlugin, { name: "CpuPresentation", components: [MeshMaterial], systems: presentation ? [PathSyncSystem, TrainAppearanceSystem] : [] }, {
+    const app = await createApp({ defaults: false, plugins: [TransportObservationPlugin, CpuCars, { name: "CpuPath", systems: drawPath ? [PathSyncSystem] : [] }, {
         name: "AnalyticStraight", dependencies: [MotionPlugin], initialize(world) {
-            ride = createRideEntity(world, straightRates(100));
+            ride = createRideEntity(world, document);
             train = world.create();
-            world.add(train, Train, { ride, offset: 0 });
+            world.add(train, TrainCar, { ride, station, wheelbase: Math.abs(station), y: -station });
+            world.add(train, Gizmo);
             world.add(train, Transform);
             transport.bind(world);
         },
@@ -50,8 +54,9 @@ test("transport steps authored ticks and places a constant-speed straight analyt
     } finally { app.dispose(); }
 });
 
-test("CPU presentation enabled or removed cannot change published motion", async () => {
-    const shown = await straightEditor(), bare = await straightEditor(false);
+test("a launch keeps car spacing in metres, and display changes leave the solve unchanged", async () => {
+    const launch = { ...straightRates(100), energy: { kind: "driven" as const, target: 10, accel: 4 } };
+    const shown = await straightEditor(true, 0, launch), bare = await straightEditor(false, 1, launch);
     try {
         const execution = readRide(shown.world, shown.ride).ride!;
         // Exercise a retained path asset, not just an empty drawing query.
@@ -59,20 +64,21 @@ test("CPU presentation enabled or removed cannot change published motion", async
         asset.segments.count = 0;
         const view = { asset, generation: execution.generation() - 1 };
         shown.world.resource(PathGeometry).set(shown.ride, view);
-        shown.world.resource(TrainAppearance).normal = {
-            type: 1, material: 7, alphaMode: 0, alphaCutoff: 0.5, cullMode: 0,
-        };
         const before = structuredClone({ trajectory: execution.trajectory(), path: execution.path() });
-        for (const app of [shown, bare]) {
-            expect(app.world.gpuIfAvailable).toBeUndefined();
-            app.transport.scrub(25);
-            app.transport.setPlaying(true);
-            app.world.step(0.1);
+        for (const tick of [0, 35, 90]) {
+            for (const app of [shown, bare]) {
+                expect(app.world.gpuIfAvailable).toBeUndefined();
+                app.transport.scrub(tick);
+                app.world.step(0);
+            }
+            const t = tick / 100;
+            const z = -(2 * t + 0.5 * 4 * t * t);
+            expect(shown.world.storage(Transform).translation.z.get(shown.train)).toBeCloseTo(z, 5);
+            expect(bare.world.storage(Transform).translation.z.get(bare.train)).toBeCloseTo(z - 1, 5);
         }
         expect(view.generation).toBe(execution.generation());
         expect(asset.segments.count).toBeGreaterThan(0);
-        expect(shown.world.storage(MeshMaterial).material.get(shown.train)).toBe(7);
-        expect(bare.world.has(bare.train, MeshMaterial)).toBe(false);
+        expect(bare.world.storage(Transform).translation.y.get(bare.train)).toBe(-1);
         for (const app of [shown, bare]) {
             const ride = readRide(app.world, app.ride).ride!;
             expect(ride.trajectory()).toEqual(before.trajectory);
@@ -119,10 +125,10 @@ test("coexisting editors isolate coincident eids, execution memory, transport an
 test("a refused ride keeps its authored tail and holds the last good train pose", async () => {
     let ride = -1, train = -1;
     const transport = createTransport();
-    const app = await createApp({ defaults: false, plugins: [TransportObservationPlugin, {
+    const app = await createApp({ defaults: false, plugins: [TransportObservationPlugin, CpuCars, {
         name: "RefusedRide", dependencies: [MotionPlugin], initialize(world) {
             ride = createRideEntity(world, sampledFixture(RIDE_INTENTS_STALLED));
-            train = world.create(); world.add(train, Train, { ride }); world.add(train, Transform);
+            train = world.create(); world.add(train, TrainCar, { ride }); world.add(train, Transform); world.add(train, Gizmo);
             transport.bind(world);
         },
     }] });
@@ -134,6 +140,7 @@ test("a refused ride keeps its authored tail and holds the last good train pose"
         const last = app.world.storage(Transform).translation.read(train, new Float32Array(4));
         transport.scrub(record.header.length); app.world.step(0);
         expect(transport.snapshot()?.held).toBe(true);
+        expect(app.world.storage(Gizmo).opacity.get(train)).toBeCloseTo(HELD_CAR_OPACITY);
         expect(app.world.storage(Transform).translation.read(train, new Float32Array(4))).toEqual(last);
         expect(transport.snapshot()?.length).toBe(RIDE_INTENTS_STALLED.length);
     } finally { app.dispose(); }
