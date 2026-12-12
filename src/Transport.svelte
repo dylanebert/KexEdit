@@ -5,6 +5,7 @@
     import { accelerationTitle, curvePreview, laneRows, type LaneSpan } from "./timeline/lanes";
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
     let selectedSpan = $state.raw<LaneSpan>();
+    let showingObservations = $state(false);
     let lanePress: { pointerId: number; x: number; y: number; moved: boolean } | undefined;
     const laneClickSlop = 4;
 
@@ -262,7 +263,16 @@
 
 <div class="transport" data-region="transport" data-playing={snapshot?.playing ?? false}>
     <div class="timeline-frame transport-controls" data-region="transport-controls">
-        <div class="timeline-gutter" aria-hidden="true"></div>
+        <div class="timeline-gutter timeline-mode">
+            <button class="transport-button" type="button" tabindex="-1" disabled={!snapshot?.observations}
+                aria-label="Observed motion" aria-pressed={showingObservations} title="Observed motion"
+                onclick={() => { showingObservations = !showingObservations; selectedSpan = undefined; }}>
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2 13l4-5 4 2 4-7" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-dasharray="0 3" stroke-linecap="round" />
+                </svg>
+            </button>
+        </div>
         <div class="transport-control-viewport">
             <div class="transport-playback" role="group" aria-label="Playback controls">
                 <button
@@ -374,7 +384,17 @@
         >
             {#each laneRows as [, label], lane}
                 <div class="timeline-lane" data-region="timeline-lane" data-lane={lane}>
-                    {#each snapshot?.lanes[lane] ?? [] as span (span)}
+                    {#if showingObservations}
+                        {@const trace = snapshot?.observations?.traces?.[lane]}
+                        {#if snapshot && viewport && trace?.path}
+                            <svg class="timeline-trace" data-quantity={trace.quantity}
+                                viewBox={`${viewport.start * snapshot.headerRate} 0 ${viewport.span * snapshot.headerRate} 1`}
+                                preserveAspectRatio="none" role="img" aria-label={`${label}, observed`}>
+                                <path d={trace.path} vector-effect="non-scaling-stroke" />
+                            </svg>
+                        {/if}
+                    {/if}
+                    {#each (showingObservations ? [] : snapshot?.lanes[lane] ?? []) as span (span)}
                         {@const rate = snapshot?.headerRate ?? 1}
                         {@const style = snapshot && intervalStyle(span.start / rate, span.end / rate)}
                         {#if style && span.kind === "hold"}
@@ -420,6 +440,9 @@
                     {/each}
                 </div>
             {/each}
+            {#if showingObservations && snapshot?.observations?.error}
+                <div class="timeline-trace-error" role="status">{snapshot.observations.error}</div>
+            {/if}
             <div class="timeline-lanes-grid" aria-hidden="true">
                 {#each ticks as tick (tick.seconds)}
                     <span

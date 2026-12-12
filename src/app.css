@@ -204,6 +204,17 @@ canvas {
     border-bottom: 1px solid var(--pane-border);
 }
 
+.timeline-mode {
+    display: flex;
+    align-items: center;
+    padding-inline-start: 5px;
+}
+
+.timeline-mode button[aria-pressed="true"] {
+    color: var(--foreground-role);
+    background: #504945;
+}
+
 .transport-control-viewport {
     position: relative;
     min-width: 0;
@@ -482,12 +493,49 @@ canvas {
     pointer-events: none;
 }
 
-.timeline-span[data-quantity="normalG"] { --span-hue: #83a598; }
-.timeline-span[data-quantity="lateralG"] { --span-hue: #b8bb26; }
-.timeline-span[data-quantity="rollRadPerSecond"] { --span-hue: #fb4934; }
-.timeline-span[data-quantity="pitchRadPerSecond"] { --span-hue: #8ec07c; }
-.timeline-span[data-quantity="yawRadPerSecond"] { --span-hue: #fabd2f; }
-.timeline-span[data-quantity="speedMps"] { --span-hue: var(--foreground-role); }
+.timeline-lanes {
+    --normal: #8ec07c;
+    --lateral: #fb4934;
+    --roll: #83a598;
+    --velocity: var(--foreground-role);
+}
+.timeline-lane-label:nth-child(1) { color: var(--normal); }
+.timeline-lane-label:nth-child(2) { color: var(--lateral); }
+.timeline-lane-label:nth-child(3) { color: var(--roll); }
+.timeline-lane-label:nth-child(4) { color: var(--velocity); }
+.timeline-lane [data-quantity="normalG"] { --span-hue: var(--normal); }
+.timeline-lane [data-quantity="lateralG"] { --span-hue: var(--lateral); }
+.timeline-lane [data-quantity="rollRadPerSecond"] { --span-hue: var(--roll); }
+.timeline-lane [data-quantity="pitchRadPerSecond"] { --span-hue: #689d6a; }
+.timeline-lane [data-quantity="yawRadPerSecond"] { --span-hue: #d3869b; }
+.timeline-lane [data-quantity="pitchRadPerMeter"] { --span-hue: #b8bb26; }
+.timeline-lane [data-quantity="yawRadPerMeter"] { --span-hue: #fe8019; }
+.timeline-lane [data-quantity="rollRadPerMeter"] { --span-hue: #458588; }
+.timeline-lane [data-quantity="speedMps"] { --span-hue: var(--velocity); }
+
+.timeline-trace {
+    position: absolute;
+    z-index: 2;
+    top: calc(var(--curve-top) + var(--span-inset));
+    width: 100%;
+    height: calc(100% - var(--curve-top) - 3 * var(--span-inset));
+    overflow: clip;
+    pointer-events: none;
+    fill: none;
+    stroke: var(--span-hue);
+    stroke-width: 2px;
+    stroke-linecap: round;
+    stroke-dasharray: 0 4px;
+}
+
+.timeline-trace-error {
+    position: absolute;
+    z-index: 2;
+    top: 6px;
+    left: 8px;
+    font-size: 12px;
+    pointer-events: none;
+}
 
 .timeline-lanes-grid {
     position: absolute;

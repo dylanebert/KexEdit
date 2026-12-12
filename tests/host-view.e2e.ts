@@ -19,7 +19,7 @@ test("host view requires its handle and follows apply and undo without replacing
         execFileSync("bun", [cli, verb, "--target", target, ...args], { encoding: "utf8" });
     try {
         await copyFile("src/authoring/first-drop.ride.json", ride);
-        const startHost = () => spawn("bun", [cli, "host", ride, "--target", target, "--view", "--no-open"],
+        const startHost = () => spawn("bun", [cli, "host", ride, "--target", target, "--view", "--no-open", "--offset", "-1"],
             { stdio: ["ignore", "pipe", "inherit"] });
         const host = startHost();
         const exited = once(host, "exit");
@@ -64,6 +64,13 @@ test("host view requires its handle and follows apply and undo without replacing
                 await expect(page.getByRole("slider", { name: "Timeline playhead" })).toHaveAttribute("aria-valuemax", length);
             };
             await assertLength("650");
+            const observations = page.getByRole("button", { name: "Observed motion" });
+            await observations.click();
+            const normal = page.getByRole("img", { name: "Normal, observed" }).locator("path");
+            // At -1 m the first covered station is tick 15, not tick 0 or a clamped reading.
+            expect(JSON.parse(remote("observe", "14")).observation).toBeNull();
+            expect(JSON.parse(remote("observe", "15")).observation).not.toBeNull();
+            await expect(normal).toHaveAttribute("d", /^M15,.*L650,[^ML]+$/);
             const canvas = (await page.locator("canvas").elementHandle())!;
             // A followed edit belongs to the host; the playhead belongs to the person watching.
             const playhead = page.getByRole("slider", { name: "Timeline playhead" });
@@ -72,9 +79,11 @@ test("host view requires its handle and follows apply and undo without replacing
             await expect(playhead).toHaveAttribute("aria-valuenow", "300");
             remote("apply", '[{"p":["length"],"od":650,"oi":651}]');
             await assertLength("651");
+            await expect(normal).toHaveAttribute("d", /^M15,.*L651,[^ML]+$/);
             await expect(playhead).toHaveAttribute("aria-valuenow", "300");
             remote("undo");
             await assertLength("650");
+            await expect(normal).toHaveAttribute("d", /^M15,.*L650,[^ML]+$/);
             // Playback started by the person keeps running through a followed edit.
             await page.getByRole("button", { name: "Play", exact: true }).click();
             const pause = page.getByRole("button", { name: "Pause", exact: true });

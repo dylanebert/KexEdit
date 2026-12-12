@@ -17,13 +17,15 @@
     import type { CapabilityOutcome } from "./capability";
     import { onMount, setContext } from "svelte";
     import { createTransport, TRANSPORT_CONTEXT } from "./transport";
-    const transport = createTransport();
+    import { observationSeries } from "./timeline/observations";
+    import { observeTrajectory } from "./trajectory/observe";
+    const transport = createTransport((trajectory, offset) => observationSeries(observeTrajectory(trajectory, offset)));
     setContext(TRANSPORT_CONTEXT, transport);
     import Panel from "./Panel.svelte";
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
     import { openSavedRide } from "./authoring/document";
-    import { hostViewExchange, hostViewPage, hostViewRide } from "./authoring/host-view-route";
+    import { hostViewExchange, hostViewOffsetHeader, hostViewPage, hostViewRide } from "./authoring/host-view-route";
     import type { projectRideDocument } from "./world";
 
     let project: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined;
@@ -39,13 +41,14 @@
     let savedVerdict = $state<Awaited<ReturnType<typeof openRide>>>();
     let savedError = $state("");
     /** Open saved JSON text or a File read-only, and return the projected ride's verdict. */
-    async function openRide(source: string | File, rewind = true) {
+    async function openRide(source: string | File, rewind = true, offset = 0) {
         if (!shellReady || !project) throw new Error("KexEdit view is not ready");
         const selected = ++selection;
         const text = typeof source === "string" ? source : await source.text();
         if (!project || selected !== selection) throw new Error("Ride open was superseded");
         const document = openSavedRide(text);
         project(document);
+        transport.setObservationOffset(offset);
         // Opening starts paused at zero; a followed host edit keeps the person's playback.
         if (rewind) transport.setPlaying(false);
         transport.scrub(rewind ? 0 : transport.snapshot()!.playhead);
@@ -83,6 +86,7 @@
             return;
         }
         let previous: string | undefined;
+        let previousOffset: number | undefined;
         const follow = async () => {
             try {
                 const response = await request(hostViewRide, session);
@@ -93,12 +97,14 @@
                 if (!response.ok) throw new Error("Cannot read the host ride");
                 const text = await response.text();
                 if (lifetime.signal.aborted) return;
-                if (text !== previous) {
+                const offset = Number(response.headers.get(hostViewOffsetHeader) ?? 0);
+                if (text !== previous || offset !== previousOffset) {
                     const first = !savedVerdict;
                     // A committed ride can still fail to solve; name it and keep following the host.
                     previous = text;
+                    previousOffset = offset;
                     try {
-                        await openRide(text, first);
+                        await openRide(text, first, offset);
                         savedError = "";
                     } catch (error) {
                         savedError = `Cannot show the host ride: ${error instanceof Error ? error.message : String(error)}`;

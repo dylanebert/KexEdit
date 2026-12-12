@@ -41,7 +41,7 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
         await expect(span).toHaveAttribute("data-quantity", "normalG");
         await expect(span.locator(".timeline-span-header")).toBeVisible();
         await expect(span.locator(".timeline-span-curve path")).toHaveAttribute("d", /\d+\.5,/);
-        await expect(span.locator(".timeline-span-curve path")).toHaveCSS("fill", "rgb(131, 165, 152)");
+        await expect(span.locator(".timeline-span-curve path")).toHaveCSS("fill", "rgb(142, 192, 124)");
         await expect(span).toHaveText("");
     }
     const tracks = surface.locator(".timeline-lane");
@@ -52,7 +52,7 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
         expect(lane.height).toBe(label.height);
     }
     const holdSamples = [];
-    for (const [row, quantity, rgb] of [[1, "lateralG", [184, 187, 38]], [2, "rollRadPerSecond", [251, 73, 52]]] as const) {
+    for (const [row, quantity, rgb] of [[1, "lateralG", [251, 73, 52]], [2, "rollRadPerSecond", [131, 165, 152]]] as const) {
         const lane = surface.locator(`[data-lane="${row}"]`);
         const hold = lane.locator('span[data-kind="hold"]');
         await expect(hold).toHaveAttribute("data-quantity", quantity);
@@ -113,8 +113,8 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     await expect(ruler).toHaveAttribute("aria-valuenow", "100");
     await pitch.first().click();
     await expect(pitch.first()).toHaveAttribute("aria-pressed", "true");
-    await expect(pitch.first().locator(".timeline-span-header")).toHaveCSS("background-color", "rgb(131, 165, 152)");
-    await expect(pitch.last().locator(".timeline-span-header")).not.toHaveCSS("background-color", "rgb(131, 165, 152)");
+    await expect(pitch.first().locator(".timeline-span-header")).toHaveCSS("background-color", "rgb(142, 192, 124)");
+    await expect(pitch.last().locator(".timeline-span-header")).not.toHaveCSS("background-color", "rgb(142, 192, 124)");
     await expect(ruler).toHaveAttribute("aria-valuenow", "100");
     await capture(page, "first-drop-selected");
 
@@ -133,6 +133,65 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     await expect(heldSpeed).toHaveAttribute("title", "Acceleration limit: 1 m/s²");
     await expect(labels).toHaveText(["Normal", "Lateral", "Roll", "Velocity"]);
     await expect(heldSpeed.locator("svg")).toHaveCount(0);
+});
+
+test("observed motion keeps timeline interaction and replaces traces with the solved prefix", async ({ page }) => {
+    await page.goto("/");
+    await page.locator('[data-shell-ready="true"]').waitFor();
+    const toggle = page.getByRole("button", { name: "Observed motion" });
+    const ruler = page.getByRole("slider", { name: "Timeline playhead" });
+    const surface = page.getByRole("group", { name: "Timeline viewport" });
+    const labels = page.locator(".timeline-lane-label");
+    const spans = surface.locator(".timeline-span");
+    const paths = surface.locator(".timeline-trace path");
+    const open = (document: unknown) => page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(document));
+    await expect(toggle).toBeDisabled();
+    const document = JSON.parse(readFileSync(fixture, "utf8"));
+    await open(document);
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(paths).toHaveCount(0);
+    await expect(spans).not.toHaveCount(0);
+    await ruler.click({ position: { x: 250, y: 10 } });
+    const tick = Number(await ruler.getAttribute("aria-valuenow"));
+    expect(tick).toBeGreaterThan(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(ruler).toHaveAttribute("aria-valuenow", String(tick));
+    await expect(spans).toHaveCount(0);
+    await expect(paths).toHaveCount(4);
+    for (const [i, color] of ["rgb(142, 192, 124)", "rgb(251, 73, 52)", "rgb(131, 165, 152)", "rgb(235, 219, 178)"].entries()) {
+        await expect(labels.nth(i)).toHaveCSS("color", color);
+        await expect(paths.nth(i)).toHaveCSS("stroke", color);
+        await expect(paths.nth(i)).toHaveCSS("stroke-dasharray", "0px, 4px");
+        await expect(paths.nth(i)).toHaveCSS("pointer-events", "none");
+        await expect(paths.nth(i)).toHaveAttribute("d", /^M0,.*L75,[^ML]+$/);
+    }
+    await ruler.click({ position: { x: 300, y: 10 } });
+    await expect(ruler).not.toHaveAttribute("aria-valuenow", String(tick));
+    const scrubbing = await ruler.getAttribute("aria-valuenow");
+    const fit = Number(await surface.getAttribute("data-view-span"));
+    await surface.hover();
+    await page.mouse.wheel(0, -125);
+    await expect.poll(async () => Number(await surface.getAttribute("data-view-span"))).toBeLessThan(fit);
+    const zoomed = await surface.getAttribute("data-view-span");
+    await toggle.click();
+    await expect(paths).toHaveCount(0);
+    await expect(spans).not.toHaveCount(0);
+    await expect(surface).toHaveAttribute("data-view-span", zoomed!);
+    await expect(ruler).toHaveAttribute("aria-valuenow", scrubbing!);
+    await toggle.click();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(ruler).not.toHaveAttribute("aria-valuenow", scrubbing!);
+
+    document.spans[2].parameters.normalG = -10;
+    expect(await open(document)).toMatchObject({ endReason: "unsatisfiable", endTick: 50 });
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-region="dead-tail"]')).toBeVisible();
+    for (const path of await paths.all()) await expect(path).toHaveAttribute("d", /^M0,.*L50,[^ML]+$/);
+    document.spans[0].parameters.normalG = -10;
+    expect(await open(document)).toMatchObject({ endReason: "unsatisfiable", endTick: 0 });
+    await expect(paths).toHaveCount(0);
+    await expect(spans).toHaveCount(0);
 });
 
 test("clicking empty timeline space deselects the span without moving the playhead", async ({ page }) => {
@@ -179,9 +238,9 @@ test("a one-tick span still paints its quantity header at fit zoom", async ({ pa
     const header = page.locator('[data-lane="0"] [data-quantity="normalG"] .timeline-span-header').first();
     const { x, y, width, height } = (await header.boundingBox())!;
     expect(width).toBeCloseTo(1000 / (650 * 1.1), 1);
-    // The opaque header is Gruvbox normal-force blue mixed with the timeline ground.
+    // The opaque header is Normal green mixed with the timeline ground.
     expect(await samplePixels(page, [{ x: Math.floor(x + width / 2), y: Math.floor(y + height / 2) }]))
-        .toEqual([[107, 134, 124]]);
+        .toEqual([[115, 155, 102]]);
 });
 
 test("open saved v4 on the ordinary page and reopen a replacement at the same filename", async ({ page }) => {
