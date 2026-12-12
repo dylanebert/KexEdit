@@ -1,6 +1,6 @@
 import { World } from "@dylanebert/shallot";
 import { GridPlugin } from "@dylanebert/shallot-grid";
-import { Gizmo, OrbitPlugin } from "@dylanebert/shallot/extras";
+import { Gizmo, Orbit, OrbitPlugin } from "@dylanebert/shallot/extras";
 import { expect, test } from "bun:test";
 import { DEFAULT_TRAIN_DISPLAY, PresentationPlugin, TrainCar } from "./presentation";
 import { createTransport, TransportObservationPlugin } from "./transport";
@@ -9,6 +9,7 @@ import { resolveRide, validateRide, type RideDocument, type SavedRideDocument } 
 import { withHeldKey } from "./testing/legacy-ride";
 import { createRideEntity, readRide } from "./ride";
 import { EditorScene, editorWorld, liveRideStartup, projectRideDocument } from "./world";
+import { straightRates } from "./testing/sampled-ride";
 
 test("the editor composes the published grid, orbit and integrated path plugins", () => {
     expect(editorWorld().dependencies).toEqual([PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin]);
@@ -32,6 +33,25 @@ test("editor composition applies a custom train to the first live projection onl
         expect(readRide(world, ride).trajectory).toEqual(compare.trajectory);
         expect(readRide(world, ride).ride!.path()).toEqual(compare.ride!.path());
     } finally { world.dispose(); }
+});
+
+test("opening bounds include configured train extents only when visible and do not reframe replacements", () => {
+    const car = { ...DEFAULT_TRAIN_DISPLAY.cars[0], width: 2, offset: [5, 0, 0] as const };
+    for (const [wheelbase, panX] of [[1.8, 3], [2, 0]]) {
+        const world = new World();
+        try {
+            editorWorld(undefined, {}, { cars: [{ ...car, wheelbase }], gap: 0 }).initialize!(world);
+            projectRideDocument(world, straightRates(93));
+            const { camera } = world.resource(EditorScene);
+            const orbit = world.storage(Orbit);
+            expect(orbit.pan.x.get(camera)).toBeCloseTo(panX);
+            orbit.pan.x.set(camera, 7);
+            orbit.distance.set(camera, 20);
+            projectRideDocument(world, straightRates(200));
+            expect(orbit.pan.x.get(camera)).toBe(7);
+            expect(orbit.distance.get(camera)).toBe(20);
+        } finally { world.dispose(); }
+    }
 });
 
 test("uncovered prescriptions cannot mount or replace an editor ride", () => {

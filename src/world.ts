@@ -4,9 +4,9 @@ import {
 } from "@dylanebert/shallot";
 import { Gizmo, GizmoAsset, Orbit, OrbitPlugin, registerGizmo } from "@dylanebert/shallot/extras";
 import { Grid, GridPlugin } from "@dylanebert/shallot-grid";
-import { poseAt } from "./path/path";
+import { poseAt, type Vec3 } from "./path/path";
 import { PathGeometry, pathGizmo } from "./path/view";
-import { CAR_EDGE_WIDTH, carStations, carWireframe, DEFAULT_TRAIN_DISPLAY, PresentationPlugin, TrainCar, type TrainDisplay } from "./presentation";
+import { CAR_EDGE_WIDTH, carStations, carWireframe, DEFAULT_TRAIN_DISPLAY, minimumTrainLength, openingTrainCorners, PresentationPlugin, TrainCar, type TrainDisplay } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
 import type { DisplayRanges } from "./timeline/lanes";
 import { createRideEntity, LaneDisplay, readRide, replaceRideEntity } from "./ride";
@@ -43,7 +43,7 @@ function mountRide(world: World, document: SavedRideDocument): void {
     scene.grid = world.create();
     world.add(scene.grid, Grid);
     const display = world.resource(TrainDisplayConfig).display;
-    const minimumLength = Math.max(0, ...display.cars.map(car => car.wheelbase));
+    const minimumLength = minimumTrainLength(display);
     scene.cars = carStations(display).map((station, i) => {
         const car = display.cars[i];
         const eid = world.create();
@@ -64,19 +64,23 @@ export function projectRideDocument(world: World, document: SavedRideDocument) {
     } else replaceRideEntity(world, scene.ride, document);
 }
 
-// Frame the solved prefix once when opening a ride, without disturbing the orbit on live edits.
+// Frame the solved prefix and the visible train once, without disturbing the orbit on live edits.
 function frameRide(world: World) {
-    const { camera, ride } = world.resource(EditorScene);
-    const path = readRide(world, ride).ride?.path().path;
-    if (!path?.header.count) return;
+    const scene = world.resource(EditorScene);
+    const { camera } = scene;
+    const { ride, trajectory } = readRide(world, scene.ride);
+    if (!ride) return;
+    const { path } = ride.path();
+    if (!path.header.count) return;
     const min = [...poseAt(path, 0).position], max = [...min];
-    for (let i = 1; i < path.header.count; i++) {
-        const point = poseAt(path, i).position;
+    function include(point: Vec3) {
         for (let axis = 0; axis < 3; axis++) {
             min[axis] = Math.min(min[axis], point[axis]);
             max[axis] = Math.max(max[axis], point[axis]);
         }
     }
+    for (let i = 1; i < path.header.count; i++) include(poseAt(path, i).position);
+    for (const point of openingTrainCorners(world, ride, trajectory, world.resource(TrainDisplayConfig).display)) include(point);
     const center = min.map((lo, axis) => (lo + max[axis]) / 2);
     const radius = Math.hypot(...max.map((hi, axis) => hi - center[axis]));
     const halfFov = world.storage(Camera).fov.get(camera) * Math.PI / 360;

@@ -5,6 +5,7 @@ import { PNG } from "pngjs";
 import { poseAt, type Quat, rotate, type Vec3 } from "../path/path";
 import { pathOffsetPose } from "../path/placement";
 import { openSavedRide, solveRide } from "./document";
+import { straightRates } from "../testing/sampled-ride";
 
 const cli = join(import.meta.dir, "cli.ts");
 function run(...args: string[]) {
@@ -28,6 +29,41 @@ function pixel(point: Vec3, { camera, width, height }: Receipt) {
     expect(z).toBeLessThan(0);
     const scale = height / (-2 * z * Math.tan(camera.fov * Math.PI / 360));
     return [Math.floor(width / 2 + x * scale), Math.floor(height / 2 - y * scale)];
+}
+
+test("opening capture fits all four cars on a 1.86 m solved straight", async () => {
+    const dir = await mkdtemp("/tmp/kex-short-capture-");
+    try {
+        const ride = join(dir, "short.ride.json"), output = join(dir, "short.png");
+        const bytes = JSON.stringify(straightRates(93));
+        await writeFile(ride, bytes);
+        expect(solveRide(openSavedRide(bytes)).ride!.path().path.header.length).toBeCloseTo(1.86, 5);
+        const result = run("capture", ride, "--output", output);
+        expect(result.code, result.stderr).toBe(0);
+        const receipt: Receipt = JSON.parse(result.stdout);
+        const image = PNG.sync.read(await readFile(output));
+        for (const station of [3.675, 1.225, -1.225, -3.675]) {
+            for (const x of [-0.75, 0.75]) for (const y of [-1.175, 0.175]) for (const z of [-1.1, 1.1]) {
+                const [px, py] = pixel([x, y, z - station], receipt);
+                expect(px, `car ${station}, corner (${px}, ${py})`).toBeGreaterThan(2);
+                expect(px).toBeLessThan(receipt.width - 3);
+                expect(py).toBeGreaterThan(2);
+                expect(py).toBeLessThan(receipt.height - 3);
+                expect(hasWarmEdge(image, px, py), `car ${station}, corner (${px}, ${py})`).toBe(true);
+            }
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 9_000);
+
+function hasWarmEdge(image: PNG, px: number, py: number) {
+    for (let j = py - 2; j <= py + 2; j++) for (let i = px - 2; i <= px + 2; i++) {
+        if (i < 0 || i >= image.width || j < 0 || j >= image.height) continue;
+        const [r, g, b] = image.data.subarray((j * image.width + i) * 4, (j * image.width + i) * 4 + 3);
+        if (r > 180 && g > 145 && g < 0.92 * r && b < 0.8 * g) return true;
+    }
+    return false;
 }
 
 // The grid can supply green pixels, so only count them near the trough.
@@ -76,13 +112,7 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
             for (const x of [-0.75, 0.75]) for (const y of [-0.675, 0.675]) {
                 const [dx, dy, dz] = rotate(rotation, [x, y, 0]);
                 const [px, py] = pixel([position[0] + dx, position[1] + dy, position[2] + dz], receipt);
-                let warm = false;
-                for (let j = py - 2; j <= py + 2; j++) for (let i = px - 2; i <= px + 2; i++) {
-                    if (i < 0 || i >= image.width || j < 0 || j >= image.height) continue;
-                    const [r, g, b] = image.data.subarray((j * image.width + i) * 4, (j * image.width + i) * 4 + 3);
-                    if (r > 180 && g > 145 && g < 0.92 * r && b < 0.8 * g) warm = true;
-                }
-                if (warm) edges++;
+                if (hasWarmEdge(image, px, py)) edges++;
             }
             expect(edges, `car at station ${station}`).toBeGreaterThanOrEqual(3);
         }

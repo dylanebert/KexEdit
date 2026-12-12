@@ -1,10 +1,10 @@
-import { component, entity, f32, type Plugin, type System, Transform, TransformPlugin } from "@dylanebert/shallot";
+import { component, entity, f32, type Plugin, type System, Transform, TransformPlugin, type World } from "@dylanebert/shallot";
 import { drawLine, Gizmo, GizmoAsset } from "@dylanebert/shallot/extras";
 import { MotionPlugin, TransportSystem } from "./playback";
 import { readRide, RideExecutions } from "./ride";
 import { PathPlugin } from "./path/view";
 import { pathOffsetPose } from "./path/placement";
-import type { Vec3 } from "./path/path";
+import { type Path, rotate, type Vec3 } from "./path/path";
 import type { Ride } from "./trajectory/execution";
 import { tickAt, TICK_FLOATS, TICK_LANES, type Trajectory } from "./trajectory/trajectory";
 
@@ -40,10 +40,17 @@ export function carStations({ cars, gap }: TrainDisplay): number[] {
     });
 }
 
-export function carWireframe({ width, height, length }: CarDisplay): GizmoAsset {
+function carCorners({ width, height, length }: CarDisplay): Vec3[] {
+    return Array.from({ length: 8 }, (_, i) => [
+        (i & 1 ? 1 : -1) * width / 2,
+        (i & 2 ? 1 : -1) * height / 2,
+        (i & 4 ? 1 : -1) * length / 2,
+    ]);
+}
+
+export function carWireframe(car: CarDisplay): GizmoAsset {
     const asset = new GizmoAsset();
-    const half = [width / 2, height / 2, length / 2];
-    const corners = Array.from({ length: 8 }, (_, i) => half.map((h, axis) => i & (1 << axis) ? h : -h));
+    const corners = carCorners(car);
     for (let i = 0; i < corners.length; i++) {
         for (const bit of [1, 2, 4]) {
             if (!(i & bit)) drawLine(asset, corners[i], corners[i | bit], 0xffd486);
@@ -75,12 +82,45 @@ function stationsAtTicks({ ticks, header }: Trajectory) {
     return { stations, directions: [first || 1, last || 1] as const };
 }
 
+export function minimumTrainLength(display: TrainDisplay): number {
+    return Math.fround(Math.max(0, ...display.cars.map(car => car.wheelbase)));
+}
+
+// Hide the whole train if the prefix cannot span even the largest car's wheelbase.
+function trainVisible(path: Path, minimumLength: number): boolean {
+    return path.header.count >= 2 && path.header.length >= minimumLength;
+}
+
+function carPath(world: World, ride: Ride, trajectory: Trajectory) {
+    const paths = world.resource(CarPaths);
+    let cached = paths.get(ride);
+    if (cached?.generation !== ride.generation()) {
+        cached = { ...ride.path(), ...stationsAtTicks(trajectory) };
+        paths.set(ride, cached);
+    }
+    return cached;
+}
+
+/** World-space corners of the visible train at the opening (tick-zero) pose. */
+export function openingTrainCorners(world: World, ride: Ride, trajectory: Trajectory, display: TrainDisplay): Vec3[] {
+    if (!display.cars.length) return [];
+    const { path, directions } = carPath(world, ride, trajectory);
+    if (!trainVisible(path, minimumTrainLength(display))) return [];
+    return carStations(display).flatMap((station, i) => {
+        const car = display.cars[i];
+        const { position, rotation } = pathOffsetPose(path, station, car.wheelbase, car.offset, directions);
+        return carCorners(car).map(corner => {
+            const [x, y, z] = rotate(rotation, corner);
+            return [position[0] + x, position[1] + y, position[2] + z] as const;
+        });
+    });
+}
+
 /** Draw around the discrete playhead, holding the last solved station on refusal. */
 export const TrainDisplaySystem: System = {
     name: "KexEditTrainDisplay", group: "simulation", after: [TransportSystem],
     update(world) {
         const cars = world.storage(TrainCar), transforms = world.storage(Transform), gizmos = world.storage(Gizmo);
-        const paths = world.resource(CarPaths);
         for (const eid of world.query([TrainCar, Transform, Gizmo])) {
             const rideEid = cars.ride.get(eid);
             if (!world.exists(rideEid) || !world.resource(RideExecutions).has(rideEid)) {
@@ -98,20 +138,14 @@ export const TrainDisplaySystem: System = {
                 gizmos.opacity.set(eid, 0);
                 continue;
             }
-            let cached = paths.get(ride);
-            if (cached?.generation !== ride.generation()) {
-                cached = { ...ride.path(), ...stationsAtTicks(trajectory) };
-                paths.set(ride, cached);
-            }
-            const { path, stations, directions } = cached;
+            const { path, stations, directions } = carPath(world, ride, trajectory);
             const { position, rotation } = pathOffsetPose(path, stations[tick] + cars.station.get(eid),
                 cars.wheelbase.get(eid), [cars.x.get(eid), cars.y.get(eid), cars.z.get(eid)], directions);
             transforms.translation.set(eid, ...position);
             transforms.rotation.set(eid, ...rotation);
             const held = endReason !== "complete" && transport.playhead > endTick;
-            // Hide the whole train if the prefix cannot span even the largest car's wheelbase.
-            gizmos.opacity.set(eid, path.header.length < cars.minimumLength.get(eid) || path.header.count < 2
-                ? 0 : held ? HELD_CAR_OPACITY : 1);
+            gizmos.opacity.set(eid, trainVisible(path, cars.minimumLength.get(eid))
+                ? held ? HELD_CAR_OPACITY : 1 : 0);
         }
     },
 };
