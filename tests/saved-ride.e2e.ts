@@ -141,6 +141,22 @@ test("clicking empty timeline space deselects the span without moving the playhe
     await expect(ruler).toHaveAttribute("aria-valuenow", "325");
 });
 
+test("dragging across an empty timeline lane keeps the span selected", async ({ page }) => {
+    await page.goto("/");
+    await page.locator('[data-shell-ready="true"]').waitFor();
+    await page.evaluate(text => window.kexedit!.openRide(text), readFileSync("src/authoring/first-drop.ride.json", "utf8"));
+    const span = page.getByRole("button", { name: "Pitch transition" }).first();
+    await span.click();
+    await expect(span).toHaveAttribute("aria-pressed", "true");
+
+    const { x, y, width, height } = (await page.locator('[data-lane="3"]').boundingBox())!;
+    await page.mouse.move(x + width / 4, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2, y + height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect(span).toHaveAttribute("aria-pressed", "true");
+});
+
 test("a one-tick span still paints its quantity header at fit zoom", async ({ page }) => {
     await page.setViewportSize({ width: 1112, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
