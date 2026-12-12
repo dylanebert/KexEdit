@@ -20,8 +20,9 @@ test("rider camera derives the solved midpoint at a scrubbed fractional playhead
     const world = new World();
     try {
         const document = straightRates(100);
-        document.span.parameters.rollRadPerSecond = -1;
-        const editor = editorWorld(() => document);
+        const editor = editorWorld(() => ({ ...document,
+            span: { ...document.span, parameters: { ...document.span.parameters, rollRadPerSecond: -1 } },
+        }));
         editor.initialize!(world);
         for (const system of [TransportSystem, ...OrbitPlugin.systems!, ...editor.systems!, ...TransformPlugin.systems!]) {
             world.addSystem(system);
