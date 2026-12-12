@@ -127,8 +127,12 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     await page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(driven));
     await expect(pitch.first()).toHaveAttribute("aria-pressed", "false");
     const heldSpeed = surface.locator('[data-lane="3"] span[data-kind="hold"]');
-    await expect(heldSpeed.locator('.speed-hold-target')).toHaveCSS("background-color", "rgb(235, 219, 178)");
-    await expect(heldSpeed.getByRole("img", { name: "Acceleration limit: 1 m/s²" })).toBeVisible();
+    await expect(heldSpeed).toHaveCSS("background-color", "rgb(235, 219, 178)");
+    await expect(heldSpeed).toHaveCSS("height", "1px");
+    await heldSpeed.hover();
+    await expect(heldSpeed).toHaveAttribute("title", "Acceleration limit: 1 m/s²");
+    await expect(labels).toHaveText(["Normal", "Lateral", "Roll", "Velocity"]);
+    await expect(heldSpeed.locator("svg")).toHaveCount(0);
 });
 
 test("clicking empty timeline space deselects the span without moving the playhead", async ({ page }) => {
@@ -252,13 +256,23 @@ test("open saved v4 on the ordinary page and reopen a replacement at the same fi
             }] } };
             await page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(driven));
             await expect(spans(3)).toHaveCount(1);
-            const limit = spans(3).getByRole("img", { name: "Acceleration limit: 1–2 m/s²" });
-            await expect(limit).toBeVisible();
-            return limit.locator("polyline").getAttribute("points");
+            await expect(spans(3).locator("svg")).toHaveCount(1);
+            await expect(spans(3).locator("polyline")).toHaveCount(1);
+            return spans(3).locator("polyline").getAttribute("points");
         };
         const limits = rate.values.map((_, i) => i < 37 ? 1 : 2);
-        expect(await openWithLimit(limits)).toMatch(/^0,1 /);
-        expect(await openWithLimit(limits.reverse())).toMatch(/^0,0 /);
+        const hoverTick = async (tick: number, limit: number) => {
+            const box = (await spans(3).boundingBox())!;
+            await page.mouse.move(box.x + box.width * (tick + 0.5) / 75, box.y + box.height / 2);
+            await expect(spans(3)).toHaveAttribute("title", `Acceleration limit: ${limit} m/s²`);
+        };
+        const target = await openWithLimit(limits);
+        await hoverTick(36, 1);
+        await hoverTick(37, 2);
+        expect(await openWithLimit(limits.reverse())).toBe(target);
+        await hoverTick(36, 2);
+        await hoverTick(37, 2);
+        await hoverTick(38, 1);
         await capture(page, "sampled-v6");
         await expect(ruler).toHaveAttribute("aria-valuenow", "0");
         expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);

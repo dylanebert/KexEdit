@@ -32,7 +32,7 @@ export function valueAt(region: Exclude<Region, FreeRegion>, tick: number): numb
     return "value" in region ? region.value : region.values[tick - region.start];
 }
 
-export function accelerationLimitAt(region: NumericRegion<"speed">, tick: number): number {
+export function accelerationLimitAt(region: Pick<NumericRegion<"speed">, "start" | "accelerationLimit">, tick: number): number {
     const limit = region.accelerationLimit;
     return typeof limit === "number" ? limit : limit[tick - region.start];
 }

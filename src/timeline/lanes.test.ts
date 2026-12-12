@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { openSavedRide, type LaneDocument, readPrescriptions, validateRide } from "../authoring/document";
-import { curvePreview, projectLanes } from "./lanes";
+import { accelerationTitle, curvePreview, projectLanes } from "./lanes";
 import straight from "../authoring/straight.ride.json";
 
 const firstDrop = openSavedRide(await Bun.file(new URL("../authoring/first-drop.ride.json", import.meta.url)).text());
@@ -53,12 +53,8 @@ test("legacy keys retain half-open hold and interpolation boundaries", () => {
     span.accel.push({ tick: 40, value: 2, ease: "hold" });
     const [, , roll, speed] = projectLanes(readPrescriptions(document).lanes);
     expect(speed.map(({ kind, start, end }) => [kind, start, end])).toEqual([["hold", 0, 40], ["hold", 40, span.end]]);
-    expect(speed[0]).toMatchObject({ limit: { curve: [
-        { tick: 0.5, y: 1 }, ...Array(39).fill(expect.anything()),
-    ] } });
-    const heldSpeed = speed[0];
-    if (heldSpeed.kind !== "hold" || !heldSpeed.limit) throw new Error("expected constrained speed hold");
-    expect(heldSpeed.limit.curve[20]).toEqual({ tick: 20.5, y: 0.5 });
+    expect(accelerationTitle(speed[0], 0.5)).toBe("Acceleration limit: 1 m/s²");
+    expect(accelerationTitle(speed[0], 20.5)).toBe("Acceleration limit: 1.5 m/s²");
     expect(roll.map(({ kind, start, end }) => [kind, start, end])).toEqual([
         ["hold", 0, 10], ["hold", 10, 20], ["transition", 20, 30], ["hold", 30, span.end],
     ]);
@@ -70,6 +66,6 @@ test("legacy keys retain half-open hold and interpolation boundaries", () => {
 test("only driven energy draws a ride-wide target speed hold", () => {
     expect(project({ ...firstDrop, energy: { kind: "driven", target: 10, accel: 1 } })[3]).toEqual([
         { kind: "hold", quantity: "speedMps", start: 0, end: 650, y: 0.5,
-            limit: { curve: [{ tick: 0.5, y: 0.5 }], label: "Acceleration limit: 1 m/s²" } },
+            accelerationLimit: 1 },
     ]);
 });

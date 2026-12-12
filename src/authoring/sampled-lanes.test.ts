@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { openSavedRide, resolveRide, saveRide, type SampledDocument } from "./document";
 import { RIDE_CONSTANTS } from "../trajectory/ride.fixture";
-import { projectLanes } from "../timeline/lanes";
+import { accelerationTitle, projectLanes } from "../timeline/lanes";
 
 const document: SampledDocument = {
     version: 6, length: 3, constants: RIDE_CONSTANTS,
@@ -39,8 +39,13 @@ test("sampled lanes survive save/reopen and supply both the march and one previe
     const reversedSpeed = projectLanes(reversedRide.lanes)[3];
     expect(reversedSpeed).toHaveLength(speed.length);
     expect(reversedSpeed[0]).toMatchObject({ curve: [{ tick: 0.5, y: 1 }, { tick: 1.5, y: 0 }] });
-    expect(speed[0]).toMatchObject({ limit: { curve: [{ tick: 0.5, y: 1 }, { tick: 1.5, y: 0 }] } });
-    expect(reversedSpeed[0]).toMatchObject({ limit: { curve: [{ tick: 0.5, y: 0 }, { tick: 1.5, y: 1 }] } });
+    expect([0.5, 1.5].map(tick => accelerationTitle(speed[0], tick))).toEqual([
+        "Acceleration limit: 1 m/s²", "Acceleration limit: 20 m/s²",
+    ]);
+    expect([0.5, 1.5].map(tick => accelerationTitle(reversedSpeed[0], tick))).toEqual([
+        "Acceleration limit: 20 m/s²", "Acceleration limit: 1 m/s²",
+    ]);
+    expect(accelerationTitle(speed[1])).toBeUndefined();
     expect(speed[1]).toEqual({ kind: "free", quantity: "free", start: 2, end: 3 });
 });
 

@@ -2,7 +2,7 @@
     import { Pause, Play } from "@lucide/svelte";
     import { getContext } from "svelte";
     import { TRANSPORT_CONTEXT, type EditorTransport, type TransportSnapshot } from "./transport";
-    import { curvePreview, laneRows, type LaneSpan } from "./timeline/lanes";
+    import { accelerationTitle, curvePreview, laneRows, type LaneSpan } from "./timeline/lanes";
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
     let selectedSpan = $state.raw<LaneSpan>();
     let lanePress: { pointerId: number; x: number; y: number; moved: boolean } | undefined;
@@ -241,6 +241,13 @@
         return viewport && surfaceWidth > 0 ? timeToPixel(viewport, surfaceWidth, seconds) : 0;
     }
 
+    function inspectAcceleration(event: PointerEvent, span: LaneSpan, rate: number) {
+        const width = widthForSurface();
+        if (!viewport || !(width > 0) || !(event.currentTarget instanceof HTMLElement)) return;
+        const title = accelerationTitle(span, pixelToTime(viewport, width, rulerPixel(event)) * rate);
+        if (title !== undefined && event.currentTarget.title !== title) event.currentTarget.title = title;
+    }
+
     function intervalStyle(start: number, end: number): string | null {
         if (!viewport || !(surfaceWidth > 0)) return null;
         const visibleStart = Math.max(start, viewport.start);
@@ -291,15 +298,8 @@
         <div class="timeline-gutter timeline-labels">
             <div class="timeline-ruler" aria-hidden="true"></div>
             <div class="timeline-lanes">
-                {#each laneRows as [key, label]}
-                    <div class="timeline-lane timeline-lane-label">
-                        {label}
-                        {#if key === "speed" && snapshot?.lanes[3]?.some(span => span.quantity === "speedMps")}
-                            <small class="speed-legend" aria-hidden="true">
-                                <span>Target</span><span>Accel limit</span>
-                            </small>
-                        {/if}
-                    </div>
+                {#each laneRows as [, label]}
+                    <div class="timeline-lane timeline-lane-label">{label}</div>
                 {/each}
             </div>
         </div>
@@ -372,32 +372,18 @@
                 }
             }}
         >
-            {#snippet limitTrace(span: { start: number; end: number }, limit: { curve: { tick: number; y: number }[]; label: string }, start: number, end: number)}
-                <svg class="timeline-limit-curve" viewBox={`${start} 0 ${end - start} 1`}
-                    preserveAspectRatio="none" role="img" aria-label={limit.label}>
-                    <title>{limit.label}</title>
-                    <polyline points={curvePreview({ ...span, curve: limit.curve }).points} vector-effect="non-scaling-stroke" />
-                </svg>
-            {/snippet}
             {#each laneRows as [, label], lane}
                 <div class="timeline-lane" data-region="timeline-lane" data-lane={lane}>
                     {#each snapshot?.lanes[lane] ?? [] as span (span)}
                         {@const rate = snapshot?.headerRate ?? 1}
                         {@const style = snapshot && intervalStyle(span.start / rate, span.end / rate)}
-                        {#if style && viewport && span.kind === "hold" && span.limit}
-                            {@const start = Math.max(span.start, viewport.start * rate)}
-                            {@const end = Math.min(span.end, (viewport.start + viewport.span) * rate)}
-                            <span class="timeline-span speed-hold" data-kind="hold" data-quantity={span.quantity} {style}
-                                data-start={span.start} data-end={span.end} class:clipped-start={start > span.start}
-                                title={span.limit.label}>
-                                <span class="speed-hold-target" style:--value-y={span.y} title="Target speed (m/s)"></span>
-                                {@render limitTrace(span, span.limit, start, end)}
-                            </span>
-                        {:else if style && span.kind === "hold"}
+                        {#if style && span.kind === "hold"}
                             <span class="timeline-span" data-kind="hold" data-quantity={span.quantity} {style}
                                 data-start={span.start} data-end={span.end}
                                 class:clipped-start={!!viewport && span.start < viewport.start * rate}
-                                style:--value-y={span.y} aria-hidden="true"></span>
+                                style:--value-y={span.y} aria-hidden={span.accelerationLimit === undefined}
+                                title={accelerationTitle(span)}
+                                onpointermove={span.accelerationLimit === undefined ? undefined : event => inspectAcceleration(event, span, rate)}></span>
                         {:else if style && span.kind === "free"}
                             <span class="timeline-span" data-kind="free" data-quantity="free" {style}
                                 data-start={span.start} data-end={span.end}>Free</span>
@@ -413,7 +399,8 @@
                                 data-quantity={span.quantity}
                                 data-start={span.start} data-end={span.end}
                                 aria-label={`${label} ${span.kind === "transition" ? "transition" : "samples"}`}
-                                class:driven-span={!!span.limit}
+                                title={accelerationTitle(span)}
+                                onpointermove={span.accelerationLimit === undefined ? undefined : event => inspectAcceleration(event, span, rate)}
                                 class:clipped-start={start > span.start}
                                 class:clipped-end={end < span.end}
                                 aria-pressed={selectedSpan === span}
@@ -425,11 +412,9 @@
                                 <span class="timeline-span-header" aria-hidden="true"></span>
                                 <svg class="timeline-span-curve" viewBox={`${start} 0 ${end - start} 1`}
                                     preserveAspectRatio="none" aria-hidden="true">
-                                    {#if span.limit}<title>Target speed (m/s)</title>{/if}
                                     <path d={preview.area} />
                                     <polyline points={preview.points} vector-effect="non-scaling-stroke" />
                                 </svg>
-                                {#if span.limit}{@render limitTrace(span, span.limit, start, end)}{/if}
                             </button>
                         {/if}
                     {/each}
