@@ -19,8 +19,9 @@ test("host view requires its handle and follows apply and undo without replacing
         execFileSync("bun", [cli, verb, "--target", target, ...args], { encoding: "utf8" });
     try {
         await copyFile("src/authoring/first-drop.ride.json", ride);
-        const host = spawn("bun", [cli, "host", ride, "--target", target, "--view", "--no-open"],
+        const startHost = () => spawn("bun", [cli, "host", ride, "--target", target, "--view", "--no-open"],
             { stdio: ["ignore", "pipe", "inherit"] });
+        const host = startHost();
         const exited = once(host, "exit");
         const output = createInterface({ input: host.stdout });
         try {
@@ -105,6 +106,11 @@ test("host view requires its handle and follows apply and undo without replacing
             remote("undo");
             await assertLength("650");
             expect(await canvas.evaluate(node => node === document.querySelector("canvas"))).toBe(true);
+            await page.reload();
+            await assertLength("650");
+            remote("apply", '[{"p":["length"],"od":650,"oi":651}]');
+            await assertLength("651");
+            const storage = await page.evaluate(() => Object.entries(sessionStorage));
             const other = createServer((_req, res) => res.end("another loopback port"));
             try {
                 other.listen(0, "127.0.0.1");
@@ -119,6 +125,7 @@ test("host view requires its handle and follows apply and undo without replacing
                     link.click();
                 }, destination);
                 await page.waitForURL(destination);
+                expect((await page.evaluate(() => JSON.stringify(Object.entries(sessionStorage)))).includes(bearer)).toBe(false);
                 const [incoming] = await received;
                 const wire = JSON.stringify([incoming.url, incoming.headers]);
                 expect(wire.includes(token) || wire.includes(bearer)).toBe(false);
@@ -131,6 +138,33 @@ test("host view requires its handle and follows apply and undo without replacing
             remote("stop");
             expect((await exited)[0]).toBe(0);
             await expect(request.get(endpoint, { headers })).rejects.toThrow();
+
+            const restarted = startHost();
+            const restartedExit = once(restarted, "exit");
+            const restartedOutput = createInterface({ input: restarted.stdout });
+            try {
+                const { value: newURL } = await restartedOutput[Symbol.asyncIterator]().next();
+                const origin = new URL(newURL).origin;
+                // Simulate the new host binding the old port: the tab still has its old storage.
+                await page.addInitScript(({ origin, storage }) => {
+                    if (location.origin === origin) {
+                        for (const [key, value] of storage) sessionStorage.setItem(key, value);
+                    }
+                }, { origin, storage });
+                const refused = page.waitForResponse(new URL("/__kexedit/ride", newURL).href);
+                await page.goto(new URL("/view", newURL).href);
+                expect((await refused).status()).toBe(403);
+                await expect(alert).toHaveText("Cannot join the host view. Restart the host for a new URL.");
+                await page.goto("about:blank");
+                await page.goto(newURL);
+                await assertLength("651");
+                remote("stop");
+                expect((await restartedExit)[0]).toBe(0);
+            } finally {
+                restartedOutput.close();
+                restarted.kill("SIGTERM");
+                await restartedExit;
+            }
         } finally {
             output.close();
             host.kill("SIGTERM");
