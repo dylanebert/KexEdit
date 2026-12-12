@@ -54,7 +54,14 @@ test("startup has no ride until a saved ride is opened", async ({ page }) => {
     await step(page);
     expect(await inspect()).toEqual({ rides: 1, paths: 1, trains: 1 });
     expect((await page.evaluate(() => window.kexeditSubject!.inspectRide())).segments).toBeGreaterThan(0);
-    await expect(spans).toHaveCount(4);
+    // First-drop prescribes free motion across the full Velocity lane, not a target speed.
+    await expect(spans).toHaveCount(5);
+    const velocity = page.locator('[data-lane="3"] .timeline-span');
+    await expect(velocity).toHaveCount(1);
+    await expect(velocity).toHaveText("Free");
+    await expect(velocity).toHaveAttribute("data-quantity", "free");
+    await expect(velocity).toHaveAttribute("data-start", "0");
+    await expect(velocity).toHaveAttribute("data-end", "650");
     await expect(ruler).toHaveAttribute("aria-valuemax", "650");
     await expect(play).toBeEnabled();
 });
