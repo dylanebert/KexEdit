@@ -19,7 +19,9 @@ test("the editor composes the published grid, orbit and integrated path plugins"
 test("rider camera derives the solved midpoint at a scrubbed fractional playhead without a GPU", () => {
     const world = new World();
     try {
-        const editor = editorWorld(() => straightRates(100));
+        const document = straightRates(100);
+        document.span.parameters.rollRadPerSecond = -1;
+        const editor = editorWorld(() => document);
         editor.initialize!(world);
         for (const system of [TransportSystem, ...OrbitPlugin.systems!, ...editor.systems!, ...TransformPlugin.systems!]) {
             world.addSystem(system);
@@ -28,13 +30,20 @@ test("rider camera derives the solved midpoint at a scrubbed fractional playhead
         const transport = createTransport();
         transport.bind(world);
         expect(toggleRiderView(world)).toBe(true);
-        transport.scrub(26.5);
-        world.step(0);
-        // The fixture travels along -Z at 2 m/s, with unrotated local up.
-        const { translation } = world.storage(GlobalTransform);
-        expect(translation.x.get(camera)).toBeCloseTo(0, 5);
-        expect(translation.y.get(camera)).toBeCloseTo(0.30, 5);
-        expect(translation.z.get(camera)).toBeCloseTo(-0.53, 5);
+        const { translation, rotation } = world.storage(GlobalTransform);
+        for (const tick of [26.5, 73]) {
+            transport.scrub(tick);
+            world.step(0);
+            // At 100 Hz: 2 m/s along -Z and 1 rad/s about +Z.
+            const seconds = tick / 100;
+            expect(translation.x.get(camera)).toBeCloseTo(-0.30 * Math.sin(seconds), 5);
+            expect(translation.y.get(camera)).toBeCloseTo(0.30 * Math.cos(seconds), 5);
+            expect(translation.z.get(camera)).toBeCloseTo(-2 * seconds, 5);
+            expect(rotation.x.get(camera)).toBeCloseTo(0, 5);
+            expect(rotation.y.get(camera)).toBeCloseTo(0, 5);
+            expect(rotation.z.get(camera)).toBeCloseTo(Math.sin(seconds / 2), 5);
+            expect(rotation.w.get(camera)).toBeCloseTo(Math.cos(seconds / 2), 5);
+        }
     } finally { world.dispose(); }
 });
 
