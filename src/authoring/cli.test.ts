@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openRide, saveRide } from "./document";
+import { tickAt } from "../trajectory/trajectory";
+import { openRide, openSavedRide, saveRide, solveRide } from "./document";
 import { builtInShapes } from "./shape-definitions";
 
 const cli = join(import.meta.dir, "cli.ts");
@@ -27,6 +28,40 @@ test("v1 through v4 still open and solve, but cannot be edited", () => {
     }
 }, 2_000);
 
+const constantExtremes = (value: number) => ({ min: { value, tick: 0 }, max: { value, tick: 0 } });
+const straightExtremes = {
+    height: constantExtremes(0), speed: constantExtremes(6),
+    normal: constantExtremes(1), lateral: constantExtremes(0),
+};
+
+test("solve reports the straight ride's constant height, speed and felt forces", () => {
+    const solved = run("solve", fixture("straight"));
+    expect(solved.code, solved.stderr).toBe(0);
+    expect(JSON.parse(solved.stdout).extremes).toEqual(straightExtremes);
+});
+
+test("solve reports the first drop's low point, not just its endpoint", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        const file = join(dir, "ride.json");
+        const source = openSavedRide(await Bun.file(fixture("first-drop")).text());
+        const [x, , z] = source.initial.position;
+        await Bun.write(file, saveRide({ ...source, initial: { ...source.initial, position: [x, 94.42, z] } }));
+        const doc = openSavedRide(await Bun.file(file).text());
+        const { trajectory } = solveRide(doc);
+        const heights = Array.from({ length: trajectory.header.endTick + 1 }, (_, tick) =>
+            tickAt(trajectory, tick).position[1]);
+        const value = Math.min(...heights);
+        expect(value).toBeCloseTo(2.66, 2);
+        expect(heights.indexOf(value)).toBe(595);
+        const solved = run("solve", file);
+        expect(solved.code, solved.stderr).toBe(0);
+        expect(JSON.parse(solved.stdout).extremes?.height.min).toEqual({ tick: 595, value });
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
 test("solve distinguishes physical refusal, bad input and evaluation errors", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
     try {
@@ -48,7 +83,7 @@ test("solve distinguishes physical refusal, bad input and evaluation errors", as
             } else {
                 expect(solved).toMatchObject({ code: 0, stderr: "" });
                 expect(JSON.parse(solved.stdout)).toMatchObject({ length: 100, endTick: 25, endReason: "unsatisfiable",
-                    endpoint: { position: [0, 0, -1.5] },
+                    endpoint: { position: [0, 0, -1.5] }, extremes: straightExtremes,
                     refusal: { reason: "unsatisfiable", tick: 25, lane: "forces", quantity: "normal discriminant" } });
             }
         }
