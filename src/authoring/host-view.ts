@@ -2,10 +2,10 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { lstat, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { preview } from "vite";
-import { hostViewExchange, hostViewPage, hostViewRide } from "./host-view-route";
+import { hostViewExchange, hostViewOffsetHeader, hostViewPage, hostViewRide } from "./host-view-route";
 
 /** Serve the built editor and a read-only snapshot of the host's committed document. */
-export async function serveHostView(readRide: () => Promise<string>, noOpen: boolean) {
+export async function serveHostView(readRide: () => Promise<string>, { noOpen, offsetMeters }: { noOpen: boolean; offsetMeters: number }) {
     const token = randomBytes(32).toString("base64url");
     let active = false;
     const session = randomBytes(32).toString("base64url");
@@ -61,7 +61,10 @@ export async function serveHostView(readRide: () => Promise<string>, noOpen: boo
                             return;
                         }
                         void readRide().then(
-                            text => res.writeHead(200, { "Content-Type": "application/json" }).end(text),
+                            text => res.writeHead(200, {
+                                "Content-Type": "application/json",
+                                [hostViewOffsetHeader]: String(offsetMeters),
+                            }).end(text),
                             () => res.writeHead(500).end(),
                         );
                     } else if (req.url === hostViewPage) {

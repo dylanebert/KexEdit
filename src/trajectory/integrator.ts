@@ -53,6 +53,13 @@ function expMap(r: Vec3): Quat {
     return [r[0] * k, r[1] * k, r[2] * k, Math.cos(half)];
 }
 
+/** Apply a rotation vector in local quaternion axes (+X, +Y, +Z), in radians. */
+export function applyRotationVector(rotation: Quat, r: Vec3): Quat {
+    const q = multiply(rotation, expMap(r));
+    const norm = Math.hypot(q[0], q[1], q[2], q[3]);
+    return [q[0] / norm, q[1] / norm, q[2] / norm, q[3] / norm];
+}
+
 /** Advance one tick of `dt` seconds under piecewise-constant input. */
 export function step(state: State, input: Input, dt: number): State {
     const { omega, a } = input;
@@ -74,15 +81,13 @@ export function step(state: State, input: Input, dt: number): State {
     }
     const travel = (state.speed + 0.5 * a * dt) * dt;
     const world = rotate(state.rotation, chord);
-    const q = multiply(state.rotation, expMap(r));
-    const norm = Math.hypot(q[0], q[1], q[2], q[3]);
     return {
         position: [
             state.position[0] + world[0] * travel,
             state.position[1] + world[1] * travel,
             state.position[2] + world[2] * travel,
         ],
-        rotation: [q[0] / norm, q[1] / norm, q[2] / norm, q[3] / norm],
+        rotation: applyRotationVector(state.rotation, r),
         speed: state.speed + a * dt,
         distance: state.distance + travel,
     };

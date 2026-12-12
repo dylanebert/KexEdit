@@ -2,6 +2,9 @@ import { expect, test } from "bun:test";
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
+import { bendDocument } from "../trajectory/observation.fixture";
+import { saveRide } from "./document";
+import { hostViewExchange, hostViewOffsetHeader, hostViewRide } from "./host-view-route";
 
 const cli = join(import.meta.dir, "cli.ts");
 const spawn = (args: string[]) => Bun.spawn([process.execPath, cli, ...args], { stdout: "pipe", stderr: "pipe" });
@@ -108,6 +111,50 @@ test("file and host verbs agree, stale edits cannot overwrite commits, and disco
         await rm(dir, { recursive: true, force: true });
     }
 }, 10_000);
+
+test("hosted observation defaults to the offset on the authenticated snapshot", async () => {
+    const dir = await mkdtemp("/tmp/kex-observe-host-");
+    const target = join(dir, "sock"), ride = join(dir, "ride.json");
+    const document = saveRide(bendDocument);
+    await mkdir(join(dir, "dist"));
+    await Promise.all([writeFile(ride, document), writeFile(join(dir, "dist/index.html"), "<!doctype html>")]);
+    const host = Bun.spawn([process.execPath, "--preload", join(import.meta.dir, "preload.ts"), cli,
+        "host", ride, "--target", target, "--view", "--no-open", "--offset", "-0.25"],
+    { cwd: dir, stdout: "pipe", stderr: "inherit" });
+    const stdout = host.stdout.getReader();
+    try {
+        let line = "";
+        while (!line.includes("\n")) {
+            const { done, value } = await stdout.read();
+            if (done) throw new Error("host did not print a URL");
+            line += Buffer.from(value).toString();
+        }
+        const url = new URL(line.trim());
+        const endpoint = new URL(hostViewRide, url);
+        expect((await fetch(endpoint)).headers.has(hostViewOffsetHeader)).toBe(false);
+        const exchange = await fetch(new URL(hostViewExchange, url), { method: "POST",
+            headers: { Origin: url.origin, Authorization: `Bearer ${url.hash.slice(1)}` } });
+        expect(exchange.ok).toBe(true);
+        const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${await exchange.text()}` } });
+        expect(response.ok).toBe(true);
+        expect(response.headers.get(hostViewOffsetHeader)).toBe("-0.25");
+        expect(await response.text()).toBe(document);
+        const [remote, direct, overridden, zero] = await Promise.all([
+            run("observe", "--target", target, "10"), run("observe", ride, "10", "--offset", "-0.25"),
+            run("observe", "--target", target, "10", "--offset", "0"), run("observe", ride, "10"),
+        ]);
+        expect(remote.code, remote.stderr).toBe(0);
+        expect(remote).toEqual(direct);
+        expect(overridden.code, overridden.stderr).toBe(0);
+        expect(overridden).toEqual(zero);
+        expect((await run("stop", "--target", target)).code).toBe(0);
+    } finally {
+        if (host.exitCode === null) host.kill();
+        await host.exited;
+        stdout.releaseLock();
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 5_000);
 
 test("the host socket is owner-only even under umask 000", async () => {
     const dir = await mkdtemp("/tmp/kex-private-");

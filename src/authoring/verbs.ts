@@ -1,5 +1,6 @@
 import { mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { observeTrajectory } from "../trajectory/observe";
 import { feltForces, tickAt, type Trajectory } from "../trajectory/trajectory";
 import { readPrescriptions, type SavedRideDocument, saveRide, solveRide } from "./document";
 import { checkJsonMembers } from "./json-members";
@@ -10,8 +11,9 @@ import { builtInShapes } from "./shape-definitions";
 const presets = Object.keys(builtInShapes).filter(id => id !== "bezier").join(", ");
 
 export const usage = `usage: bun run kexedit COMMAND
-  host RIDE --target SOCKET [--view [--no-open]]
+  host RIDE --target SOCKET [--view [--no-open] [--offset METERS]]
     --view prints and opens a private editor URL. --no-open only prints it.
+    --offset sets the default for observe on this host.
   get RIDE | get --target SOCKET
     Times are integer ticks of 10 ms; length, start and end are ticks.
     Shapes: bezier takes params [c1, c2], absolute cubic controls in the transition's units;
@@ -33,6 +35,11 @@ export const usage = `usage: bun run kexedit COMMAND
     Write the framed 3D view as a PNG. An existing file is kept unless --replace is passed.
   sample RIDE TICK | sample --target SOCKET TICK
     Print all four lane prescriptions at a tick in [0, length). V5 shapes are sampled at tick centers.
+  observe RIDE TICK [--offset METERS] | observe --target SOCKET TICK [--offset METERS]
+    Read normal, lateral and longitudinal felt g, roll rate (rad/s), and speed (m/s).
+    Offset is signed meters from the reference car (positive ahead), not a time delay.
+    Defaults to zero for a file or to the host's offset. Nonzero offsets require forward travel.
+    Outside the solved ticks or station coverage, observation is null; the solve verdict remains.
   describe [RIDE | --target SOCKET]
   stop --target SOCKET
 `;
@@ -48,6 +55,21 @@ function readOps(text: string): RideOp[] {
     checkJsonMembers(text, (_path, name) => { throw new Error(`ops: duplicate JSON member ${JSON.stringify(name)}`); });
     if (!Array.isArray(value) || value.length === 0) throw new Error("ops: expected a nonempty JSON list");
     return value;
+}
+
+export function parseOffset(text: string | undefined): number {
+    if (!text?.trim() || !Number.isFinite(Number(text))) throw new Error("offset: expected finite meters");
+    return Number(text);
+}
+
+function evaluate(document: SavedRideDocument) {
+    const solved = solveRide(document);
+    const { refusal } = solved;
+    if (refusal && (!Number.isFinite(refusal.need) || !Number.isFinite(refusal.have))) {
+        const quantity = refusal.lane === "forces" ? refusal.quantity : "energy";
+        throw new Error(`${quantity}: nonfinite refusal values (need ${refusal.need}, have ${refusal.have})`);
+    }
+    return solved;
 }
 
 function solvedExtremes(trajectory: Trajectory, constants: SavedRideDocument["constants"]) {
@@ -88,7 +110,7 @@ async function replaceRide(file: string, bytes: string) {
 }
 
 /** A file call uses a fresh session; a host keeps it across serialized requests. */
-export function rideSession(file: string, document: SavedRideDocument) {
+export function rideSession(file: string, document: SavedRideDocument, defaultOffset = 0) {
     const history: RideOp[][] = [];
     return async (verb: string, args: string[]): Promise<Result> => {
         try {
@@ -102,11 +124,7 @@ export function rideSession(file: string, document: SavedRideDocument) {
                 case "solve":
                     if (args.length === 0) {
                         try {
-                            const { length, trajectory, refusal } = solveRide(document);
-                            if (refusal && (!Number.isFinite(refusal.need) || !Number.isFinite(refusal.have))) {
-                                const quantity = refusal.lane === "forces" ? refusal.quantity : "energy";
-                                throw new Error(`${quantity}: nonfinite refusal values (need ${refusal.need}, have ${refusal.have})`);
-                            }
+                            const { length, trajectory, refusal } = evaluate(document);
                             const { endReason, endTick } = trajectory.header;
                             return json({ length, endReason, endTick, endpoint: tickAt(trajectory, endTick),
                                 refusal: refusal ?? null, extremes: solvedExtremes(trajectory, document.constants) });
@@ -115,6 +133,24 @@ export function rideSession(file: string, document: SavedRideDocument) {
                         }
                     }
                     break;
+                case "observe": {
+                    if (!(args.length === 1 || (args.length === 3 && args[1] === "--offset"))) break;
+                    const tick = Number(args[0]);
+                    if (!/^[0-9]+$/.test(args[0]) || !Number.isSafeInteger(tick)) {
+                        throw new Error("observe tick: expected a nonnegative integer");
+                    }
+                    const offsetMeters = args.length === 3 ? parseOffset(args[2]) : defaultOffset;
+                    let solved: ReturnType<typeof evaluate>;
+                    try {
+                        solved = evaluate(document);
+                    } catch (error) {
+                        return { code: 2, error: `evaluation error: ${message(error)}` };
+                    }
+                    const { trajectory, refusal, length } = solved;
+                    const { endReason, endTick } = trajectory.header;
+                    const observation = observeTrajectory(trajectory, offsetMeters)(tick);
+                    return json({ length, endReason, endTick, refusal: refusal ?? null, tick, offsetMeters, observation });
+                }
                 case "capture": {
                     const [flag, output, replace] = args;
                     if (flag !== "--output" || !output || output.startsWith("--") ||

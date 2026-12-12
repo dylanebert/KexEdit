@@ -17,7 +17,7 @@ export async function withRideWriter<T>(ride: string, run: (file: string) => Pro
 }
 
 /** One JSON request per connection, framed by EOF. A full request survives disconnect. */
-export async function hostRide(ride: string, target: string, view?: { noOpen: boolean }) {
+export async function hostRide(ride: string, target: string, view?: { noOpen: boolean; offsetMeters: number }) {
     const existing = await lstat(target).catch(error => {
         if (error.code !== "ENOENT") throw error;
     });
@@ -26,7 +26,7 @@ export async function hostRide(ride: string, target: string, view?: { noOpen: bo
     await withRideWriter(ride, async file => {
         const document = openSavedRide(await readFile(file, "utf8"));
         if (document.version !== 5 && document.version !== 6) throw new Error("host requires a version 5 or 6 ride");
-        const run = rideSession(file, document);
+        const run = rideSession(file, document, view?.offsetMeters);
         let queue = Promise.resolve();
         let stopping = false;
         const sockets = new Set<Socket>();
@@ -105,7 +105,7 @@ export async function hostRide(ride: string, target: string, view?: { noOpen: bo
                     const result = await run("get", []);
                     if ("stdout" in result) return result.stdout;
                     throw new Error(result.error);
-                }, view.noOpen);
+                }, view);
             }
             console.error(`host listening: ${target}`);
             await shutdown;

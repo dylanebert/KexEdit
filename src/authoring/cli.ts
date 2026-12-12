@@ -2,20 +2,22 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { openSavedRide } from "./document";
 import { hostRide, requestRide, withRideWriter } from "./host";
-import { failure, mutates, type Result, rideSession, usage } from "./verbs";
+import { failure, mutates, parseOffset, type Result, rideSession, usage } from "./verbs";
 
 async function run([verb, ...args]: string[]): Promise<Result> {
     const invalid = () => { throw new Error(usage.trimEnd()); };
     if (verb === "--help" && args.length === 0) return { stdout: usage };
     if (verb === "host") {
-        const [ride, flag, target, view, noOpen] = args;
-        if (!ride || flag !== "--target" || !target ||
-            (args.length > 3 && view !== "--view") ||
-            (args.length > 4 && noOpen !== "--no-open") || args.length > 5) return invalid();
-        await hostRide(ride, target, view ? { noOpen: !!noOpen } : undefined);
+        const [ride, flag, target, view, ...options] = args;
+        if (!ride || flag !== "--target" || !target || (args.length > 3 && view !== "--view")) return invalid();
+        const noOpen = options[0] === "--no-open";
+        const offset = options.slice(noOpen ? 1 : 0);
+        if (offset.length && (offset.length !== 2 || offset[0] !== "--offset")) return invalid();
+        const offsetMeters = offset.length ? parseOffset(offset[1]) : 0;
+        await hostRide(ride, target, view ? { noOpen, offsetMeters } : undefined);
         return { stdout: "" };
     }
-    if (!["describe", "get", "solve", "capture", "sample", "apply", "undo", "stop"].includes(verb)) return invalid();
+    if (!["describe", "get", "solve", "capture", "sample", "observe", "apply", "undo", "stop"].includes(verb)) return invalid();
     if (verb === "describe" && args.length === 0) return { stdout: usage };
     const remote = args[0] === "--target";
     const location = args[remote ? 1 : 0];

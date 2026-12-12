@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bendDistance, bendDocument, bendObservation } from "../trajectory/observation.fixture";
 import { tickAt } from "../trajectory/trajectory";
 import { openRide, openSavedRide, saveRide, solveRide } from "./document";
 import { builtInShapes } from "./shape-definitions";
@@ -27,6 +28,52 @@ test("v1 through v4 still open and solve, but cannot be edited", () => {
         });
     }
 }, 2_000);
+
+test("observe reads changing-speed geometry, reports missing coverage, and preserves the solve verdict", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-observe-"));
+    try {
+        const file = join(dir, "ride.json");
+        await Bun.write(file, saveRide(bendDocument));
+        for (const [tick, station] of [[10, 0.255], [40, 0.255], [25, 0.25]]) {
+            const offset = bendDistance(station) - bendDistance(tick / 100);
+            const result = run("observe", file, String(tick), ...(offset ? ["--offset", String(offset)] : []));
+            expect(result.code, result.stderr).toBe(0);
+            const expected = bendObservation(tick / 100, station);
+            expect(JSON.parse(result.stdout)).toMatchObject({ tick, offsetMeters: offset, endReason: "complete", observation: {
+                lateral: expect.closeTo(expected.lateral, 6), normal: expect.closeTo(expected.normal, 6),
+                rollRadPerSecond: expect.closeTo(expected.rollRadPerSecond, 6), speedMps: expected.speedMps,
+            } });
+        }
+        for (const [tick, offset] of [[0, -1], [50, 1], [51, 0]]) {
+            const result = run("observe", file, String(tick), "--offset", String(offset));
+            expect(result.code, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toMatchObject({ tick, endTick: 50, observation: null });
+        }
+        expect(run("observe", file, "0", "--offset", "Infinity")).toMatchObject({ code: 1, stdout: "" });
+        const reverse = { ...bendDocument, initial: { ...bendDocument.initial, speed: -20 } };
+        await Bun.write(file, saveRide(reverse));
+        expect(run("observe", file, "0", "--offset", "1")).toMatchObject({
+            code: 1, stdout: "", stderr: expect.stringContaining("forward traversal"),
+        });
+
+        const refused = openRide(await Bun.file(fixture("straight")).text());
+        refused.spans[0].normal.push({ tick: 25, value: -1, ease: "hold" });
+        await Bun.write(file, saveRide(refused));
+        for (const [tick, offset] of [[25, 0], [25, 0.001], [26, 0]]) {
+            const result = run("observe", file, String(tick), "--offset", String(offset));
+            expect(result.code, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toMatchObject({ endReason: "unsatisfiable", endTick: 25,
+                refusal: { tick: 25 }, observation: tick === 25 && !offset ? { normal: 1, speedMps: 6 } : null });
+        }
+        refused.spans[0].normal[0].value = -1;
+        await Bun.write(file, saveRide(refused));
+        const immediate = run("observe", file, "0");
+        expect(immediate.code, immediate.stderr).toBe(0);
+        expect(JSON.parse(immediate.stdout)).toMatchObject({ endReason: "unsatisfiable", endTick: 0, observation: null });
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 5_000);
 
 const constantExtremes = (value: number) => ({ min: { value, tick: 0 }, max: { value, tick: 0 } });
 const straightExtremes = {
