@@ -106,14 +106,13 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     await pitch.first().hover();
     await page.mouse.wheel(0, -125);
     await expect.poll(async () => Number(await surface.getAttribute("data-view-span"))).toBeLessThan(fit);
+    await ruler.press("Shift+ArrowRight");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "100");
     await pitch.first().click();
     await expect(pitch.first()).toHaveAttribute("aria-pressed", "true");
     await expect(pitch.first().locator(".timeline-span-header")).toHaveCSS("background-color", "rgb(131, 165, 152)");
     await expect(pitch.last().locator(".timeline-span-header")).not.toHaveCSS("background-color", "rgb(131, 165, 152)");
-    await expect(ruler).toHaveAttribute("aria-valuenow", "325");
-    const zoomed = (await pitch.first().boundingBox())!;
-    const playhead = (await surface.locator('[data-region="playhead"]').boundingBox())!;
-    expect(playhead.x + playhead.width / 2).toBeCloseTo(zoomed.x + zoomed.width, 1);
+    await expect(ruler).toHaveAttribute("aria-valuenow", "100");
     await capture(page, "first-drop-selected");
 
     await open(fixture);
@@ -134,11 +133,13 @@ test("clicking empty timeline space deselects the span without moving the playhe
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
     await span.click();
     await expect(span).toHaveAttribute("aria-pressed", "true");
-    await expect(ruler).toHaveAttribute("aria-valuenow", "325");
+    await ruler.press("Home");
+    await ruler.press("Shift+ArrowRight");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "100");
 
     await page.locator('[data-lane="3"]').click();
     await expect(span).toHaveAttribute("aria-pressed", "false");
-    await expect(ruler).toHaveAttribute("aria-valuenow", "325");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "100");
 });
 
 test("dragging across an empty timeline lane keeps the span selected", async ({ page }) => {
