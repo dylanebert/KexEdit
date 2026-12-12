@@ -6,6 +6,15 @@
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
     let { lanes }: { lanes: LaneSpan[][] } = $props();
     let selectedSpan = $state.raw<LaneSpan>();
+    let lanePress: { pointerId: number; x: number; y: number; moved: boolean } | undefined;
+    const laneClickSlop = 4;
+
+    function trackLanePress(event: PointerEvent): void {
+        if (lanePress?.pointerId === event.pointerId &&
+            Math.hypot(event.clientX - lanePress.x, event.clientY - lanePress.y) > laneClickSlop) {
+            lanePress.moved = true;
+        }
+    }
     import {
         frameAll,
         panByPixels,
@@ -242,7 +251,8 @@
     }
 </script>
 
-<svelte:window onkeydown={handleKeydown} onkeyup={handleKeyup} onblur={handleBlur} />
+<svelte:window onkeydown={handleKeydown} onkeyup={handleKeyup} onblur={handleBlur}
+    onpointermove={trackLanePress} onpointerup={trackLanePress} />
 
 <div class="transport" data-region="transport" data-playing={snapshot?.playing ?? false}>
     <div class="timeline-frame transport-controls" data-region="transport-controls">
@@ -343,8 +353,15 @@
             class="timeline-lanes"
             data-region="reserved-lanes"
             role="presentation"
+            onpointerdown={(event) => {
+                if (event.button === 0 && event.isPrimary) {
+                    lanePress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+                }
+            }}
             onclick={(event) => {
-                if (event.target instanceof Element && !event.target.closest('button[data-kind="transition"]')) {
+                const stationary = event instanceof PointerEvent && lanePress?.pointerId === event.pointerId && !lanePress.moved;
+                lanePress = undefined;
+                if (stationary && event.target instanceof Element && !event.target.closest('button[data-kind="transition"]')) {
                     selectedSpan = undefined;
                 }
             }}
