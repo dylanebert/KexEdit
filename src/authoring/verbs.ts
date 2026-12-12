@@ -1,6 +1,6 @@
 import { mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { tickAt } from "../trajectory/trajectory";
+import { feltForces, tickAt, type Trajectory } from "../trajectory/trajectory";
 import { type SavedRideDocument, saveRide, solveRide } from "./document";
 import { checkJsonMembers } from "./json-members";
 import { applyOps, type RideOp } from "./ops";
@@ -28,6 +28,7 @@ export const usage = `usage: bun run kexedit COMMAND
     Use --ops-file FILE instead of INVERSE_JSON. The host undoes its latest edit.
     Undo updates the ride and prints the restored document.
   solve RIDE | solve --target SOCKET
+    extremes gives min and max values with ticks for solved height (m), speed (m/s), and felt normal and lateral forces (g).
   capture RIDE --output FILE [--replace] | capture --target SOCKET --output FILE [--replace]
     Write the framed 3D view as a PNG. An existing file is kept unless --replace is passed.
   sample RIDE TICK | sample --target SOCKET TICK
@@ -47,6 +48,31 @@ function readOps(text: string): RideOp[] {
     checkJsonMembers(text, (_path, name) => { throw new Error(`ops: duplicate JSON member ${JSON.stringify(name)}`); });
     if (!Array.isArray(value) || value.length === 0) throw new Error("ops: expected a nonempty JSON list");
     return value;
+}
+
+function solvedExtremes(trajectory: Trajectory, constants: SavedRideDocument["constants"]) {
+    const valuesAt = (tick: number) => {
+        const state = tickAt(trajectory, tick);
+        const { normal, lateral } = feltForces(state, constants);
+        return { height: state.position[1], speed: state.speed, normal, lateral };
+    };
+    const initial = valuesAt(0);
+    const range = (value: number) => ({ min: { value, tick: 0 }, max: { value, tick: 0 } });
+    const extremes = {
+        height: range(initial.height), speed: range(initial.speed),
+        normal: range(initial.normal), lateral: range(initial.lateral),
+    };
+    const quantities = ["height", "speed", "normal", "lateral"] as const;
+    for (let tick = 1; tick <= trajectory.header.endTick; tick++) {
+        const values = valuesAt(tick);
+        for (const quantity of quantities) {
+            const value = values[quantity];
+            const bounds = extremes[quantity];
+            if (value < bounds.min.value) bounds.min = { value, tick };
+            if (value > bounds.max.value) bounds.max = { value, tick };
+        }
+    }
+    return extremes;
 }
 
 async function replaceRide(file: string, bytes: string) {
@@ -82,7 +108,8 @@ export function rideSession(file: string, document: SavedRideDocument) {
                                 throw new Error(`${quantity}: nonfinite refusal values (need ${refusal.need}, have ${refusal.have})`);
                             }
                             const { endReason, endTick } = trajectory.header;
-                            return json({ length, endReason, endTick, endpoint: tickAt(trajectory, endTick), refusal: refusal ?? null });
+                            return json({ length, endReason, endTick, endpoint: tickAt(trajectory, endTick),
+                                refusal: refusal ?? null, extremes: solvedExtremes(trajectory, document.constants) });
                         } catch (error) {
                             return { code: 2, error: `evaluation error: ${message(error)}` };
                         }
