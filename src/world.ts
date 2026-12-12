@@ -1,8 +1,8 @@
 import {
-    Camera, DirectionalLight, GlobalAmbientLight, lookAtRotation, type Plugin, StandardRenderer,
+    Camera, Devices, DirectionalLight, GlobalAmbientLight, lookAtRotation, type Plugin, StandardRenderer,
     Transform, type System, type World,
 } from "@dylanebert/shallot";
-import { Gizmo, GizmoAsset, Orbit, OrbitPlugin, registerGizmo } from "@dylanebert/shallot/extras";
+import { Gizmo, GizmoAsset, Orbit, OrbitMode, OrbitPlugin, registerGizmo } from "@dylanebert/shallot/extras";
 import { Grid, GridPlugin } from "@dylanebert/shallot-grid";
 import { poseAt, type Vec3 } from "./path/path";
 import { PathGeometry, pathGizmo } from "./path/view";
@@ -11,6 +11,8 @@ import { TransportObservationPlugin } from "./transport";
 import type { DisplayRanges } from "./timeline/lanes";
 import { createRideEntity, LaneDisplay, readRide, replaceRideEntity } from "./ride";
 import type { SavedRideDocument } from "./authoring/document";
+import { TransportSystem } from "./playback";
+import { riderPose, RiderView } from "./rider-view";
 
 export const EditorScene = { create: () => ({ camera: -1, ride: -1, cars: [] as number[], path: -1, grid: -1 }) };
 const TrainDisplayConfig = { create: () => ({ display: DEFAULT_TRAIN_DISPLAY }) };
@@ -20,8 +22,59 @@ const FinishOpeningOrbit: System = {
         const opening = world.resource(OpeningOrbit);
         if (opening.restoreSmoothness === undefined || world.time.deltaTime === 0) return;
         const { camera } = world.resource(EditorScene);
-        world.storage(Orbit).smoothness.set(camera, opening.restoreSmoothness);
+        const orbit = world.storage(Orbit);
+        if (orbit.mode.get(camera) === OrbitMode.Manual) {
+            world.resource(RiderView).orbitSmoothness = opening.restoreSmoothness;
+            orbit.smoothness.set(camera, 0);
+        } else orbit.smoothness.set(camera, opening.restoreSmoothness);
         opening.restoreSmoothness = undefined;
+    },
+};
+
+export function toggleRiderView(world: World): boolean {
+    const { camera, ride } = world.resource(EditorScene);
+    if (ride === -1) return false;
+    const view = world.resource(RiderView);
+    view.active = !view.active;
+    // Disable input immediately, including deltas queued before the next simulation step.
+    const orbit = world.storage(Orbit);
+    if (orbit.mode.get(camera) !== OrbitMode.Manual) {
+        orbit.mode.set(camera, OrbitMode.Manual);
+        // Freeze the displayed orbit, not just its target. An opening snap still runs once.
+        if (world.resource(OpeningOrbit).restoreSmoothness === undefined) {
+            view.orbitSmoothness = orbit.smoothness.get(camera);
+            orbit.smoothness.set(camera, 0);
+        }
+    }
+    return true;
+}
+
+const RiderCamera: System = {
+    name: "KexEditRiderCamera", group: "simulation", after: [...OrbitPlugin.systems!, TransportSystem],
+    update(world) {
+        const { camera, ride } = world.resource(EditorScene);
+        const view = world.resource(RiderView);
+        if (view.active) {
+            const { trajectory, transport } = readRide(world, ride);
+            const { position, rotation } = riderPose(trajectory, transport.playhead);
+            const transform = world.storage(Transform);
+            transform.translation.set(camera, ...position);
+            transform.rotation.set(camera, ...rotation);
+        } else {
+            const orbit = world.storage(Orbit);
+            if (orbit.mode.get(camera) !== OrbitMode.Manual) return;
+            const { pointer, touch, keys } = world.resource(Devices);
+            // Orbit has already restored its transform without consuming input. Rearm only
+            // after held gestures end; the draw reset discards this frame's deltas.
+            if (!pointer.left && !pointer.middle && !pointer.right && !touch.count &&
+                !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].some(key => keys.held.has(key))) {
+                if (view.orbitSmoothness !== undefined) {
+                    orbit.smoothness.set(camera, view.orbitSmoothness);
+                    view.orbitSmoothness = undefined;
+                }
+                orbit.mode.set(camera, OrbitMode.Free);
+            }
+        }
     },
 };
 
@@ -123,7 +176,7 @@ export function editorWorld(initialRide?: () => SavedRideDocument, ranges: Displ
     train: TrainDisplay = DEFAULT_TRAIN_DISPLAY): Plugin {
     return {
         name: "KexEditView", dependencies: [PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin],
-        systems: [FinishOpeningOrbit],
+        systems: [RiderCamera, FinishOpeningOrbit],
         initialize(world) {
             world.resource(LaneDisplay).ranges = ranges;
             world.resource(TrainDisplayConfig).display = train;

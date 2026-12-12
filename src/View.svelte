@@ -4,7 +4,7 @@
     import { getContext, onMount } from "svelte";
     import { assessWebGpu, blockCapability, type CapabilityOutcome } from "./capability";
     import { TRANSPORT_CONTEXT, type EditorTransport } from "./transport";
-    import { EditorScene, editorWorld, projectRideDocument } from "./world";
+    import { EditorScene, editorWorld, projectRideDocument, toggleRiderView } from "./world";
     import type { SavedRideDocument } from "./authoring/document";
     import { pageSubject } from "./page-subject";
 
@@ -38,7 +38,7 @@
                     name: "KexEditHost", dependencies: [scene],
                     initialize(world) {
                         attachCanvas(world, world.resource(EditorScene).camera, canvas);
-                        transport.bind(world);
+                        transport.bind(world, () => toggleRiderView(world));
                         onProject(document => projectRideDocument(world, document));
                     },
                     systems: [{

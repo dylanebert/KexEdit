@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Pause, Play } from "@lucide/svelte";
+    import { Eye, Pause, Play } from "@lucide/svelte";
     import { getContext } from "svelte";
     import { TRANSPORT_CONTEXT, type EditorTransport, type TransportSnapshot } from "./transport";
     import { accelerationTitle, curvePreview, laneRows, type LaneSpan } from "./timeline/lanes";
@@ -195,8 +195,26 @@
         );
     }
 
+    function toggleObservations(): void {
+        if (!snapshot?.observations) return;
+        showingObservations = !showingObservations;
+        selectedSpan = undefined;
+    }
+
     function handleKeydown(event: KeyboardEvent): void {
         if (isIgnoredKeyTarget(event) || !snapshot) return;
+        const shortcut = event.key.toLowerCase();
+        if ((shortcut === "r" || shortcut === "o") && !event.repeat && !event.isComposing &&
+            !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+            if (shortcut === "r" && snapshot.riderView !== undefined) {
+                event.preventDefault();
+                transport.toggleRiderView();
+            } else if (shortcut === "o" && snapshot.observations) {
+                event.preventDefault();
+                toggleObservations();
+            }
+            return;
+        }
         if (event.key === " ") {
             event.preventDefault();
             if (event.repeat) return;
@@ -265,12 +283,17 @@
     <div class="timeline-frame transport-controls" data-region="transport-controls">
         <div class="timeline-gutter timeline-mode">
             <button class="transport-button" type="button" tabindex="-1" disabled={!snapshot?.observations}
-                aria-label="Observed motion" aria-pressed={showingObservations} title="Observed motion"
-                onclick={() => { showingObservations = !showingObservations; selectedSpan = undefined; }}>
+                aria-label="Observed motion" aria-pressed={showingObservations} aria-keyshortcuts="O" title="Observed motion (O)"
+                onclick={toggleObservations}>
                 <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M2 13l4-5 4 2 4-7" fill="none" stroke="currentColor"
                         stroke-width="2" stroke-dasharray="0 3" stroke-linecap="round" />
                 </svg>
+            </button>
+            <button class="transport-button" type="button" tabindex="-1" disabled={snapshot?.riderView === undefined}
+                aria-label="Rider view" aria-pressed={snapshot?.riderView ?? false} aria-keyshortcuts="R" title="Rider view (R)"
+                onclick={() => transport.toggleRiderView()}>
+                <Eye size={16} aria-hidden="true" />
             </button>
         </div>
         <div class="transport-control-viewport">

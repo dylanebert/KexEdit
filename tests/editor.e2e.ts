@@ -144,6 +144,105 @@ test("built stepped page presents the editor, accepts transport, timeline and or
     expect(errors).toEqual([]);
 });
 
+test("rider and observed motion toggle independently, and rider view owns the rendered camera", async ({ page }) => {
+    const errors = watchErrors(page);
+    await start(page);
+    const rider = page.getByRole("button", { name: "Rider view" });
+    const observed = page.getByRole("button", { name: "Observed motion" });
+    const camera = () => page.evaluate(() => window.kexeditSubject!.inspectCamera());
+    const ride = () => page.evaluate(() => window.kexeditSubject!.inspectRide());
+    const pressed = async (r: boolean, o: boolean) => {
+        await expect(rider).toHaveAttribute("aria-pressed", String(r));
+        await expect(observed).toHaveAttribute("aria-pressed", String(o));
+    };
+    await expect(rider).toBeDisabled();
+    await expect(observed).toBeDisabled();
+    await page.keyboard.press("r");
+    await page.keyboard.press("o");
+    await openFixture(page);
+    const view = (await page.locator("canvas").boundingBox())!;
+    const center = () => page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+    await step(page, 1 / 60);
+    await pressed(false, false);
+    await expect(rider).toHaveAttribute("aria-keyshortcuts", "R");
+    await expect(observed).toHaveAttribute("aria-keyshortcuts", "O");
+    await page.keyboard.press("Shift+r");
+    await page.locator("body").dispatchEvent("keydown", { key: "o", repeat: true, bubbles: true });
+    await page.evaluate(() => {
+        const input = document.createElement("input");
+        document.body.append(input);
+        input.focus();
+    });
+    await page.keyboard.type("ro");
+    await page.locator("input:focus").evaluate(el => el.remove());
+    await pressed(false, false);
+    await observed.click();
+    await pressed(false, true);
+    await page.keyboard.press("o");
+    await pressed(false, false);
+
+    await center();
+    await page.mouse.wheel(0, -160);
+    await step(page, 1 / 60);
+    const orbit = await camera(); // enter while the orbit is still damping
+    const expectOrbit = async () => {
+        const restored = await camera();
+        expect(restored.rotation).toEqual(orbit.rotation);
+        // Orbit computes the first pose before rounding its damped fields to f32.
+        restored.position.forEach((value, axis) => expect(value).toBeCloseTo(orbit.position[axis], 4));
+    };
+    await page.mouse.wheel(0, 500); // queued before entry, must not mutate the saved orbit
+    await page.keyboard.press("r");
+    await step(page, 1 / 60);
+    await pressed(true, false);
+    expect((await ride()).carOpacities).toEqual([0, 0, 0, 0]);
+    const eye = await camera();
+    expect(eye).not.toEqual(orbit);
+    for (const button of ["left", "middle", "right"] as const) {
+        await page.mouse.down({ button });
+        await page.mouse.move(view.x + view.width * 0.6, view.y + view.height * 0.6);
+        await page.keyboard.down("w");
+        await page.mouse.wheel(0, 280);
+        await step(page, 0.05);
+        expect(await camera()).toEqual(eye);
+        await page.keyboard.up("w");
+        await page.mouse.up({ button });
+        await center();
+    }
+    await page.keyboard.press("o");
+    await pressed(true, true);
+    const ruler = page.getByRole("slider", { name: "Timeline playhead" });
+    await ruler.click({ position: { x: 250, y: 10 } });
+    await step(page);
+    const scrubbed = await camera();
+    expect(scrubbed).not.toEqual(eye);
+    await page.keyboard.press("Space");
+    await step(page, 0.015);
+    expect(await camera()).not.toEqual(scrubbed);
+    await page.keyboard.press("Space");
+    await rider.click();
+    await step(page, 1 / 60);
+    await pressed(false, true);
+    await expectOrbit();
+    expect((await ride()).carOpacities).toEqual([1, 1, 1, 1]);
+
+    // Leave POV during an in-flight fly gesture, then release it before restoring input.
+    await rider.click();
+    await step(page);
+    await center();
+    await page.mouse.down({ button: "right" });
+    await page.keyboard.down("w");
+    await page.keyboard.press("r");
+    await page.mouse.wheel(0, 200);
+    await step(page, 0.05);
+    await expectOrbit();
+    await page.keyboard.up("w");
+    await page.mouse.up({ button: "right" });
+    await step(page, 0.05);
+    await expectOrbit();
+    expect(errors).toEqual([]);
+});
+
 test("built refused ride shows its unsolved tail and keeps the authored timeline endpoint", async ({ page }) => {
     const errors = watchErrors(page);
     await start(page);
@@ -152,8 +251,13 @@ test("built refused ride shows its unsolved tail and keeps the authored timeline
     await expect(page.locator('[data-region="end-mark"]')).toBeVisible();
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
     await expect(ruler).toHaveAttribute("aria-valuemax", "100");
+    await page.keyboard.press("r");
+    const camera = () => page.evaluate(() => window.kexeditSubject!.inspectCamera());
     await page.keyboard.press("End"); await step(page);
     await expect(ruler).toHaveAttribute("aria-valuenow", "100");
+    const held = await camera();
+    await page.keyboard.press("ArrowLeft"); await step(page);
+    expect(await camera()).toEqual(held);
     expect(await page.evaluate(() => window.kexeditSubject!.inspectRide())).toMatchObject({
         length: 100, endReason: "stalled", endTick: 12, held: true,
     });

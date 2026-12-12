@@ -1,5 +1,5 @@
 import { Gizmo } from "@dylanebert/shallot/extras";
-import type { App } from "@dylanebert/shallot";
+import { GlobalTransform, type App } from "@dylanebert/shallot";
 import { PathGeometry } from "./path/view";
 import { TrainCar } from "./presentation";
 import { RideHeader, readRide } from "./ride";
@@ -19,6 +19,14 @@ export const pageSubject = typeof location !== "undefined" && new URLSearchParam
             const world = this.app!.world;
             return { rides: [...world.query([RideHeader])].length, paths: world.resource(PathGeometry).size,
                 cars: [...world.query([TrainCar, Gizmo])].length };
+        },
+        inspectCamera() {
+            const world = this.app!.world;
+            const { camera } = world.resource(EditorScene);
+            const transform = world.storage(GlobalTransform);
+            const { translation: p, rotation: q } = transform;
+            return { position: [p.x.get(camera), p.y.get(camera), p.z.get(camera)],
+                rotation: [q.x.get(camera), q.y.get(camera), q.z.get(camera), q.w.get(camera)] };
         },
         inspectRide() {
             const world = this.app!.world;

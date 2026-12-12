@@ -5,6 +5,7 @@ import { MotionPlugin, TransportSystem } from "./playback";
 import type { LaneSpan } from "./timeline/lanes";
 import { projectObservations, type ObservationSeries, type ObservationTrace } from "./timeline/observations";
 import type { Trajectory } from "./trajectory/trajectory";
+import { RiderView } from "./rider-view";
 
 type ReadSeries = (trajectory: Trajectory, offset: number) => ObservationSeries;
 type Observations = { traces: ObservationTrace[]; error?: undefined } | { traces?: undefined; error: string };
@@ -12,7 +13,7 @@ type Observations = { traces: ObservationTrace[]; error?: undefined } | { traces
 export interface TransportSnapshot {
     playhead: number; length: number; headerRate: number; playing: boolean; rate: number;
     loop: boolean; endReason: string; endTick: number; refusal?: RideEntity["refusal"]; held: boolean;
-    lanes: LaneSpan[][]; observations?: Observations;
+    lanes: LaneSpan[][]; observations?: Observations; riderView?: boolean;
 }
 type Listener = (snapshot: TransportSnapshot | null) => void;
 export const TransportObservers = { create: () => new Set<() => void>() };
@@ -30,6 +31,7 @@ export const TRANSPORT_CONTEXT = Symbol("KexEdit transport");
 /** One editor's UI bridge. Disposal releases its World; no app shares state or subscriptions. */
 export function createTransport(readSeries?: ReadSeries) {
     let world: World | undefined;
+    let toggleRider: (() => boolean) | undefined;
     let snapshot: TransportSnapshot | null = null;
     const listeners = new Set<Listener>();
     let offset = 0;
@@ -56,6 +58,7 @@ export function createTransport(readSeries?: ReadSeries) {
             snapshot = { ...ride.transport, length: ride.header.length, headerRate: ride.header.rate,
                 endReason: ride.header.endReason, endTick: ride.header.endTick, refusal: ride.refusal,
                 lanes: ride.lanes, observations: observations(world, ride),
+                riderView: toggleRider && world.resource(RiderView).active,
                 held: ride.header.endReason !== "complete" && ride.transport.playhead > ride.header.endTick };
         } else {
             cached = undefined;
@@ -68,20 +71,25 @@ export function createTransport(readSeries?: ReadSeries) {
         if (world && eid !== undefined) { action(world, eid); publish(); }
     };
     return {
-        bind(next: World) {
+        bind(next: World, toggle?: () => boolean) {
             if (world) throw new Error("transport is already bound");
             world = next;
+            toggleRider = toggle;
             const observers = next.resource(TransportObservers);
             observers.add(publish);
             next.onDispose(() => {
                 observers.delete(publish);
                 world = undefined;
+                toggleRider = undefined;
                 publish();
             });
             publish();
         },
         subscribe(listener: Listener) { listeners.add(listener); listener(snapshot); return () => { listeners.delete(listener); }; },
         snapshot: () => snapshot,
+        toggleRiderView() {
+            if (toggleRider?.()) publish();
+        },
         setObservationOffset(meters: number) {
             if (offset === meters) return;
             offset = meters;

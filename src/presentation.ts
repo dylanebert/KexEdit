@@ -3,6 +3,7 @@ import { drawLine, Gizmo, GizmoAsset } from "@dylanebert/shallot/extras";
 import { MotionPlugin, TransportSystem } from "./playback";
 import { readRide, RideExecutions } from "./ride";
 import { PathPlugin } from "./path/view";
+import { RiderView } from "./rider-view";
 import { pathOffsetPose } from "./path/placement";
 import { type Path, rotate, type Vec3 } from "./path/path";
 import type { Ride } from "./trajectory/execution";
@@ -121,6 +122,7 @@ export const TrainDisplaySystem: System = {
     name: "KexEditTrainDisplay", group: "simulation", after: [TransportSystem],
     update(world) {
         const cars = world.storage(TrainCar), transforms = world.storage(Transform), gizmos = world.storage(Gizmo);
+        const rider = world.resource(RiderView).active;
         for (const eid of world.query([TrainCar, Transform, Gizmo])) {
             const rideEid = cars.ride.get(eid);
             if (!world.exists(rideEid) || !world.resource(RideExecutions).has(rideEid)) {
@@ -144,7 +146,7 @@ export const TrainDisplaySystem: System = {
             transforms.translation.set(eid, ...position);
             transforms.rotation.set(eid, ...rotation);
             const held = endReason !== "complete" && transport.playhead > endTick;
-            gizmos.opacity.set(eid, trainVisible(path, cars.minimumLength.get(eid))
+            gizmos.opacity.set(eid, !rider && trainVisible(path, cars.minimumLength.get(eid))
                 ? held ? HELD_CAR_OPACITY : 1 : 0);
         }
     },
