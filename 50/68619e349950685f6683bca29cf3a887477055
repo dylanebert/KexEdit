@@ -1,0 +1,2 @@
+stage: 2
+finding: src/Transport.svelte:346 (Medium): an unmodified primary-button drag starting and ending on the same empty lane dispatches click and clears selection. Reproduced headless by selecting Pitch then dragging across 20% of lane 3; aria-pressed changed from true to false. The click handler does not distinguish pointer movement from a click.
