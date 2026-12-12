@@ -50,7 +50,7 @@ bun run build
 bun run kexedit host "$ride" --target "$dir/ride.sock" --view
 ```
 
-The host prints a private, single-use loopback URL and opens it in your default browser. Keep the URL private. The editor removes the token from the address bar and exchanges it for a session credential held only in that page. If you reload or close the page, restart the host to get a new URL. Add `--no-open` to print it without launching a browser. The editor follows committed CLI edits and undo without reloading and does not write to the ride. Without a host URL, the editor starts empty. Use `stop --target` as above to close both listeners.
+The host prints a private, single-use loopback URL and opens it in your default browser. Keep the URL private. The editor removes the token from the address bar and exchanges it for a session credential stored in that tab for the host's origin. Reloading the tab keeps the session. If you close the tab, restart the host to get a new URL. Add `--no-open` to print it without launching a browser. The editor follows committed CLI edits and undo without reloading and does not write to the ride. Without a host URL, the editor starts empty. Use `stop --target` as above to close both listeners.
 
 ### Capture the 3D view without a browser
 

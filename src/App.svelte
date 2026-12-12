@@ -30,6 +30,8 @@
     let lanes = $state.raw<LaneSpan[][]>([]);
     let project: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined;
     const hosted = location.pathname === hostViewPage;
+    const sessionKey = "kexedit-host-view-session";
+    const joinError = "Cannot join the host view. Restart the host for a new URL.";
     let token = hosted ? location.hash.slice(1) : "";
     if (token) history.replaceState(history.state, "", hostViewPage);
     const lifetime = new AbortController();
@@ -68,20 +70,29 @@
         });
         let session: string;
         try {
-            if (!token) throw new Error("Missing host view token");
-            const exchange = request(hostViewExchange, token, "POST");
-            token = "";
-            const response = await exchange;
-            if (!response.ok) throw new Error("Cannot join the host view");
-            session = await response.text();
+            if (token) {
+                const exchange = request(hostViewExchange, token, "POST");
+                token = "";
+                const response = await exchange;
+                if (!response.ok) throw new Error("Cannot join the host view");
+                session = await response.text();
+                sessionStorage.setItem(sessionKey, session);
+            } else {
+                session = sessionStorage.getItem(sessionKey) ?? "";
+                if (!session) throw new Error("Missing host view session");
+            }
         } catch {
-            if (!lifetime.signal.aborted) savedError = "Cannot join the host view. Restart the host for a new URL.";
+            if (!lifetime.signal.aborted) savedError = joinError;
             return;
         }
         let previous: string | undefined;
         const follow = async () => {
             try {
                 const response = await request(hostViewRide, session);
+                if (response.status === 403) {
+                    if (!lifetime.signal.aborted) savedError = joinError;
+                    return;
+                }
                 if (!response.ok) throw new Error("Cannot read the host ride");
                 const text = await response.text();
                 if (lifetime.signal.aborted) return;
