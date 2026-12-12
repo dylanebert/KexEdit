@@ -391,7 +391,6 @@
                                 {style}
                                 onclick={() => {
                                     selectedSpan = span;
-                                    transport.scrub(span.end);
                                 }}
                             >
                                 <span class="timeline-span-header" aria-hidden="true"></span>
