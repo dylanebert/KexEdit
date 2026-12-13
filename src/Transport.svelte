@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Eye, Pause, Play } from "@lucide/svelte";
+    import { Pause, Play, Video } from "@lucide/svelte";
     import { getContext } from "svelte";
     import { TRANSPORT_CONTEXT, type EditorTransport, type TransportSnapshot } from "./transport";
     import { accelerationTitle, curvePreview, laneRows, type LaneSpan } from "./timeline/lanes";
@@ -293,7 +293,7 @@
             <button class="transport-button" type="button" tabindex="-1" disabled={snapshot?.riderView === undefined}
                 aria-label="Rider view" aria-pressed={snapshot?.riderView ?? false} aria-keyshortcuts="R" title="Rider view (R)"
                 onclick={() => transport.toggleRiderView()}>
-                <Eye size={16} aria-hidden="true" />
+                <Video size={16} aria-hidden="true" />
             </button>
         </div>
         <div class="transport-control-viewport">
