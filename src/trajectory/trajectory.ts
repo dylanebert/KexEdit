@@ -84,6 +84,8 @@ export interface RideConstants {
     g: number;
     /** Heart to center of mass along local +Y, m. Negative puts the COM below the heart. */
     heartToCom: number;
+    /** Heart to rail midpoint along local +Y, m. Omit to charge rolling loss at the heart. */
+    heartToRail?: number;
     /** Train mass, kg, > 0. Only drag reads it. */
     mass: number;
     /** Coulomb rolling loss coefficient, >= 0. */
@@ -134,6 +136,7 @@ export function readTrajectory(trajectory: Trajectory): Trajectory {
     if (!(c.g > 0 && Number.isFinite(c.g))) refuse("g", `expected finite > 0, got ${c.g}`);
     if (!Number.isFinite(c.heartToCom)) refuse("heartToCom", `expected finite, got ${c.heartToCom}`);
     if (!(c.mass > 0 && Number.isFinite(c.mass))) refuse("mass", `expected finite > 0, got ${c.mass}`);
+    if (c.heartToRail !== undefined && !Number.isFinite(c.heartToRail)) refuse("heartToRail", `expected finite, got ${c.heartToRail}`);
     if (!(c.friction >= 0 && Number.isFinite(c.friction))) {
         refuse("friction", `expected finite >= 0, got ${c.friction}`);
     }

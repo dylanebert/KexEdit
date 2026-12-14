@@ -21,6 +21,22 @@ function start(speed: number, pitch = 0, bank = 0): State {
     return { position: [0, 0, 0], rotation: frameQuat(forward, up), speed, distance: 0 };
 }
 
+test("rolling work follows the rail midpoint through pitch and roll in either direction", () => {
+    const h = -1.2;
+    const c = { ...constants, heartToCom: 0, heartToRail: h, drag: 0 };
+    for (const speed of [15, -15]) {
+        for (const [pitch, roll] of [[1, 0], [-1, 0], [0, 2], [1, 2]]) {
+            const shape = { kind: "rates", omega: [pitch, 0, roll] } as const;
+            const { history } = run(start(speed), [{ shape, energy: { kind: "free" } }], RATE, c);
+            const end = history.states[1];
+            const work = (speed ** 2 - end.speed ** 2) / 2 - G * end.position[1];
+            const length = Math.hypot(end.distance - h * pitch / RATE, h * roll / RATE);
+            const expected = c.friction * Math.abs(G + speed * pitch) * length;
+            if (Math.abs(work - expected) > 1e-10) throw new Error(`${speed}, ${pitch}, ${roll}: ${work} vs ${expected}`);
+        }
+    }
+}, { timeout: 50 });
+
 const cruise = (speed: number) => ({ kind: "driven", target: speed, accel: 1 }) as const;
 
 test(

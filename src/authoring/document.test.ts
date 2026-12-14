@@ -27,6 +27,14 @@ test("the saved straight opens and saves to canonical bytes regardless of member
     expect(saveRide(openSavedRide(JSON.stringify(reverseMembers(JSON.parse(text)))))).toBe(text);
 });
 
+test("a measured rail offset survives saving and must be finite", () => {
+    const doc = JSON.parse(text);
+    doc.constants.heartToRail = -1.2;
+    expect(openSavedRide(saveRide(openSavedRide(JSON.stringify(doc)))).constants.heartToRail).toBe(-1.2);
+    doc.constants.heartToRail = null;
+    expect(() => openSavedRide(JSON.stringify(doc))).toThrow("heartToRail");
+});
+
 test("opening rejects malformed authored data, not physical refusals", () => {
     const invalid: [string, (doc: ReturnType<typeof openRide>) => void][] = [
         ["version", doc => Object.assign(doc, { version: 3 })],

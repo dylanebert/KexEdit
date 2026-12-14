@@ -26,9 +26,8 @@
 // the tick's travel T, exact for gravity at any step: ½(v1² - v0²) = a T = -g Δy_com - losses, with
 // Δy_com = rise T + h Δup_y from the rotation the step produces, and v1 = 2 T / dt - v0. Coulomb rolling
 // loss is friction · g · |felt force across the track| at the heart per meter; mass cancels. Drag is
-// drag · v0 v1 / mass per meter, a second-order stand-in for v² that keeps the balance quadratic in T;
-// mass appears nowhere else. Each loss adds to the quadratic's coefficients, so a zero coefficient adds a
-// signed zero and the march is byte-identical to one with the loss absent. Free roll ends `stalled` at the
+// drag · v0 v1 / mass per heart meter, a second-order stand-in for v². With a measured rail offset,
+// rolling work uses the rail midpoint's travel, not the heart's. Free roll ends `stalled` at the
 // tick whose step would carry v through zero; nothing clamps.
 //
 // Mass effect measured at friction 0.03 and drag 2e-5: a 10 s coast down 30° from 5 m/s ends at
@@ -127,13 +126,15 @@ export function driven(history: History, intent: Extract<EnergyIntent, { kind: "
     return Math.sign(gap) * Math.min(intent.accel, Math.abs(gap) * history.rate);
 }
 
-/** A dissipation term: coefficients added to T² and T in the free-roll balance, given the sign of travel. */
-export type Loss = (history: History, omega: Vec3, sign: number) => readonly [number, number];
+/** Specific work coefficients for squared heart travel, signed heart travel and unsigned rail travel. */
+export type Loss = (history: History, omega: Vec3, sign: number) => readonly [number, number, number?];
 
 export const coulomb: Loss = (history, omega, sign) => {
     const { friction, g } = history.constants;
     const felt = feltForces({ ...last(history), omega, a: 0 }, history.constants);
-    return [0, sign * friction * g * Math.hypot(felt.normal, felt.lateral)];
+    const load = Math.hypot(felt.normal, felt.lateral);
+    if (history.constants.heartToRail) return [0, 0, friction * g * load];
+    return [0, sign * friction * g * load];
 };
 
 export const drag: Loss = (history, _omega, sign) => {
@@ -157,15 +158,34 @@ export function freeRoll(history: History, omega: Vec3, losses: readonly Loss[])
     if (sign === 0) return stall(v0);
     let A = 2 * rate * rate;
     let B = g * rise - 2 * v0 * rate;
+    let rolling = 0;
     for (const loss of losses) {
-        const [dA, dB] = loss(history, omega, sign);
+        const [dA, dB, rail = 0] = loss(history, omega, sign);
+        rolling += rail;
         A += dA;
         B += dB;
     }
     const C = g * offset;
     const disc = B * B - 4 * A * C;
     if (!(disc >= 0)) return stall(v0);
-    const travel = -(B + (B >= 0 ? 1 : -1) * Math.sqrt(disc)) / (2 * A);
+    let travel = -(B + (B >= 0 ? 1 : -1) * Math.sqrt(disc)) / (2 * A);
+    if (rolling) {
+        // Midpoint velocity at the rail is v + ω × r. Its norm makes work convex in travel.
+        // Newton starts at the outer root without rolling loss and approaches the moving root.
+        const offset = (history.constants.heartToRail ?? 0) / rate;
+        const lateral = offset * omega[2];
+        for (let i = 0; ; i++) {
+            const forward = travel - offset * omega[0];
+            const length = Math.hypot(forward, lateral);
+            const balance = (A * travel + B) * travel + C + rolling * length;
+            if (Math.abs(balance) < 1e-12) break;
+            const slope = 2 * A * travel + B + (length ? rolling * forward / length : 0);
+            if (i >= 32 || slope * sign <= 0) return stall(v0);
+            const next = travel - balance / slope;
+            if (next === travel) break;
+            travel = next;
+        }
+    }
     const v1 = 2 * travel * rate - v0;
     if (!(v1 * sign > 0)) return stall(v1);
     return (v1 - v0) * rate;

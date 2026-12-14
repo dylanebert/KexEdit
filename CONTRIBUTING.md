@@ -45,6 +45,8 @@ Stop with `bun run kexedit stop --target "$dir/ride.sock"`. The host creates an 
 
 A v6 document contains `version`, `initial`, `constants`, `length`, and `lanes`. Each of `lanes.pitch`, `yaw`, `roll`, and `speed` is an ordered list of regions that covers `[0, length)` without gaps or overlaps. Write one region per authored interval, with `start`, `end`, `quantity`, and one entry in `values` per tick at 100 Hz. For example, a two-tick pitch-rate region is `{"start":0,"end":2,"quantity":"pitchRadPerSecond","values":[0.1,0.2]}`. Rates use local +X, +Y, and −Z for pitch, yaw, and roll, respectively. Use the qualified force, body-rate, or geometric quantity combination. A `speedMps` region gives target speeds and requires `accelerationLimit` in m/s² (one number or one per tick). A `free` region has only `start`, `end`, and `quantity`: it prescribes free motion, not zero speed. Edit v6 samples in the saved JSON and use `get`, `sample`, or `solve` to check the result. A host can serve v6 rides read-only; stop it before editing the file.
 
+Speed and distance refer to the heartline. For free motion, set `constants.heartToRail` to the signed offset in meters from the heart to the rail midpoint along local +Y (e.g. `-1.2` for rails 1.2 m below the heart). Rolling loss then uses rail midpoint travel. Omit it to retain heartline travel. `heartToCom` sets the center of mass independently.
+
 ### Watch a hosted ride in the browser
 
 Build the editor, then start the host with a browser view (using `$ride` and `$dir` from above):

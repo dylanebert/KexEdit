@@ -180,11 +180,14 @@ function readState(doc: Record<string, unknown>): RideState {
     if (!Number.isFinite(Math.fround(speed))) invalid("initial.speed", "expected a finite Float32 value");
     if (Math.abs(Math.hypot(...rotation.map(Math.fround)) - 1) > UNIT_TOLERANCE)
         invalid("initial.rotation", "expected a unit quaternion after Float32 packing");
-    const c = fields(doc.constants, "constants", ["g", "heartToCom", "mass", "friction", "drag"]);
+    const names = ["g", "heartToCom", "mass", "friction", "drag"];
+    if (Object.hasOwn(object(doc.constants, "constants"), "heartToRail")) names.push("heartToRail");
+    const c = fields(doc.constants, "constants", names);
     const constants = {
         g: finite(c.g, "constants.g"), heartToCom: finite(c.heartToCom, "constants.heartToCom"),
         mass: finite(c.mass, "constants.mass"), friction: finite(c.friction, "constants.friction"),
         drag: finite(c.drag, "constants.drag"),
+        ...(Object.hasOwn(c, "heartToRail") ? { heartToRail: finite(c.heartToRail, "constants.heartToRail") } : {}),
     };
     for (const name of ["g", "mass"] as const) {
         if (constants[name] <= 0) invalid(`constants.${name}`, "expected a positive number");
