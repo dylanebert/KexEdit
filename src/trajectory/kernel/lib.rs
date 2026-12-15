@@ -323,6 +323,10 @@ unsafe fn resample_all(job: &Job) {
         while k < last && end_sigma(k) < s {
             k += 1;
         }
+        // Only a gap between spans makes the departing frame distinct at a shared knot.
+        if k < last && end_sigma(k) == s && span(k + 1) > span(k) + 1 {
+            k += 1;
+        }
         let j = span(k);
         let s0 = *job.sigma.add(j);
         let h = *job.sigma.add(j + 1) - s0;

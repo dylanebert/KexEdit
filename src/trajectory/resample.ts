@@ -61,6 +61,8 @@ export function resample(trajectory: Trajectory, spacing = DEFAULT_SPACING): Pat
         }
         const s = Math.min(i * spacing, length);
         while (k < spans.length - 1 && sigma[spans[k] + 1] < s) k++;
+        // Only a gap between spans makes the departing frame distinct at a shared knot.
+        if (k < spans.length - 1 && sigma[spans[k] + 1] === s && spans[k + 1] > spans[k] + 1) k++;
         const j = spans[k];
         const h = sigma[j + 1] - sigma[j];
         const u = Math.min(Math.max((s - sigma[j]) / h, 0), 1);
