@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { poseAt } from "../path/path";
 import { evaluateRide, type RideSource } from "./ride";
 import { tickAt } from "./trajectory";
+import { resample } from "./resample";
 import { run, type Intent } from "./policies";
 import { createRide, CHUNK } from "./execution";
 import { RIDE_CONSTANTS, RIDE_INTENTS, RIDE_INTENTS_STALLED, RIDE_RATE, RIDE_START } from "./ride.fixture";
@@ -48,6 +49,24 @@ test("level driven straight travels six metres in one second", () => {
     const last = tickAt(trajectory, 100);
     expect(last.position).toEqual([0, 0, -6]);
     expect(last.speed).toBe(6);
+});
+
+test("straight reversal publishes a path sized for total travel", () => {
+    const intents = Array.from({ length: 2400 }, (_, tick): Intent => ({
+        shape: { kind: "rates", omega: [0, 0, 0] },
+        energy: { kind: "driven", target: tick < 900 ? 30 : -30, accel: 10 },
+    }));
+    const { ride, trajectory, refusal } = evaluateRide({
+        length: intents.length, intents, initial: { ...RIDE_START, speed: 30 },
+        rate: RIDE_RATE, constants: RIDE_CONSTANTS,
+    });
+    expect(refusal).toBeUndefined();
+    expect(trajectory.header).toMatchObject({ endReason: "complete", endTick: 2400, count: 2401 });
+    if (!ride) throw new Error("expected a published reversal path");
+    const { path } = ride.path();
+    // Nine seconds at each signed cruise speed, plus two three-second ramps to/from zero.
+    expect(path.header.length).toBeCloseTo(2 * (9 * 30 + 3 * 30 / 2), 6);
+    expect(path).toEqual(resample(trajectory));
 });
 
 test("level driven straight below the force floor refuses at tick zero without publication", () => {
