@@ -177,8 +177,11 @@ export function freeRoll(history: History, omega: Vec3, losses: readonly Loss[])
         for (let i = 0; ; i++) {
             const forward = travel - offset * omega[0];
             const length = Math.hypot(forward, lateral);
-            const balance = (A * travel + B) * travel + C + rolling * length;
-            if (Math.abs(balance) < 1e-12) break;
+            const railWork = rolling * length;
+            const balance = (A * travel + B) * travel + C + railWork;
+            // Work terms can cancel; measure roundoff against their magnitudes before cancellation.
+            const scale = Math.abs(A * travel * travel) + Math.abs(B * travel) + Math.abs(C) + Math.abs(railWork);
+            if (Math.abs(balance) <= Number.EPSILON * scale) break;
             const slope = 2 * A * travel + B + (length ? rolling * forward / length : 0);
             if (i >= 32 || slope * sign <= 0) return stall(v0);
             const next = travel - balance / slope;
