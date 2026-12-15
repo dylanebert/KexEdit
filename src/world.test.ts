@@ -49,21 +49,24 @@ test("rider camera derives the solved midpoint at a scrubbed fractional playhead
     } finally { world.dispose(); }
 });
 
-test("backing preserves nose-to-tail order at opening, through stops and on either side of a reversal", () => {
+function drive(target: number, ticks: number, yaw = 0) {
+    return Array<Intent>(ticks).fill({
+        shape: { kind: "rates", omega: [0, yaw, 0] }, energy: { kind: "driven", target, accel: 400 },
+    });
+}
+
+const asymmetricTrain = { cars: [3, 1].map(length => ({ ...DEFAULT_TRAIN_DISPLAY.cars[0], length, wheelbase: 0.5 })), gap: 0 };
+
+test("backing preserves nose-to-tail order at opening and through stops", () => {
     const world = new World();
     try {
-        const drive = (target: number, ticks: number) => Array<Intent>(ticks).fill({
-            shape: { kind: "rates", omega: [0, 0, 0] }, energy: { kind: "driven", target, accel: 400 },
-        });
         // Each 200-tick run plus its braking tick travels 8 m (two half-speed ticks).
         const document = sampledFixture([...drive(0, 10), ...drive(-4, 200), ...drive(0, 11),
-            ...drive(4, 200), ...drive(0, 11), ...drive(-4, 200), ...drive(0, 11),
             ...drive(-4, 200), ...drive(0, 11)]);
-        const display = { cars: [3, 1].map(length => ({ ...DEFAULT_TRAIN_DISPLAY.cars[0], length, wheelbase: 0.5 })), gap: 0 };
-        editorWorld(() => document, {}, display).initialize!(world);
+        editorWorld(() => document, {}, asymmetricTrain).initialize!(world);
         const { ride, cars } = world.resource(EditorScene);
         const execution = readRide(world, ride);
-        const corners = openingTrainCorners(world, execution.ride!, execution.trajectory, display);
+        const corners = openingTrainCorners(world, execution.ride!, execution.trajectory, asymmetricTrain);
         const nose = corners.slice(0, 8).map(p => p[2]);
         expect(Math.min(...nose)).toBeCloseTo(-2);
         expect(Math.max(...nose)).toBeCloseTo(1);
@@ -72,13 +75,33 @@ test("backing preserves nose-to-tail order at opening, through stops and on eith
         transport.bind(world);
         world.addSystem(TrainDisplaySystem);
         const z = world.storage(Transform).translation.z;
-        // Body forward stays -Z. Sample moving cars clear of the folded path at each reversal.
-        for (const [tick, center] of [[5, 0], [110, 3.98], [321, 4.02], [532, 3.98], [640, 8], [850, 16]]) {
+        for (const [tick, center] of [[5, 0], [110, 3.98], [215, 8], [321, 11.98], [430, 16]]) {
             transport.scrub(tick);
             world.step(0);
             expect(z.get(cars[0]), `nose at ${tick}`).toBeCloseTo(center - 0.5, 5);
             expect(z.get(cars[1]), `tail at ${tick}`).toBeCloseTo(center + 1.5, 5);
         }
+    } finally { world.dispose(); }
+});
+
+test("backing into a curved reversal does not jump the tail between path branches", () => {
+    const world = new World();
+    try {
+        const document = sampledFixture([...drive(-4, 200, 0.5), ...drive(0, 11, 0.5), ...drive(4, 200, 0.5)]);
+        editorWorld(() => document, {}, asymmetricTrain).initialize!(world);
+        const tail = world.resource(EditorScene).cars[1];
+        const transport = createTransport();
+        transport.bind(world);
+        world.addSystem(TrainDisplaySystem);
+        const { x, z } = world.storage(Transform).translation;
+        function position(tick: number) {
+            transport.scrub(tick);
+            world.step(0);
+            return [x.get(tail), z.get(tail)];
+        }
+        const [ax, az] = position(200), [bx, bz] = position(201);
+        // The final braking tick advances 2 cm along the path; chord sampling can shorten it slightly.
+        expect(Math.hypot(bx - ax, bz - az)).toBeCloseTo(0.02, 3);
     } finally { world.dispose(); }
 });
 
