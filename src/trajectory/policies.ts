@@ -168,7 +168,10 @@ export function freeRoll(history: History, omega: Vec3, losses: readonly Loss[])
     const C = g * offset;
     const disc = B * B - 4 * A * C;
     if (!(disc >= 0)) return stall(v0);
-    let travel = -(B + (B >= 0 ? 1 : -1) * Math.sqrt(disc)) / (2 * A);
+    // q/A is the larger-magnitude root. A falling COM gives opposite signs;
+    // recover the smaller root by their product to avoid subtracting near equals.
+    const q = -0.5 * (B + (B >= 0 ? 1 : -1) * Math.sqrt(disc));
+    let travel = C < 0 && q * sign < 0 ? C / q : q / A;
     if (rolling) {
         // Midpoint velocity at the rail is v + ω × r. Its norm makes work convex in travel.
         // Newton starts at the outer root without rolling loss and approaches the moving root.
