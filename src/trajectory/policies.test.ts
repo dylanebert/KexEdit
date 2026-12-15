@@ -37,6 +37,24 @@ test("rolling work follows the rail midpoint through pitch and roll in either di
     }
 }, { timeout: 50 });
 
+test("pure roll pays for both COM rise and helical rail travel", () => {
+    const speed = 15;
+    const rollRate = 2;
+    const c = { ...constants, heartToCom: -0.9, heartToRail: -1.2, drag: 0 };
+    const shape = { kind: "rates", omega: [0, 0, rollRate] } as const;
+    const { history } = run(start(speed), [{ shape, energy: { kind: "free" } }], RATE, c);
+    const end = history.states[1];
+    if (!end) throw new Error("pure roll stopped before tick 1");
+
+    // The heart travels level; the COM and rail trace helices of different radii.
+    const angle = rollRate / RATE;
+    const rise = c.heartToCom * (Math.cos(angle) - 1);
+    const railTravel = Math.hypot(end.distance, c.heartToRail * angle);
+    const expected = G * rise + c.friction * G * railTravel;
+    const loss = (speed ** 2 - end.speed ** 2) / 2;
+    if (!(Math.abs(loss - expected) <= 1e-10)) throw new Error(`tick 1 kinetic loss ${loss} vs ${expected} J/kg`);
+}, { timeout: 50 });
+
 const cruise = (speed: number) => ({ kind: "driven", target: speed, accel: 1 }) as const;
 
 test(
