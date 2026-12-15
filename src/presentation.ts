@@ -70,17 +70,19 @@ export const HELD_CAR_OPACITY = 0.38;
 const CarPaths = { create: () => new WeakMap<Ride, ReturnType<Ride["path"]> & ReturnType<typeof stationsAtTicks>>() };
 function stationsAtTicks({ ticks, header }: Trajectory) {
     const stations = new Float64Array(header.count);
-    let first = 0, last = 0;
+    const direction = new Int8Array(header.count);
     for (let i = 1; i < stations.length; i++) {
         const lane = i * TICK_FLOATS + TICK_LANES.distance;
         const travel = ticks[lane] - ticks[lane - TICK_FLOATS];
         stations[i] = stations[i - 1] + Math.abs(travel);
-        if (travel !== 0) {
-            last = Math.sign(travel);
-            if (first === 0) first = last;
-        }
+        direction[i - 1] = Math.sign(travel);
+        if (travel !== 0) direction[header.count - 1] = direction[i - 1];
     }
-    return { stations, directions: [first || 1, last || 1] as const };
+    // Use departing travel through a stop, or the last arrival for a terminal hold.
+    direction[header.count - 1] ||= 1;
+    for (let i = header.count - 2; i >= 0; i--) direction[i] ||= direction[i + 1];
+    return { carStation: (tick: number, offset: number) => stations[tick] + direction[tick] * offset,
+        directions: [direction[0], direction[header.count - 1]] as const };
 }
 
 export function minimumTrainLength(display: TrainDisplay): number {
@@ -105,11 +107,11 @@ function carPath(world: World, ride: Ride, trajectory: Trajectory) {
 /** World-space corners of the visible train at the opening (tick-zero) pose. */
 export function openingTrainCorners(world: World, ride: Ride, trajectory: Trajectory, display: TrainDisplay): Vec3[] {
     if (!display.cars.length) return [];
-    const { path, directions } = carPath(world, ride, trajectory);
+    const { path, carStation, directions } = carPath(world, ride, trajectory);
     if (!trainVisible(path, minimumTrainLength(display))) return [];
     return carStations(display).flatMap((station, i) => {
         const car = display.cars[i];
-        const { position, rotation } = pathOffsetPose(path, station, car.wheelbase, car.offset, directions);
+        const { position, rotation } = pathOffsetPose(path, carStation(0, station), car.wheelbase, car.offset, directions);
         return carCorners(car).map(corner => {
             const [x, y, z] = rotate(rotation, corner);
             return [position[0] + x, position[1] + y, position[2] + z] as const;
@@ -140,8 +142,8 @@ export const TrainDisplaySystem: System = {
                 gizmos.opacity.set(eid, 0);
                 continue;
             }
-            const { path, stations, directions } = carPath(world, ride, trajectory);
-            const { position, rotation } = pathOffsetPose(path, stations[tick] + cars.station.get(eid),
+            const { path, carStation, directions } = carPath(world, ride, trajectory);
+            const { position, rotation } = pathOffsetPose(path, carStation(tick, cars.station.get(eid)),
                 cars.wheelbase.get(eid), [cars.x.get(eid), cars.y.get(eid), cars.z.get(eid)], directions);
             transforms.translation.set(eid, ...position);
             transforms.rotation.set(eid, ...rotation);
