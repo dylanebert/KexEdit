@@ -37,6 +37,28 @@ test("rolling work follows the rail midpoint through pitch and roll in either di
     }
 }, { timeout: 50 });
 
+for (const sign of [1, -1]) {
+    for (const [speed, endTick] of [[1e-10, 0], [0.2941995001, 100]]) {
+        test(`straight free rolling stalls at tick ${endTick} from ${sign * speed} m/s`, () => {
+            const c = { ...constants, g: 9.80665, friction: 0.03, drag: 0, heartToRail: -1.2 };
+            const intent: Intent = { shape: { kind: "rates", omega: [0, 0, 0] }, energy: { kind: "free" } };
+            const { trajectory: { header }, history, refusal } = run(start(sign * speed), Array(1200).fill(intent), 100, c);
+            if (header.endReason !== "stalled" || header.endTick !== endTick)
+                throw new Error(`expected stall at ${endTick}, got ${header.endReason} at ${header.endTick}`);
+            if (refusal?.reason !== "stalled" || refusal.lane !== "energy" || refusal.tick !== endTick)
+                throw new Error(`expected energy refusal at ${endTick}, got ${JSON.stringify(refusal)}`);
+            if (header.count !== endTick + 1 || history.states.length !== endTick + 1 || history.inputs.length !== endTick)
+                throw new Error(`expected exactly ${endTick} solved steps and their states`);
+            // On level straight track, rolling friction removes a fixed 0.002941995 m/s per tick.
+            for (const [tick, state] of history.states.entries()) {
+                const expected = speed - tick * 0.002941995;
+                if (!(sign * state.speed > 0 && Math.abs(sign * state.speed - expected) < 1e-14))
+                    throw new Error(`tick ${tick}: expected ${sign * expected} m/s, got ${state.speed}`);
+            }
+        }, { timeout: 50 });
+    }
+}
+
 test("pure roll pays for both COM rise and helical rail travel", () => {
     const speed = 15;
     const rollRate = 2;
