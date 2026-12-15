@@ -1,10 +1,36 @@
 import { test } from "bun:test";
-import { frameQuat, POSE_FLOATS, readPath } from "../path/path";
+import { frameQuat, POSE_FLOATS, poseAt, readPath, rotate } from "../path/path";
 import { constants, RATE } from "./fixtures.fixture";
 import { CHUNK, createRide, editTick, type Ride, restartFor } from "./execution";
 import { type Input, march, type State, step } from "./integrator";
 import { resample } from "./resample";
 import { TICK_FLOATS } from "./trajectory";
+
+for (const kernel of ["TypeScript", "WASM"]) {
+    test(`${kernel} uses the departing frame at an interior cusp`, () => {
+        // Brake over exactly 1 m (1/32 m/s per tick), yaw left at rest, then travel another metre.
+        const start: State = { position: [0, 0, 0], rotation: [0, 0, 0, 1], speed: 2.5, distance: 0 };
+        const inputs: Input[] = [
+            ...new Array(80).fill({ omega: [0, 0, 0], a: -3.125 }),
+            ...new Array(RATE).fill({ omega: [0, Math.PI / 2, 0], a: 0 }),
+            ...new Array(80).fill({ omega: [0, 0, 0], a: 3.125 }),
+        ];
+        const spacing = 0.5;
+        let path;
+        if (kernel === "TypeScript") {
+            path = resample(march(start, inputs, RATE, constants), spacing);
+        } else {
+            const r = createRide({ ticks: 1, poses: 1, rate: RATE, constants, spacing });
+            r.setInitial(start);
+            r.setInputs(inputs);
+            r.pass();
+            path = r.path().path;
+        }
+        const forward = rotate(poseAt(path, 2).rotation, [0, 0, -1]);
+        if (!(Math.hypot(forward[0] + 1, forward[1], forward[2]) <= 1e-5))
+            throw new Error(`pose 2 at 1 m: forward ${forward}, expected -1,0,0`);
+    });
+}
 
 const ROWS = 5000;
 // yawed and pitched so every rotation component is non-zero and has a tangential ulp to perturb
