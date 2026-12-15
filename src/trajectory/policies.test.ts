@@ -38,6 +38,25 @@ test("rolling work follows the rail midpoint through pitch and roll in either di
 }, { timeout: 50 });
 
 for (const sign of [1, -1]) {
+    test(`falling COM sustains uphill travel from ${sign * 0.01} m/s`, () => {
+        const pitch = sign * Math.PI / 6;
+        const angle = -sign / RATE;
+        const speed = sign * 0.01;
+        const shape = { kind: "rates", omega: [-sign, 0, 0] } as const;
+        const c = { ...constants, g: 9.81, friction: 0, drag: 0 };
+        const { history, refusal } = run(start(speed, pitch), [{ shape, energy: { kind: "free" } }], RATE, c);
+        const end = history.states[1];
+        if (!end || refusal) throw new Error(`expected completion, got ${JSON.stringify(refusal)}`);
+        if (!(Math.abs(end.speed - sign * 0.2718782116518775) < 1e-12))
+            throw new Error(`tick 1: wrong uphill speed ${end.speed}`);
+
+        // Mean vertical tangent over the circular arc, plus the rotating COM offset.
+        const change = Math.cos(pitch + angle) - Math.cos(pitch);
+        const rise = -end.distance * change / angle + c.heartToCom * change;
+        const work = (end.speed ** 2 - speed ** 2) / 2 + c.g * rise;
+        if (!(Math.abs(work) < 1e-12)) throw new Error(`tick 1: energy imbalance ${work} J/kg`);
+    }, { timeout: 50 });
+
     for (const [speed, endTick] of [[1e-10, 0], [0.2941995001, 100]]) {
         test(`straight free rolling stalls at tick ${endTick} from ${sign * speed} m/s`, () => {
             const c = { ...constants, g: 9.80665, friction: 0.03, drag: 0, heartToRail: -1.2 };
