@@ -1,16 +1,17 @@
-import { GlobalTransform, TransformPlugin, World } from "@dylanebert/shallot";
+import { GlobalTransform, Transform, TransformPlugin, World } from "@dylanebert/shallot";
 import { GridPlugin } from "@dylanebert/shallot-grid";
 import { Gizmo, Orbit, OrbitPlugin } from "@dylanebert/shallot/extras";
 import { expect, test } from "bun:test";
-import { DEFAULT_TRAIN_DISPLAY, PresentationPlugin, TrainCar } from "./presentation";
+import { DEFAULT_TRAIN_DISPLAY, openingTrainCorners, PresentationPlugin, TrainCar, TrainDisplaySystem } from "./presentation";
 import { createTransport, TransportObservationPlugin } from "./transport";
 import straight from "./authoring/straight.ride.json";
 import { resolveRide, validateRide, type RideDocument, type SavedRideDocument } from "./authoring/document";
 import { withHeldKey } from "./testing/legacy-ride";
 import { createRideEntity, readRide } from "./ride";
 import { EditorScene, editorWorld, liveRideStartup, projectRideDocument, toggleRiderView } from "./world";
-import { straightRates } from "./testing/sampled-ride";
+import { sampledFixture, straightRates } from "./testing/sampled-ride";
 import { TransportSystem } from "./playback";
+import type { Intent } from "./trajectory/policies";
 
 test("the editor composes the published grid, orbit and integrated path plugins", () => {
     expect(editorWorld().dependencies).toEqual([PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin]);
@@ -44,6 +45,39 @@ test("rider camera derives the solved midpoint at a scrubbed fractional playhead
             expect(rotation.y.get(camera)).toBeCloseTo(0, 5);
             expect(rotation.z.get(camera)).toBeCloseTo(Math.sin(seconds / 2), 5);
             expect(rotation.w.get(camera)).toBeCloseTo(Math.cos(seconds / 2), 5);
+        }
+    } finally { world.dispose(); }
+});
+
+test("backing preserves nose-to-tail order at opening, through stops and on either side of a reversal", () => {
+    const world = new World();
+    try {
+        const drive = (target: number, ticks: number) => Array<Intent>(ticks).fill({
+            shape: { kind: "rates", omega: [0, 0, 0] }, energy: { kind: "driven", target, accel: 400 },
+        });
+        // Each 200-tick run plus its braking tick travels 8 m (two half-speed ticks).
+        const document = sampledFixture([...drive(0, 10), ...drive(-4, 200), ...drive(0, 11),
+            ...drive(4, 200), ...drive(0, 11), ...drive(-4, 200), ...drive(0, 11),
+            ...drive(-4, 200), ...drive(0, 11)]);
+        const display = { cars: [3, 1].map(length => ({ ...DEFAULT_TRAIN_DISPLAY.cars[0], length, wheelbase: 0.5 })), gap: 0 };
+        editorWorld(() => document, {}, display).initialize!(world);
+        const { ride, cars } = world.resource(EditorScene);
+        const execution = readRide(world, ride);
+        const corners = openingTrainCorners(world, execution.ride!, execution.trajectory, display);
+        const nose = corners.slice(0, 8).map(p => p[2]);
+        expect(Math.min(...nose)).toBeCloseTo(-2);
+        expect(Math.max(...nose)).toBeCloseTo(1);
+
+        const transport = createTransport();
+        transport.bind(world);
+        world.addSystem(TrainDisplaySystem);
+        const z = world.storage(Transform).translation.z;
+        // Body forward stays -Z. Sample moving cars clear of the folded path at each reversal.
+        for (const [tick, center] of [[5, 0], [110, 3.98], [321, 4.02], [532, 3.98], [640, 8], [850, 16]]) {
+            transport.scrub(tick);
+            world.step(0);
+            expect(z.get(cars[0]), `nose at ${tick}`).toBeCloseTo(center - 0.5, 5);
+            expect(z.get(cars[1]), `tail at ${tick}`).toBeCloseTo(center + 1.5, 5);
         }
     } finally { world.dispose(); }
 });
