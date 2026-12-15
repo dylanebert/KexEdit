@@ -2,7 +2,7 @@ import { DEFAULT_SPACING } from "./resample";
 import { CHUNK, createRide } from "./execution";
 import { type Intent, run } from "./policies";
 import type { State as MotionState } from "./integrator";
-import type { RideConstants } from "./trajectory";
+import { TICK_FLOATS, TICK_LANES, type RideConstants } from "./trajectory";
 
 /** Plain motion input: one intent per authored tick, an initial state and physical constants.
  * Rate is ticks per second; optional spacing is the derived path's sample spacing.
@@ -30,7 +30,15 @@ export function evaluateRide(source: RideSource) {
     const { trajectory, history, refusal } = run(source.initial, source.intents, source.rate, source.constants);
     if (history.inputs.length === 0) return { ride: undefined, trajectory, refusal, length: source.length };
     const spacing = source.spacing ?? DEFAULT_SPACING;
-    const length = Math.abs(history.states[history.states.length - 1].distance);
+    // Match the resampler's arclength over the packed, solved prefix.
+    const { header, ticks } = trajectory;
+    let length = 0;
+    let previous = ticks[TICK_LANES.distance];
+    for (let row = 1; row < header.count; row++) {
+        const distance = ticks[row * TICK_FLOATS + TICK_LANES.distance];
+        length += Math.abs(distance - previous);
+        previous = distance;
+    }
     const ride = createRide({
         ticks: Math.ceil((source.length + 1) / CHUNK),
         poses: Math.max(1, Math.ceil((length / spacing + 2) / CHUNK)),
