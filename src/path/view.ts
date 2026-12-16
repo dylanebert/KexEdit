@@ -1,28 +1,16 @@
 import { type Plugin, type System } from "@dylanebert/shallot";
 import { drawLine, GizmoAsset, LinesPlugin } from "@dylanebert/shallot/extras";
-import { poseAt, readPath, rotate, type Path } from "./path";
+import type { Path } from "./path";
+import { visitSegments } from "./segments";
 import { RideExecutions, RideHeader, RidePlugin } from "../ride";
 import type { Ride } from "../trajectory/execution";
 
-export const PATH_BYTES = { chord: 0xebdbb2, lateral: 0xcc241d, normal: 0x6b9d65 } as const;
+export { PATH_BYTES } from "./segments";
 
 /** Retained orientation ticks and chords, expressed through the engine's world-owned line renderer. */
 export function pathGizmo(source: Path, asset = new GizmoAsset()): GizmoAsset {
-    const path = readPath(source);
     asset.segments.count = 0;
-    for (let i = 0; i < path.header.count; i++) {
-        const { position, rotation } = poseAt(path, i);
-        if (i + 1 < path.header.count) drawLine(asset, position, poseAt(path, i + 1).position, PATH_BYTES.chord);
-        for (const [axis, color] of [[[1, 0, 0], PATH_BYTES.lateral], [[0, 1, 0], PATH_BYTES.normal]] as const) {
-            const direction = rotate(rotation, axis);
-            const tip = [
-                position[0] + direction[0] * path.header.spacing,
-                position[1] + direction[1] * path.header.spacing,
-                position[2] + direction[2] * path.header.spacing,
-            ];
-            drawLine(asset, position, tip, color);
-        }
-    }
+    visitSegments(source, (start, end, color) => drawLine(asset, start, end, color));
     return asset;
 }
 
