@@ -1,10 +1,50 @@
-use crate::state::{fields, finite, invalid, member, named, tick};
+use crate::state::{Record, fields, finite, invalid, member, named, tick};
 use crate::{Json, Node, RideState, StateError, Value, read_state};
 
 #[derive(Debug)]
 pub struct LegacyV1Document {
     pub state: RideState,
     pub spans: Vec<LegacySpan>,
+}
+
+#[derive(Debug)]
+pub struct LegacyV2Document {
+    pub state: RideState,
+    pub spans: Vec<LegacySpan>,
+    pub target_transitions: Vec<LegacyTargetTransition>,
+    pub roll_transitions: Option<Vec<LegacyRollTransition>>,
+}
+
+#[derive(Debug)]
+pub struct LegacyTargetTransition {
+    pub start: f64,
+    pub end: f64,
+    pub destination: f64,
+    pub shape: Option<TargetShape>,
+    pub bias: Option<f64>,
+    pub seed: Option<[f64; 5]>,
+    pub keys: Option<Vec<LegacyTargetKey>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetShape {
+    Linear,
+    Cubic,
+    Custom,
+}
+
+#[derive(Debug)]
+pub struct LegacyTargetKey {
+    pub offset: f64,
+    pub value: f64,
+}
+
+/// Roll transitions are always explicitly cubic in v2.
+#[derive(Debug)]
+pub struct LegacyRollTransition {
+    pub start: f64,
+    pub end: f64,
+    pub destination: f64,
 }
 
 #[derive(Debug)]
@@ -45,6 +85,270 @@ pub fn read_legacy_v1_document(json: &Json) -> Result<LegacyV1Document, StateErr
     let state = read_state(json)?;
     let spans = read_spans(json, member(root, "spans").unwrap())?;
     Ok(LegacyV1Document { state, spans })
+}
+
+/// Validate the v2 schema of a decoded envelope without evaluating motion.
+pub fn read_legacy_v2_document(json: &Json) -> Result<LegacyV2Document, StateError> {
+    let root = fields(
+        json,
+        Some(json.root()),
+        "root",
+        &[
+            "version",
+            "initial",
+            "constants",
+            "spans",
+            "targetTransitions",
+        ],
+        &["rollTransitions"],
+    )?;
+    if !matches!(
+        json.get(member(root, "version").unwrap()),
+        Value::Number(2.0)
+    ) {
+        return Err(invalid("version", "expected 2"));
+    }
+    let state = read_state(json)?;
+    let spans = read_spans(json, member(root, "spans").unwrap())?;
+    let target_transitions = read_transitions(
+        json,
+        member(root, "targetTransitions").unwrap(),
+        &spans,
+        "target",
+        read_target_transition,
+        |entry| (entry.start, entry.end),
+        |span| &span.target,
+    )?;
+    let roll_transitions = member(root, "rollTransitions")
+        .map(|node| {
+            read_transitions(
+                json,
+                node,
+                &spans,
+                "roll",
+                read_roll_transition,
+                |entry| (entry.start, entry.end),
+                |span| &span.roll,
+            )
+        })
+        .transpose()?;
+    Ok(LegacyV2Document {
+        state,
+        spans,
+        target_transitions,
+        roll_transitions,
+    })
+}
+
+fn read_transitions<T>(
+    json: &Json,
+    node: Node,
+    spans: &[LegacySpan],
+    property: &str,
+    read: fn(&Json, Node, &str) -> Result<T, StateError>,
+    bounds: fn(&T) -> (f64, f64),
+    keys: fn(&LegacySpan) -> &[LegacyKey],
+) -> Result<Vec<T>, StateError> {
+    let field = format!("{property}Transitions");
+    let Value::Array(items) = json.get(node) else {
+        return Err(invalid(&field, "expected an array"));
+    };
+    let mut previous_end = -1.0;
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, &node)| {
+            let at = format!("{field}[{i}]");
+            let entry = read(json, node, &at)?;
+            let (start, end) = bounds(&entry);
+            let span = spans
+                .iter()
+                .find(|span| span.start < start && end < span.end)
+                .ok_or_else(|| invalid(&at, "start and end must be inside one span"))?;
+            if start <= previous_end {
+                return Err(invalid(
+                    &at,
+                    "transitions must be ordered and cannot share ticks",
+                ));
+            }
+            let keys = keys(span);
+            let next = keys.partition_point(|key| key.tick < start);
+            if let Some(key) = keys.get(next) {
+                if key.tick <= end {
+                    return Err(invalid(&at, &format!("conflicts with a {property} key")));
+                }
+                // The first key is at the span start, strictly before this transition.
+                if keys[next - 1].ease == KeyEase::Linear {
+                    return Err(invalid(
+                        &at,
+                        &format!("conflicts with {property} interpolation"),
+                    ));
+                }
+            }
+            previous_end = end;
+            Ok(entry)
+        })
+        .collect()
+}
+
+fn transition_bounds(json: &Json, entry: &Record, at: &str) -> Result<(f64, f64), StateError> {
+    let start = tick(
+        json,
+        member(entry, "start").unwrap(),
+        &format!("{at}.start"),
+    )?;
+    let end = tick(json, member(entry, "end").unwrap(), &format!("{at}.end"))?;
+    if end <= start {
+        return Err(invalid(at, "expected end after start"));
+    }
+    Ok((start, end))
+}
+
+fn read_roll_transition(
+    json: &Json,
+    node: Node,
+    at: &str,
+) -> Result<LegacyRollTransition, StateError> {
+    let entry = fields(
+        json,
+        Some(node),
+        at,
+        &["start", "end", "destination", "shape"],
+        &[],
+    )?;
+    let (start, end) = transition_bounds(json, entry, at)?;
+    if !named(json.get(member(entry, "shape").unwrap()), "cubic") {
+        return Err(invalid(&format!("{at}.shape"), "expected cubic"));
+    }
+    let destination = finite(
+        json,
+        member(entry, "destination").unwrap(),
+        &format!("{at}.destination"),
+    )?;
+    Ok(LegacyRollTransition {
+        start,
+        end,
+        destination,
+    })
+}
+
+fn read_target_transition(
+    json: &Json,
+    node: Node,
+    at: &str,
+) -> Result<LegacyTargetTransition, StateError> {
+    let entry = fields(
+        json,
+        Some(node),
+        at,
+        &["start", "end", "destination"],
+        &["shape", "bias", "seed", "keys"],
+    )?;
+    let shape = member(entry, "shape")
+        .map(|node| {
+            let value = json.get(node);
+            if named(value, "linear") {
+                Ok(TargetShape::Linear)
+            } else if named(value, "cubic") {
+                Ok(TargetShape::Cubic)
+            } else if named(value, "custom") {
+                Ok(TargetShape::Custom)
+            } else {
+                Err(invalid(
+                    &format!("{at}.shape"),
+                    "expected linear, cubic or custom",
+                ))
+            }
+        })
+        .transpose()?;
+    let seed_node = member(entry, "seed");
+    let seed = if shape == Some(TargetShape::Custom) {
+        Some(
+            seed_node
+                .and_then(|node| read_seed(json, node))
+                .ok_or_else(|| {
+                    invalid(
+                        &format!("{at}.seed"),
+                        "expected [0, a, b, c, 1] with controls in [0, 1]",
+                    )
+                })?,
+        )
+    } else if seed_node.is_some() {
+        return Err(invalid(&format!("{at}.seed"), "requires custom shape"));
+    } else {
+        None
+    };
+    let bias = member(entry, "bias")
+        .map(|node| {
+            let path = format!("{at}.bias");
+            if shape != Some(TargetShape::Cubic) {
+                return Err(invalid(&path, "requires explicit cubic shape"));
+            }
+            match json.get(node) {
+                Value::Number(n) if (-1.0..=1.0).contains(n) => Ok(*n),
+                _ => Err(invalid(&path, "expected a finite number in [-1, 1]")),
+            }
+        })
+        .transpose()?;
+    let (start, end) = transition_bounds(json, entry, at)?;
+    let keys = member(entry, "keys")
+        .map(|node| {
+            if shape == Some(TargetShape::Custom)
+                && let Some(keys) = read_pins(json, node, end - start)
+            {
+                return Ok(keys);
+            }
+            Err(invalid(
+                &format!("{at}.keys"),
+                "expected custom shape with ordered interior integer offsets and finite values",
+            ))
+        })
+        .transpose()?;
+    let destination = finite(
+        json,
+        member(entry, "destination").unwrap(),
+        &format!("{at}.destination"),
+    )?;
+    Ok(LegacyTargetTransition {
+        start,
+        end,
+        destination,
+        shape,
+        bias,
+        seed,
+        keys,
+    })
+}
+
+fn read_seed(json: &Json, node: Node) -> Option<[f64; 5]> {
+    let controls = crate::state::tuple::<5>(json, node, "").ok()?;
+    (controls[0] == 0.0
+        && controls[4] == 1.0
+        && controls[1..4].iter().all(|n| (0.0..=1.0).contains(n)))
+    .then_some(controls)
+}
+
+fn read_pins(json: &Json, node: Node, duration: f64) -> Option<Vec<LegacyTargetKey>> {
+    let Value::Array(items) = json.get(node) else {
+        return None;
+    };
+    if items.is_empty() {
+        return None;
+    }
+    let mut previous = 0.0;
+    items
+        .iter()
+        .map(|&node| {
+            let key = fields(json, Some(node), "", &["offset", "value"], &[]).ok()?;
+            let offset = tick(json, member(key, "offset")?, "").ok()?;
+            if offset <= previous || offset >= duration {
+                return None;
+            }
+            previous = offset;
+            let value = finite(json, member(key, "value")?, "").ok()?;
+            Some(LegacyTargetKey { offset, value })
+        })
+        .collect()
 }
 
 fn read_spans(json: &Json, node: Node) -> Result<Vec<LegacySpan>, StateError> {

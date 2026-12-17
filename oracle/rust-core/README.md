@@ -264,11 +264,31 @@ checking the full native authoring suite.
 
 ```sh
 timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
-  --test legacy_v1_document preserves_legal_end_key -- --exact
+  --test legacy_document preserves_legal_end_key -- --exact
 timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
 ```
 
 This check does not exercise sampling, saving, or WASM.
+
+## Native legacy v2 document reader
+
+`legacy-v2-cases.jsonl` feeds original text through the envelope and v2 reader.
+The test compares both transition lists, authored double bits, member presence,
+and exact UTF-16 diagnostics, including key and interpolation conflicts. Recapture
+against the same pin with `bun oracle/rust-core/capture-legacy-v2.ts /absolute/pin`.
+
+For the negative control, change `start <= previous_end` to `start < previous_end`
+in a separate source tree and use a separate `CARGO_TARGET_DIR`. The focused
+check must name `targetTransitions[1]` and report acceptance instead of the
+expected rejection. Run the full authoring suite on the unmodified tree.
+
+```sh
+timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
+  --test legacy_document rejects_shared_transition_endpoint -- --exact
+timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
+```
+
+These checks do not exercise sampling, saving, or WASM.
 
 ## Native legacy key sampling
 
