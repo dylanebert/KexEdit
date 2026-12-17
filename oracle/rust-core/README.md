@@ -245,6 +245,31 @@ capacity check separately exercises the shipped browser module, not the oracle
 module. Neither check qualifies document parsing, browser rendering, or packed
 publication of the composed Rust trace.
 
+## Native legacy v1 document reader
+
+`legacy-v1-cases.jsonl` feeds original JSON text to the native authoring reader.
+The reference records authored double bits, list order, optional field presence,
+and exact UTF-16 diagnostics. Cases include competing failures and a span seam
+with different values on either side. The key at a span's end owns no tick, but
+it can shape the preceding interval and must be preserved.
+
+To recapture, extract `src` from `bcadf86277e53c6a4e93072bcd96c33810129f5c` and
+make the repository's `node_modules` available to that tree. Run
+`bun oracle/rust-core/capture-legacy-v1.ts /absolute/pin`.
+
+Run the focused check first. For the negative control, change `time > end` to
+`time >= end` in `src/authoring/rust/src/legacy_document.rs`: the focused check
+must report rejection at `spans[0].normal[1].tick`. Restore the code before
+checking the full native authoring suite.
+
+```sh
+timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
+  --test legacy_v1_document preserves_legal_end_key -- --exact
+timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
+```
+
+This check does not exercise sampling, saving, or WASM.
+
 ## Native legacy key sampling
 
 The [legacy key corpus](legacy-keys.md) compares the decoded-key sampler with

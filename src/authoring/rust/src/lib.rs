@@ -1,6 +1,7 @@
 mod envelope;
 mod json;
 mod lane_document;
+mod legacy_document;
 mod sampled_document;
 mod save;
 mod state;
@@ -11,6 +12,7 @@ pub use json::{Json, Node, ReadError, Value, parse_unique_json};
 pub use lane_document::{
     Energy, Lane, LaneDocument, LaneSeed, Shape, Transition, read_lane_document,
 };
+pub use legacy_document::{KeyEase, LegacyKey, LegacySpan, LegacyV1Document, read_legacy_v1_document};
 pub use sampled_document::{
     AccelerationLimit, RegionSamples, SampledDocument, SampledRegion, read_sampled_document,
 };
