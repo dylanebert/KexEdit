@@ -1,0 +1,45 @@
+linear-start	-2
+linear-quarter	0
+linear-three-quarter	4
+linear-end	6
+linear-params	error: linear expects null parameters
+smoothstep-start	-2
+smoothstep-quarter	-0.75
+smoothstep-three-quarter	4.75
+smoothstep-end	6
+smoothstep-params	error: smoothstep expects null parameters
+sineInOut-start	-2
+sineInOut-quarter	-0.8284271247461902
+sineInOut-three-quarter	4.82842712474619
+sineInOut-end	6
+sineInOut-params	error: sineInOut expects null parameters
+quadIn-start	-2
+quadIn-quarter	-1.5
+quadIn-three-quarter	2.5
+quadIn-end	6
+quadIn-params	error: quadIn expects null parameters
+quadOut-start	-2
+quadOut-quarter	1.5
+quadOut-three-quarter	5.5
+quadOut-end	6
+quadOut-params	error: quadOut expects null parameters
+smootherstep-start	-2
+smootherstep-quarter	-1.171875
+smootherstep-three-quarter	5.171875
+smootherstep-end	6
+smootherstep-params	error: smootherstep expects null parameters
+bezier-start	-2
+bezier-quarter	2.90625
+bezier-three-quarter	2.21875
+bezier-end	6
+bezier-null	error: bezier expects two finite absolute controls
+bezier-short	error: bezier expects two finite absolute controls
+bezier-long	error: bezier expects two finite absolute controls
+bezier-nonnumeric	error: bezier expects two finite absolute controls
+bezier-nonfinite-first	error: bezier expects two finite absolute controls
+bezier-nonfinite-second	error: bezier expects two finite absolute controls
+linear-negative-zero	-0
+linear-mixed-zero	0
+bezier-negative-zero	-0
+unknown-shape	error: unknown shape toString
+nonfinite-endpoint-probe	error: violates incoming endpoint
