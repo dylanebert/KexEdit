@@ -15,13 +15,15 @@ The first test run proves the comparisons reject a wrong refusal tick, lost sign
 ## Native packed policy prefix
 
 `packed-reference.jsonl` records the header and every Float32 bit pattern from
-`policies.run` at the pin. To recapture, copy `capture-packed.ts` and
+`policies.run` at the pin, or the exact entry error for empty intents. To recapture, copy `capture-packed.ts` and
 `packed-cases.ts` into `oracle/rust-core/` in a checkout of the pin with its
 locked dependencies, then run `bun oracle/rust-core/capture-packed.ts` there.
 
 Run `bash oracle/rust-core/check-packed.sh` from the repository root. The first
 release build shifts attribution without changing the states and must report
-`native changing: tick 1 lane omega` within 5 seconds. The separate candidate
+`native changing: tick 1 lane omega` within 5 seconds. A second isolated build
+swaps the distinct friction and drag header fields and must report a header
+mismatch within 5 seconds. The separate candidate
 build compares the header, native row layout against the TypeGPU schema, and
 every packed word within 20 seconds. These fixtures do not qualify validation,
 WASM publication, or browser execution capacity.

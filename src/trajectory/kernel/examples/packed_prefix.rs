@@ -58,7 +58,13 @@ fn main() {
             };
             intents.push(Intent { shape, energy });
         }
-        let publication = publish(initial, &intents, rate, constants).unwrap();
+        let publication = match publish(initial, &intents, rate, constants) {
+            Ok(publication) => publication,
+            Err(error) => {
+                println!("{id} error {}", error.diagnostic());
+                continue;
+            }
+        };
         let c = publication.constants;
         let verdict = match publication.verdict {
             Verdict::Complete => "complete",

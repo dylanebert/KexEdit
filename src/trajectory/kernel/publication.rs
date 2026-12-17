@@ -1,6 +1,6 @@
 //! Pack the policy prefix, separately from execution and spatial resampling.
 
-use super::policy::{advance, Constants, Error, Intent, Lane, Refusal, Stop};
+use super::policy::{advance, Constants, Error as PolicyError, Intent, Lane, Refusal, Stop};
 use super::{Input, State};
 
 pub const VERSION: u32 = 1;
@@ -39,6 +39,21 @@ pub enum Verdict {
     Unsatisfiable(Refusal),
 }
 
+#[derive(Debug)]
+pub enum Error {
+    EmptyIntents,
+    Evaluation(PolicyError),
+}
+
+impl Error {
+    pub fn diagnostic(&self) -> &'static str {
+        match self {
+            Self::EmptyIntents => "run intents: expected at least one intent",
+            Self::Evaluation(error) => error.diagnostic(),
+        }
+    }
+}
+
 pub struct Publication {
     pub rate: f64,
     pub constants: Constants,
@@ -66,6 +81,9 @@ pub fn publish(
     rate: f64,
     constants: Constants,
 ) -> Result<Publication, Error> {
+    if intents.is_empty() {
+        return Err(Error::EmptyIntents);
+    }
     let mut rows = vec![Row::pack(initial, REST)];
     let mut state = initial;
     let mut verdict = Verdict::Complete;
@@ -85,7 +103,7 @@ pub fn publish(
                 };
                 break;
             }
-            Err(Stop::Evaluation(error)) => return Err(error),
+            Err(Stop::Evaluation(error)) => return Err(Error::Evaluation(error)),
         }
     }
     Ok(Publication {
