@@ -200,6 +200,16 @@ fn compare(version: MotionVersion, only: Option<&str>) {
                 );
             }
         }
+        if name.ends_with("-driven-distinct-target") {
+            for field in ["target", "accel"] {
+                let path = format!("/1/energy/{field}");
+                assert_eq!(
+                    actual.pointer(&path),
+                    Some(expected.pointer(&path).unwrap()),
+                    "{name}: energy.{field} binary64 bits"
+                );
+            }
+        }
         assert!(
             actual == expected,
             "{name}: expected {}, got {}",
@@ -233,6 +243,16 @@ fn legacy_v2_matches_pin() {
 #[test]
 fn preserves_handoff_definitions() {
     compare(MotionVersion::V4, Some("v4-handoffs"));
+}
+
+#[test]
+fn preserves_v3_driven_energy() {
+    compare(MotionVersion::V3, Some("v3-driven-distinct-target"));
+}
+
+#[test]
+fn preserves_v4_driven_energy() {
+    compare(MotionVersion::V4, Some("v4-driven-distinct-target"));
 }
 
 #[test]
