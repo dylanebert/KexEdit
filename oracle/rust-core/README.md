@@ -360,6 +360,34 @@ accepted case and both reopens must match the pinned authored fields and both
 canonical outputs. Rejected cases must match the pinned UTF-16 diagnostics.
 This checks document compatibility, not editing, solving, or production callers.
 
+## Release v5 edits
+
+With `wasm32-unknown-unknown` installed, run from the repository root:
+
+```sh
+timeout 10s bun test ./oracle/rust-core/edit-targets.check.ts -t 'inverse perturbation'
+timeout 60s bun test ./oracle/rust-core/edit-targets.check.ts
+```
+
+Both targets decode raw ride and op text, apply in memory, and return canonical
+`.kex` text and the serialized inverse. The driver sends each target its own
+edited text and inverse for undo. Refusals after opening a v5 ride must return
+its unchanged canonical text, with neither edited text nor an inverse. The
+batch pins come from `capture-edit-batches.ts`; `capture-edit-raw.ts` pins the
+raw-input cases through the reference verb. Both capture against the inventory
+pin, not the working tree.
+
+The focused case changes only the inverse's signed zero and requires the
+target and `inverse.0.oi.0` in the failure. A target-side control can disable
+signed-zero serialization in `serialize_edit_inverse` on WASM only; use a
+separate source tree and `CARGO_TARGET_DIR`. Native should pass and WASM should
+fail on the same field, after matching the edited bytes.
+
+Malformed op syntax uses a stable Rust diagnostic, not Bun's parser exception.
+Non-v5 eligibility is checked at the ride envelope; this edit check does not
+validate ineligible schemas. File replacement, history and production clients
+are outside this qualification.
+
 ## Native legacy key sampling
 
 The [legacy key corpus](legacy-keys.md) compares the decoded-key sampler with

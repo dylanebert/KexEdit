@@ -1,3 +1,4 @@
+mod edit;
 mod lane_fields;
 mod legacy;
 mod legacy_fields;
@@ -17,6 +18,8 @@ pub fn qualify_v5(source: &[u8]) -> Vec<u8> {
 pub fn qualify_v6(source: &[u8]) -> Vec<u8> {
     v6::qualify(std::str::from_utf8(source).unwrap())
 }
+
+pub use edit::qualify as qualify_edit;
 
 pub fn decode(source: &[u8]) -> Vec<u8> {
     serde_json::to_vec(&wire::envelope(std::str::from_utf8(source).unwrap())).unwrap()
@@ -58,6 +61,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     extern "C" fn roundtrip_v6() -> u64 {
         run(super::qualify_v6)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn edit_ride() -> u64 {
+        run(super::qualify_edit)
     }
 
     fn run(operation: fn(&[u8]) -> Vec<u8>) -> u64 {

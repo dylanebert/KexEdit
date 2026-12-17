@@ -7,7 +7,7 @@ export const utf8 = new TextDecoder("utf-8", { fatal: true });
 export const targets = ["native", "wasm"] as const;
 export type Run = (id: string, bytes: Uint8Array) => Uint8Array;
 
-type Operation = "decode_envelope" | "roundtrip_legacy" | "roundtrip_v5" | "roundtrip_v6";
+type Operation = "decode_envelope" | "roundtrip_legacy" | "roundtrip_v5" | "roundtrip_v6" | "edit_ride";
 
 export async function load(target: typeof targets[number], operation: Operation): Promise<Run> {
     const wasm = target === "wasm";

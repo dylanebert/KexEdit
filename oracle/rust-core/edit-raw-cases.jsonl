@@ -1,0 +1,14 @@
+{"name":"unmarked v5 upgrade","ride":"unmarked","ops":" [ { \"p\": [\"initial\",\"position\"], \"od\": [-0,0,0], \"oi\": [0,0,0] } ] "}
+{"name":"empty list","ops":"[]"}
+{"name":"non-list","ops":"{\"p\":[],\"oi\":0}"}
+{"name":"null list","ops":"null"}
+{"name":"nonempty list with invalid component","ops":"[null]"}
+{"name":"duplicate escaped op member","ops":"[{\"p\":[\"initial\",\"speed\"],\"od\":6,\"\\u006fd\":6,\"oi\":8}]"}
+{"name":"duplicate nested surrogate member","ops":"[{\"p\":[\"memo\"],\"oi\":{\"\\ud800\":0,\"\\uD800\":1}}]"}
+{"name":"duplicate ride member before ops","ride":"{\"version\":5,\"\\u0076ersion\":5}","ops":"[]"}
+{"name":"malformed ride before ops","ride":"{\"version\":5,","ops":"[]"}
+{"name":"unsupported file revision before ops","ride":"{\"kex\":2,\"version\":5}","ops":"[]"}
+{"name":"invalid v5 before ops","ride":"{\"kex\":1,\"version\":5}","ops":"[]"}
+{"name":"apply refuses v1 before ops","rideFile":"canonical/straight.kex","ops":"[]"}
+{"name":"undo refuses v6 before ops","rideFile":"canonical/manual.kex","verb":"undo","ops":"[]"}
+{"name":"undo refuses stale inverse","verb":"undo","ops":"[{\"p\":[\"initial\",\"speed\"],\"od\":6,\"oi\":8},{\"p\":[\"initial\",\"speed\"],\"od\":9,\"oi\":6}]"}

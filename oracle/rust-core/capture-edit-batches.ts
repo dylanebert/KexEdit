@@ -46,7 +46,9 @@ for (const line of control ? lines.slice(0, 1) : lines) {
         throw new Error(`${name}: forward-order undo unexpectedly succeeded`);
     }
     const inverse = encode(edit.inverse);
+    const { rawJSON } = JSON as typeof JSON & { rawJSON(text: string): object };
+    const inverseText = JSON.stringify(edit.inverse, (_, value) => Object.is(value, -0) ? rawJSON("-0") : value) + "\n";
     const restored = saveKex(applyOps(reopened, edit.inverse).document);
     if (restored !== original) throw new Error(`${name}: pin undo changed bytes`);
-    console.log(JSON.stringify({ name, edited, inverse, restored }));
+    console.log(JSON.stringify({ name, edited, inverse, restored, inverseText }));
 }

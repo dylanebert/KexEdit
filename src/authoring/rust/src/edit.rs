@@ -1,8 +1,32 @@
 use crate::{
-    FileRevision, Json, LaneDocument, Node, Value, json::array_index,
+    FileRevision, Json, LaneDocument, Node, ReadError, Value, json::array_index,
     lane_document::read_lane_document_order, parse_unique_json, save_lane_document, state::invalid,
 };
 use std::fmt::Write;
+
+/// Read a raw op list without losing signed zero or accepting duplicate names.
+/// Malformed syntax uses a stable diagnostic rather than a JS engine exception.
+pub fn read_edit_ops(text: &str) -> Result<Json, String> {
+    let ops = parse_unique_json(text).map_err(|error| match error {
+        ReadError::Malformed => "ops: malformed JSON text".to_owned(),
+        ReadError::Duplicate { name, .. } => {
+            let mut message = "ops: duplicate JSON member ".to_owned();
+            quote(&mut message, &name);
+            message
+        }
+    })?;
+    match ops.get(ops.root()) {
+        Value::Array(items) if !items.is_empty() => Ok(ops),
+        _ => Err("ops: expected a nonempty JSON list".to_owned()),
+    }
+}
+
+/// Serialize an inverse op list, including the terminal newline and signed zero.
+pub fn serialize_edit_inverse(inverse: &Json) -> String {
+    let mut text = stringify(inverse, inverse.root(), true);
+    text.push('\n');
+    text
+}
 
 /// Run decoded JSON0 components in order, without validating the resulting ride.
 /// `None` is an absent root, distinct from a JSON null root. The input tree is
@@ -143,8 +167,8 @@ fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Resul
     {
         return Err(shape());
     }
-    let bad = || format!("bad path {}", stringify(ops, path));
-    let stale = || format!("stale old value at {}", stringify(ops, path));
+    let bad = || format!("bad path {}", stringify(ops, path, false));
+    let stale = || format!("stale old value at {}", stringify(ops, path, false));
     let check_old = |doc: &Json, actual, expected| match (actual, expected) {
         (Some(a), Some(b)) if same_value(doc, a, ops, b) => Ok(()),
         (None, None) => Ok(()),
@@ -253,7 +277,7 @@ fn same_value(a: &Json, left: Node, b: &Json, right: Node) -> bool {
 }
 
 // A bad path can contain any JSON value, not just valid path segments.
-fn stringify(json: &Json, root: Node) -> String {
+fn stringify(json: &Json, root: Node, signed_zero: bool) -> String {
     enum Part<'a> {
         Node(crate::Node),
         Key(&'a [u16]),
@@ -270,11 +294,15 @@ fn stringify(json: &Json, root: Node) -> String {
             Node(node) => match json.get(node) {
                 Value::Null => out.push_str("null"),
                 Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-                Value::Number(n) => out.push_str(if n.is_finite() {
-                    decimal.format(*n)
-                } else {
-                    "null"
-                }),
+                Value::Number(n) => {
+                    out.push_str(if signed_zero && *n == 0.0 && n.is_sign_negative() {
+                        "-0"
+                    } else if n.is_finite() {
+                        decimal.format(*n)
+                    } else {
+                        "null"
+                    })
+                }
                 Value::String(s) => quote(&mut out, s),
                 Value::Array(items) => {
                     out.push('[');
