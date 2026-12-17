@@ -12,7 +12,7 @@ timeout 60s bun test oracle/rust-core src/authoring src/trajectory src/path \
   src/presentation.test.ts --path-ignore-patterns '**/*.gpu.test.ts'
 ```
 
-The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. The adapter corpus includes an independent RK4 convergence check on unpacked resolved-march boundaries. Pinned source-side smoke thresholds do not become cross-target tolerances.
+The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. The adapter corpus checks both RK4 convergence and [absolute endpoint bounds](convergence.md) on unpacked resolved-march boundaries. Pinned source-side smoke thresholds do not become cross-target tolerances.
 
 ## Reusing the cases
 
