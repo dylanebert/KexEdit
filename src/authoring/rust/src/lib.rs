@@ -21,5 +21,8 @@ pub use legacy_document::{
 pub use sampled_document::{
     AccelerationLimit, RegionSamples, SampledDocument, SampledRegion, read_sampled_document,
 };
-pub use save::{save_lane_document, save_sampled_document};
+pub use save::{
+    save_lane_document, save_legacy_v1_document, save_legacy_v2_document, save_legacy_v3_document,
+    save_legacy_v4_document, save_sampled_document,
+};
 pub use state::{InitialState, RideConstants, RideState, StateError, read_state};

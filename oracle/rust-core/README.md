@@ -313,6 +313,30 @@ timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
 
 These checks validate documents only; they do not exercise motion, saving, or WASM.
 
+## Native legacy v1–v4 saving
+
+Capture `legacy-save-reference.jsonl` from the inventory pin before changing
+Rust: `bun oracle/rust-core/capture-legacy-save.ts /absolute/pin`. It records
+stamped and unmarked bytes for every accepted legacy document case and checks
+both pinned reopens against the captured field bits and optional members.
+
+For the negative control, in a separate source tree and `CARGO_TARGET_DIR`,
+write `rollTransitions: []` when the v2 document has no roll list. The focused
+check must report `v2/absent-roll Stamped` at zero-based byte offset 1138:
+expected a newline, got a comma. Run the focused check and then the full suite
+on the unmodified candidate:
+
+```sh
+timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
+  --test legacy_document absent_and_empty_roll_keep_distinct_bytes -- --exact
+timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
+```
+
+The full suite compares both outputs with the pin, reopens each format and
+checks its schema, file revision, exact authored fields, and both resaves. It
+also runs the existing v5 and v6 writer corpora. This covers native tests only,
+not release targets, motion evaluation, or production callers.
+
 ## Native legacy key sampling
 
 The [legacy key corpus](legacy-keys.md) compares the decoded-key sampler with
