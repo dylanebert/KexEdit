@@ -58,12 +58,29 @@ const guards = ([
     id: `geometry guard ${label}`, initial: straight(speed), intents: [{ shape: geometry, energy }], diagnostic,
 }));
 
+const varyingLimits: Case = {
+    id: "successive driven limits bind",
+    initial: straight(1),
+    intents: [0.5, 1.5].map(accel => ({ shape: rates, energy: { kind: "driven", target: 3, accel } })),
+    inputs: [0.5, 1.5].map(a => ({ omega, a })),
+    // The half-second intervals cover (1+1.25)/4 and (1.25+2)/4 m.
+    states: [straight(1), straight(1.25, 0.5625), straight(2, 1.375)],
+};
+
 const afterCapture: Case = {
-    ...ramp,
     id: "geometry reads captured tick-start speed",
-    intents: [...ramp.intents, { shape: { kind: "geometry", radiansPerMeter: omega }, energy: drive(1.375) }],
-    inputs: [...ramp.inputs, { omega, a: 0 }],
-    states: [...ramp.states, straight(1.375, 6.65625)],
+    initial: straight(1),
+    intents: [
+        { shape: rates, energy: drive(1.25) },
+        { shape: { kind: "geometry", radiansPerMeter: [0, 0, 0.5] }, energy: drive(1.25) },
+    ],
+    inputs: [{ omega, a: 0.5 }, { omega: [0, 0, 0.625], a: 0 }],
+    // Pure roll leaves forward unchanged. The quaternion half-angle is
+    // (1.25 m/s)(0.5 rad/m)(0.5 s)/2; positive roll rotates about local −Z.
+    states: [straight(1), straight(1.25, 0.5625), {
+        ...straight(1.25, 1.1875), rotation: [0, 0, -Math.sin(0.15625), Math.cos(0.15625)],
+    }],
+    curved: true,
 };
 
 const signedZero: Case = {
@@ -72,7 +89,7 @@ const signedZero: Case = {
     inputs: [{ omega, a: -0 }], states: [straight(0), straight(0)],
 };
 
-export const cases = [ramp, afterCapture, signedZero, ...cruise, ...guards];
+export const cases = [ramp, varyingLimits, afterCapture, signedZero, ...cruise, ...guards];
 
 export function verify(id: string, fixture: Case, actual: { diagnostic: string } | { inputs: readonly Input[]; states: readonly State[] }) {
     if ("diagnostic" in fixture) {
@@ -88,8 +105,9 @@ export function verify(id: string, fixture: Case, actual: { diagnostic: string }
         if (!fixture.curved) return check(id, field, actual.states[i], state);
         const { position, rotation, ...scalars } = actual.states[i];
         check(id, field, scalars, { speed: state.speed, distance: state.distance });
-        // Inventory's unpacked analytic helix bound. Constant speed and rate make
-        // each held tick exact in real arithmetic; no f32 packing is compared here.
+        // Inventory's unpacked analytic step bound. The rotating ticks have
+        // constant speed and angular rate, so their analytic chords are exact
+        // in real arithmetic. No f32 packing is compared here.
         position.forEach((value, j) => compare(id, `${field}.position[${j}]`, value,
             { kind: "scalar", value: state.position[j], bound: 1e-9 }));
         compare(id, `${field}.rotation`, rotation,
