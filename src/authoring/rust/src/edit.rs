@@ -1,17 +1,72 @@
-use crate::{Json, Node, Value, json::array_index};
+use crate::{
+    FileRevision, Json, LaneDocument, Node, Value, json::array_index,
+    lane_document::read_lane_document_order, parse_unique_json, save_lane_document, state::invalid,
+};
 use std::fmt::Write;
 
 /// Run decoded JSON0 components in order, without validating the resulting ride.
 /// `None` is an absent root, distinct from a JSON null root. The input tree is
 /// consumed; no partially edited tree is returned on failure.
 pub fn apply_components(
-    mut document: Json,
+    document: Json,
     ops: &Json,
     components: &[Node],
 ) -> Result<Option<Json>, String> {
+    run(document, ops, components, None)
+}
+
+/// Apply decoded components to a canonical v5 document as one transaction.
+/// The file stamp is not an edit field. Only the final tree is validated, and
+/// transitions must already be in canonical order so undo paths stay valid.
+/// Returns the edited document and a JSON array of inverse components, or an
+/// exact UTF-16 diagnostic. Neither input is modified.
+pub fn apply_lane_batch(
+    document: &LaneDocument,
+    ops: &Json,
+    components: &[Node],
+) -> Result<(LaneDocument, Json), Vec<u16>> {
+    let fields = parse_unique_json(&save_lane_document(document, FileRevision::Unmarked))
+        .expect("canonical v5 writer must emit JSON");
+    let mut inverse = Json::empty_array();
+    let edited = run(fields, ops, components, Some(&mut inverse))
+        .map_err(|reason| reason.encode_utf16().collect::<Vec<_>>())?;
+    let validated = match &edited {
+        Some(fields) => read_lane_document_order(fields),
+        None => Err(invalid("root", "expected an object")),
+    };
+    let result_error = |reason: &[u16]| {
+        "invalid result: "
+            .encode_utf16()
+            .chain(reason.iter().copied())
+            .collect::<Vec<_>>()
+    };
+    let (document, canonical_order) =
+        validated.map_err(|error| result_error(error.diagnostic()))?;
+    if !canonical_order {
+        return Err("invalid result: noncanonical transition order"
+            .encode_utf16()
+            .collect());
+    }
+    let Value::Array(undo) = inverse.root_mut() else {
+        unreachable!()
+    };
+    undo.reverse();
+    Ok((document, inverse))
+}
+
+fn run(
+    mut document: Json,
+    ops: &Json,
+    components: &[Node],
+    mut inverse: Option<&mut Json>,
+) -> Result<Option<Json>, String> {
     let mut root = Some(document.root());
     for (i, &op) in components.iter().enumerate() {
-        apply(&mut document, &mut root, ops, op).map_err(|reason| format!("op {i}: {reason}"))?;
+        let edit = apply(&mut document, &mut root, ops, op)
+            .map_err(|reason| format!("op {i}: {reason}"))?;
+        if let Some(inverse) = inverse.as_deref_mut() {
+            edit.snapshot(&document, ops, inverse);
+        }
     }
     Ok(root.map(|node| {
         document.set_root(node);
@@ -19,7 +74,39 @@ pub fn apply_components(
     }))
 }
 
-fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Result<(), String> {
+struct Change {
+    path: Node,
+    object: bool,
+    inserted: Option<Node>,
+    removed: Option<Node>,
+}
+
+impl Change {
+    fn snapshot(self, document: &Json, ops: &Json, inverse: &mut Json) {
+        let (delete, insert) = if self.object {
+            ("od", "oi")
+        } else {
+            ("ld", "li")
+        };
+        let mut fields = vec![(vec![u16::from(b'p')], inverse.copy_from(ops, self.path))];
+        // Copy now: a later component can mutate an inserted subtree in place.
+        for (name, node) in [(delete, self.inserted), (insert, self.removed)] {
+            if let Some(node) = node {
+                fields.push((
+                    name.encode_utf16().collect(),
+                    inverse.copy_from(document, node),
+                ));
+            }
+        }
+        let op = inverse.push(Value::Object(fields));
+        let Value::Array(undo) = inverse.root_mut() else {
+            unreachable!()
+        };
+        undo.push(op);
+    }
+}
+
+fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Result<Change, String> {
     let shape = || "invalid op shape".to_owned();
     let Value::Object(fields) = ops.get(op) else {
         return Err(shape());
@@ -63,13 +150,20 @@ fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Resul
         (None, None) => Ok(()),
         _ => Err(stale()),
     };
+    let change = |removed, inserted| Change {
+        path,
+        object,
+        inserted,
+        removed,
+    };
     let Some((&last, prefix)) = parts.split_last() else {
         if !object {
             return Err(bad());
         }
-        check_old(doc, *root, od)?;
+        let removed = *root;
+        check_old(doc, removed, od)?;
         *root = oi.map(|node| doc.copy_from(ops, node));
-        return Ok(());
+        return Ok(change(removed, *root));
     };
     let mut parent = root.ok_or_else(bad)?;
     for &part in prefix {
@@ -89,7 +183,8 @@ fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Resul
             return Err(bad());
         };
         let pos = entries.iter().position(|(name, _)| name == key);
-        check_old(doc, pos.map(|i| entries[i].1), od)?;
+        let removed = pos.map(|i| entries[i].1);
+        check_old(doc, removed, od)?;
         let inserted = oi.map(|node| doc.copy_from(ops, node));
         let Value::Object(entries) = doc.get_mut(parent) else {
             unreachable!()
@@ -102,6 +197,7 @@ fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Resul
             }
             (None, None) => unreachable!(),
         }
+        Ok(change(removed, inserted))
     } else {
         let (Value::Array(items), Some(i)) = (doc.get(parent), index(key)) else {
             return Err(bad());
@@ -109,9 +205,8 @@ fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Resul
         if i > items.len() || (ld.is_some() && i == items.len()) {
             return Err(bad());
         }
-        if ld.is_some() {
-            check_old(doc, Some(items[i]), ld)?;
-        }
+        let removed = ld.map(|_| items[i]);
+        check_old(doc, removed, ld)?;
         let inserted = li.map(|node| doc.copy_from(ops, node));
         let Value::Array(items) = doc.get_mut(parent) else {
             unreachable!()
@@ -121,8 +216,8 @@ fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Resul
         } else {
             items.remove(i);
         }
+        Ok(change(removed, inserted))
     }
-    Ok(())
 }
 
 fn index(key: &Value) -> Option<usize> {

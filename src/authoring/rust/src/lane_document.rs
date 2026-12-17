@@ -188,6 +188,10 @@ pub(crate) fn read_energy(json: &Json, node: Node) -> Result<Energy, StateError>
 /// Validate the envelope's `fields` as an editable v5 document, without
 /// resolving motion prescriptions or requiring that the ride be solvable.
 pub fn read_lane_document(json: &Json) -> Result<LaneDocument, StateError> {
+    read_lane_document_order(json).map(|(document, _)| document)
+}
+
+pub(crate) fn read_lane_document_order(json: &Json) -> Result<(LaneDocument, bool), StateError> {
     let root = fields(
         json,
         Some(json.root()),
@@ -264,11 +268,18 @@ pub fn read_lane_document(json: &Json) -> Result<LaneDocument, StateError> {
         *end = entry.end;
     }
     let energy = read_energy(json, get("energy"))?;
-    Ok(LaneDocument {
-        state,
-        length,
-        initial_lanes,
-        transitions: ordered.into_iter().map(|(_, entry)| entry).collect(),
-        energy,
-    })
+    let canonical_order = ordered
+        .iter()
+        .enumerate()
+        .all(|(position, (source, _))| position == *source);
+    Ok((
+        LaneDocument {
+            state,
+            length,
+            initial_lanes,
+            transitions: ordered.into_iter().map(|(_, entry)| entry).collect(),
+            energy,
+        },
+        canonical_order,
+    ))
 }

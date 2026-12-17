@@ -1,0 +1,12 @@
+{"name":"dependent replacements","ops":[{"p":["initial","speed"],"od":6,"oi":8},{"p":["initial","speed"],"od":8,"oi":9}]}
+{"name":"temporary missing member and signed zero","ops":[{"p":["initial","speed"],"od":6},{"p":["initial","speed"],"oi":-0}]}
+{"name":"temporary disorder and shifted list index","ops":[{"p":["transitions",2],"li":{"lane":"yaw","quantity":"lateralG","start":2,"end":8,"to":-0,"shape":{"id":"linear","params":null}}},{"p":["transitions",1],"ld":{"lane":"pitch","quantity":"normalG","start":5,"end":10,"to":-0,"shape":{"id":"linear","params":null}}},{"p":["transitions",1,"to"],"od":-0,"oi":0}]}
+{"name":"replacement snapshot before descendant edits","ops":[{"p":["initial"],"od":{"speed":6,"rotation":[0,0,0,1],"position":[-0,0,0]},"oi":{"position":[0,0,0],"rotation":[0,0,0,1],"speed":8}},{"p":["initial","position",0],"ld":0},{"p":["initial","position",0],"li":-0}]}
+{"name":"stage-only object with exact values","ops":[{"p":["memo"],"oi":{"value":-0,"tag":"\ud800"}},{"p":["memo","value"],"od":-0,"oi":0},{"p":["memo"],"od":{"tag":"\ud800","value":0}}]}
+{"name":"atomic stale component","ops":[{"p":["initial","speed"],"od":6,"oi":8},{"p":["initial","speed"],"od":6,"oi":9}]}
+{"name":"atomic invalid final result","ops":[{"p":["initial","speed"],"od":6,"oi":8},{"p":["length"],"od":10,"oi":0}]}
+{"name":"atomic refusal of lane tie reorder","ops":[{"p":["initial","speed"],"od":6,"oi":8},{"p":["transitions",0],"li":{"lane":"yaw","quantity":"lateralG","start":0,"end":8,"to":0,"shape":{"id":"linear","params":null}}}]}
+{"name":"validation precedes order refusal","ops":[{"p":["transitions",0],"li":{"lane":"yaw","quantity":"lateralG","start":0,"end":8,"to":0,"shape":{"id":"linear","params":null}}},{"p":["energy","kind"],"od":"free","oi":"broken"}]}
+{"name":"final diagnostic retains surrogate","ops":[{"p":["\ud800"],"oi":true}]}
+{"name":"root absent at commit","ops":[{"p":[],"od":{"version":5,"initial":{"position":[-0,0,0],"rotation":[0,0,0,1],"speed":6},"constants":{"g":9.81,"heartToCom":0,"mass":500,"friction":0,"drag":0},"length":10,"initialLanes":{"pitch":{"quantity":"normalG","value":1},"yaw":{"quantity":"lateralG","value":0}},"transitions":[{"lane":"pitch","quantity":"normalG","start":0,"end":5,"to":1,"shape":{"id":"bezier","params":[1,1]}},{"lane":"pitch","quantity":"normalG","start":5,"end":10,"to":-0,"shape":{"id":"linear","params":null}}],"energy":{"kind":"free"}}}]}
+{"name":"file stamp missing from edit fields","ops":[{"p":["kex"],"oi":1}]}

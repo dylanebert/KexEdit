@@ -29,6 +29,13 @@ pub struct Json {
 }
 
 impl Json {
+    pub(crate) fn empty_array() -> Self {
+        Self {
+            nodes: vec![Value::Array(Vec::new())],
+            root: Node(0),
+        }
+    }
+
     pub fn root(&self) -> Node {
         self.root
     }
@@ -49,7 +56,7 @@ impl Json {
         &mut self.nodes[node.0]
     }
 
-    fn push(&mut self, value: Value) -> Node {
+    pub(crate) fn push(&mut self, value: Value) -> Node {
         let node = Node(self.nodes.len());
         self.nodes.push(value);
         node
