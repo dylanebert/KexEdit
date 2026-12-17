@@ -14,5 +14,5 @@ pub use lane_document::{
 pub use sampled_document::{
     AccelerationLimit, RegionSamples, SampledDocument, SampledRegion, read_sampled_document,
 };
-pub use save::save_lane_document;
+pub use save::{save_lane_document, save_sampled_document};
 pub use state::{InitialState, RideConstants, RideState, StateError, read_state};

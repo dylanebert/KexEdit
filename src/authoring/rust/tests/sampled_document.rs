@@ -1,8 +1,11 @@
+mod support;
+
 use kexedit_authoring::{
-    AccelerationLimit, Lane, MotionVersion, RegionSamples, SampledDocument, read_ride_envelope,
-    read_sampled_document,
+    AccelerationLimit, FileRevision, Lane, MotionVersion, RegionSamples, SampledDocument,
+    read_ride_envelope, read_sampled_document, save_sampled_document,
 };
 use serde_json::{Value, json};
+use support::assert_bytes;
 
 const CASES: &str = include_str!("../../../../oracle/rust-core/sampled-document-cases.jsonl");
 const REFERENCE: &str =
@@ -123,4 +126,73 @@ fn nonzero_speed_region_keeps_limit_order() {
 #[test]
 fn sampled_document_matches_pin() {
     compare_pinned(None);
+}
+
+const SAVE_REFERENCE: &str =
+    include_str!("../../../../oracle/rust-core/sampled-save-reference.jsonl");
+
+fn read(case: &str, text: &str) -> (FileRevision, SampledDocument) {
+    let envelope = read_ride_envelope(text).unwrap_or_else(|err| panic!("{case}: {err:?}"));
+    assert_eq!(envelope.version, MotionVersion::V6, "{case}");
+    let doc =
+        read_sampled_document(&envelope.fields).unwrap_or_else(|err| panic!("{case}: {err:?}"));
+    (envelope.revision, doc)
+}
+
+fn lookup(rows: &str, name: &str) -> Value {
+    rows.lines()
+        .map(|row| serde_json::from_str::<(String, Value)>(row).unwrap())
+        .find_map(|(key, value)| (key == name).then_some(value))
+        .unwrap_or_else(|| panic!("missing fixture: {name}"))
+}
+
+#[test]
+fn equal_vector_keeps_canonical_bytes() {
+    let name = "stamped-geometric-and-equal-vector";
+    let text = lookup(CASES, name);
+    let (_, doc) = read(name, text.as_str().unwrap());
+    let (_, kex, _): (String, String, String) = SAVE_REFERENCE
+        .lines()
+        .map(|row| serde_json::from_str::<(String, String, String)>(row).unwrap())
+        .find(|(key, _, _)| key == name)
+        .unwrap();
+    assert_bytes(
+        name,
+        &kex,
+        &save_sampled_document(&doc, FileRevision::Stamped),
+    );
+}
+
+#[test]
+fn canonical_v6_matches_pin_and_reopens() {
+    for row in SAVE_REFERENCE.lines() {
+        let (name, kex, ride): (String, String, String) = serde_json::from_str(row).unwrap();
+        let text = lookup(CASES, &name);
+        let expected_fields = lookup(REFERENCE, &name);
+        assert_eq!(expected_fields[0], "ok", "{name}");
+        let (_, doc) = read(&name, text.as_str().unwrap());
+        let formats = [
+            (FileRevision::Stamped, &kex),
+            (FileRevision::Unmarked, &ride),
+        ];
+        for (revision, expected) in formats {
+            let case = format!("{name} {revision:?}");
+            let output = save_sampled_document(&doc, revision);
+            assert_bytes(&case, expected, &output);
+            let (stamp, reopened) = read(&case, &output);
+            assert_eq!(stamp, revision, "{case}: reopened revision");
+            assert_eq!(
+                encode(&reopened),
+                expected_fields[1],
+                "{case}: reopened fields"
+            );
+            for (target, expected) in formats {
+                assert_bytes(
+                    &format!("{case} reopened as {target:?}"),
+                    expected,
+                    &save_sampled_document(&reopened, target),
+                );
+            }
+        }
+    }
 }

@@ -1,38 +1,12 @@
-use crate::{Energy, FileRevision, Lane, LaneDocument, Shape};
+use crate::{
+    AccelerationLimit, Energy, FileRevision, Lane, LaneDocument, RegionSamples, RideState,
+    SampledDocument, Shape,
+};
 
 /// Emit canonical v5 JSON from a validated lane document. `Stamped` writes the
 /// native `.kex` revision; `Unmarked` writes legacy `.ride.json` bytes.
 pub fn save_lane_document(doc: &LaneDocument, revision: FileRevision) -> String {
-    let mut out = Writer::default();
-    out.object(|w| {
-        if revision == FileRevision::Stamped {
-            w.field("kex");
-            w.number(1.0);
-        }
-        w.field("version");
-        w.number(5.0);
-        let i = &doc.state.initial;
-        w.field("initial");
-        w.object(|w| {
-            w.field("position");
-            w.numbers(&i.position);
-            w.field("rotation");
-            w.numbers(&i.rotation);
-            w.number_field("speed", i.speed);
-        });
-        let c = &doc.state.constants;
-        w.field("constants");
-        w.object(|w| {
-            w.number_field("g", c.g);
-            w.number_field("heartToCom", c.heart_to_com);
-            w.number_field("mass", c.mass);
-            w.number_field("friction", c.friction);
-            w.number_field("drag", c.drag);
-            if let Some(offset) = c.heart_to_rail {
-                w.number_field("heartToRail", offset);
-            }
-        });
-        w.number_field("length", doc.length);
+    save_document(revision, 5.0, &doc.state, doc.length, |w| {
         w.field("initialLanes");
         w.object(|w| {
             for (lane, seed) in Lane::ALL.into_iter().zip(&doc.initial_lanes) {
@@ -80,6 +54,88 @@ pub fn save_lane_document(doc: &LaneDocument, revision: FileRevision) -> String 
                 w.number_field("accel", accel);
             }
         });
+    })
+}
+
+/// Emit canonical v6 JSON from a validated sampled document. `Stamped` writes
+/// the native `.kex` revision; `Unmarked` writes legacy `.ride.json` bytes.
+pub fn save_sampled_document(doc: &SampledDocument, revision: FileRevision) -> String {
+    save_document(revision, 6.0, &doc.state, doc.length, |w| {
+        w.field("lanes");
+        w.object(|w| {
+            for (lane, regions) in Lane::ALL.into_iter().zip(&doc.lanes) {
+                w.field(lane.name());
+                w.group('[', ']', |w| {
+                    for region in regions {
+                        w.entry();
+                        w.object(|w| {
+                            w.number_field("start", region.start);
+                            w.number_field("end", region.end);
+                            match &region.samples {
+                                RegionSamples::Free => w.enum_field("quantity", "free"),
+                                RegionSamples::Values { quantity, values } => {
+                                    w.enum_field("quantity", quantity);
+                                    w.field("values");
+                                    w.numbers(values);
+                                }
+                                RegionSamples::Driven {
+                                    values,
+                                    acceleration_limit,
+                                } => {
+                                    w.enum_field("quantity", "speedMps");
+                                    w.field("values");
+                                    w.numbers(values);
+                                    w.field("accelerationLimit");
+                                    match acceleration_limit {
+                                        AccelerationLimit::Scalar(limit) => w.number(*limit),
+                                        AccelerationLimit::PerTick(limits) => w.numbers(limits),
+                                    }
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+        });
+    })
+}
+
+fn save_document(
+    revision: FileRevision,
+    version: f64,
+    state: &RideState,
+    length: f64,
+    motion: impl FnOnce(&mut Writer),
+) -> String {
+    let mut out = Writer::default();
+    out.object(|w| {
+        if revision == FileRevision::Stamped {
+            w.number_field("kex", 1.0);
+        }
+        w.number_field("version", version);
+        let i = &state.initial;
+        w.field("initial");
+        w.object(|w| {
+            w.field("position");
+            w.numbers(&i.position);
+            w.field("rotation");
+            w.numbers(&i.rotation);
+            w.number_field("speed", i.speed);
+        });
+        let c = &state.constants;
+        w.field("constants");
+        w.object(|w| {
+            w.number_field("g", c.g);
+            w.number_field("heartToCom", c.heart_to_com);
+            w.number_field("mass", c.mass);
+            w.number_field("friction", c.friction);
+            w.number_field("drag", c.drag);
+            if let Some(offset) = c.heart_to_rail {
+                w.number_field("heartToRail", offset);
+            }
+        });
+        w.number_field("length", length);
+        motion(w);
     });
     out.text.push('\n');
     out.text
@@ -135,7 +191,7 @@ impl Writer {
     }
 
     fn enum_field(&mut self, key: &str, name: &str) {
-        // The validated v5 schema has only built-in enum strings, no user text.
+        // The validated schemas have only built-in enum strings, no user text.
         self.field(key);
         self.text.push('"');
         self.text.push_str(name);

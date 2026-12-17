@@ -136,8 +136,26 @@ timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
 timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
 ```
 
-This checks the native reader, not the v6 writer, release WASM, or motion
-resolution. Production callers still use the existing reader.
+For canonical saving, capture `sampled-save-reference.jsonl` before changing
+Rust with `bun oracle/rust-core/capture-sampled-save.ts /absolute/pin`. It records
+both outputs for every accepted sampled case and checks pinned reopens against
+the recorded fields.
+
+For the writer negative control, temporarily emit the first number as a scalar
+when a multi-entry `PerTick` limit has identical bits throughout. The narrow
+check must report `stamped-geometric-and-equal-vector`, byte offset 1332
+(zero-based), expected `[` and got `-`. Restore the vector branch and run in order:
+
+```sh
+timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
+  --test sampled_document equal_vector_keeps_canonical_bytes -- --exact
+timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
+```
+
+The wider suite compares stamped and unmarked bytes with the pin, reopens each
+format and checks field bits and both resaves, and checks the shared writer
+against the v5 corpus. These checks cover the native test profile, not release
+WASM or motion resolution. Production callers still use the existing path.
 
 ## Native prescription regions
 

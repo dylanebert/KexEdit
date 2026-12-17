@@ -1,7 +1,9 @@
 #[path = "../../../../oracle/rust-core/envelope-target/src/lane_fields.rs"]
 mod lane_fields;
+mod support;
 
 use serde_json::Value;
+use support::assert_bytes;
 type Reference = (String, String, String, String, Value);
 
 use kexedit_authoring::{
@@ -10,21 +12,6 @@ use kexedit_authoring::{
 };
 
 const REFERENCE: &str = include_str!("../../../../oracle/rust-core/v5-save-reference.jsonl");
-
-fn assert_bytes(case: &str, expected: &str, actual: &str) {
-    if expected != actual {
-        let offset = expected
-            .bytes()
-            .zip(actual.bytes())
-            .position(|(a, b)| a != b)
-            .unwrap_or(expected.len().min(actual.len()));
-        panic!(
-            "{case}: first differing byte at offset {offset}: expected {:?}, got {:?}",
-            expected.as_bytes().get(offset).copied().map(char::from),
-            actual.as_bytes().get(offset).copied().map(char::from),
-        );
-    }
-}
 
 fn read(case: &str, text: &str) -> (FileRevision, LaneDocument) {
     let envelope = read_ride_envelope(text).unwrap_or_else(|err| panic!("{case}: {err:?}"));
