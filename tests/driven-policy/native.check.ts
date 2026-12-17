@@ -2,7 +2,9 @@ import { beforeAll, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Input, State } from "../../src/trajectory/integrator";
 import { check } from "../../oracle/rust-core/compare";
-import { cases, rate, verify } from "./cases";
+import { cases, constants, rate, verify } from "./cases";
+import type { Refusal } from "../../src/trajectory/policies";
+import { forceCases } from "./forces";
 
 const kernel = resolve(import.meta.dir, "../../src/trajectory/kernel");
 const binary = resolve(kernel, "target/release/examples/driven_trace");
@@ -14,26 +16,29 @@ beforeAll(() => {
     check("native policy build", "exit code", result.exitCode, 0);
 }, 10_000);
 
-for (const fixture of cases) test(`native: ${fixture.id}`, () => {
+for (const fixture of [...cases, ...forceCases]) test(`native: ${fixture.id}`, () => {
     const { position, rotation, speed, distance } = fixture.initial;
+    const { g, heartToCom } = fixture.constants ?? constants;
     const intents = fixture.intents.map(({ shape, energy }) => {
-        if (shape.kind === "forces") throw new Error("stage 1 does not trace forces");
-        const vector = shape.kind === "rates" ? shape.omega : shape.radiansPerMeter;
+        const vector = shape.kind === "rates" ? shape.omega : shape.kind === "geometry"
+            ? shape.radiansPerMeter : [shape.normal, shape.lateral, shape.roll];
         return [shape.kind, ...vector.map(format), energy.kind,
             ...(energy.kind === "driven" ? [format(energy.target), format(energy.accel)] : [])].join(" ");
     });
     const result = Bun.spawnSync([binary], {
-        stdin: Buffer.from([[rate, ...position, ...rotation, speed, distance].map(format).join(" "), ...intents].join("\n")),
+        stdin: Buffer.from([[rate, g, heartToCom, ...position, ...rotation, speed, distance].map(format).join(" "), ...intents].join("\n")),
     });
     const id = `native ${fixture.id}`;
     check(id, "exit code", result.exitCode, 0);
     check(id, "stderr", result.stderr.toString(), "");
     const states: State[] = [], inputs: Input[] = [];
     let diagnostic: string | undefined;
+    let refusal: Refusal | undefined;
     for (const row of result.stdout.toString().trimEnd().split("\n")) {
         check(id, "row after diagnostic", diagnostic, undefined);
         const [kind, ...fields] = row.split(" ");
-        const n = fields.map(Number);
+        if (kind !== "error") check(id, "row after refusal", refusal, undefined);
+        const n = fields.map(value => Number(value === "inf" ? "Infinity" : value === "-inf" ? "-Infinity" : value));
         switch (kind) {
             case "state":
                 check(id, "state row width", n.length, 9);
@@ -45,14 +50,17 @@ for (const fixture of cases) test(`native: ${fixture.id}`, () => {
                 check(id, "input row tick", inputs.length, states.length - 1);
                 inputs.push({ omega: [n[0], n[1], n[2]], a: n[3] });
                 break;
+            case "refusal": {
+                const [tick, , , need, have] = n;
+                const quantity = fields.slice(5).join(" ");
+                refusal = { tick, reason: fields[1], lane: fields[2], need, have, quantity } as Refusal;
+                break;
+            }
             case "error":
-                // Stage 1 error cases guard their first intent, before the transition.
-                check(id, "accepted input count", inputs.length, 0);
-                check(id, "state count", states.length, 1);
                 diagnostic = fields.join(" ");
                 break;
             default: throw new Error(`${id}: unexpected trace row ${row}`);
         }
     }
-    verify(id, fixture, diagnostic === undefined ? { inputs, states } : { diagnostic });
+    verify(id, fixture, { inputs, states, diagnostic, refusal });
 });

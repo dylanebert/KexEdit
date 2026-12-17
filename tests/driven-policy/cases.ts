@@ -1,5 +1,5 @@
 import type { Input, State } from "../../src/trajectory/integrator";
-import type { Intent } from "../../src/trajectory/policies";
+import type { Intent, Refusal } from "../../src/trajectory/policies";
 import { check, compare } from "../../oracle/rust-core/compare";
 
 export const rate = 2;
@@ -7,14 +7,15 @@ export const constants = { g: 8, mass: 1, heartToCom: 0, friction: 0, drag: 0 };
 const omega = [0, 0, 0] as const;
 const rates = { kind: "rates", omega } as const;
 const geometry = { kind: "geometry", radiansPerMeter: [0.25, 0.5, -0.5] } as const;
-const drive = (target: number) => ({ kind: "driven", target, accel: 1 }) as const;
-const straight = (speed: number, distance = 0): State => ({
+export const drive = (target: number) => ({ kind: "driven", target, accel: 1 }) as const;
+export const straight = (speed: number, distance = 0): State => ({
     position: [0, 0, distance === 0 ? 0 : -distance], rotation: [0, 0, 0, 1], speed, distance,
 });
 
-type Case = { id: string; initial: State; intents: Intent[] } & (
-    | { diagnostic: string }
-    | { inputs: Input[]; states: State[]; curved?: true }
+export type Trace = { inputs: readonly Input[]; states: readonly State[]; refusal?: Refusal; diagnostic?: string };
+export type Case = { id: string; initial: State; intents: Intent[]; constants?: typeof constants } & (
+    | { diagnostic: string; inputs?: never; states?: never }
+    | (Trace & { curved?: true })
 );
 
 const speeds = [1, 1.5, 2, 2.125, 2.125, 1.625, 1.375, 1.375];
@@ -91,12 +92,16 @@ const signedZero: Case = {
 
 export const cases = [ramp, varyingLimits, afterCapture, signedZero, ...cruise, ...guards];
 
-export function verify(id: string, fixture: Case, actual: { diagnostic: string } | { inputs: readonly Input[]; states: readonly State[] }) {
-    if ("diagnostic" in fixture) {
-        check(id, "diagnostic", "diagnostic" in actual ? actual.diagnostic : null, fixture.diagnostic);
+export function verify(id: string, fixture: Case, actual: Trace) {
+    check(id, "diagnostic", actual.diagnostic, fixture.diagnostic);
+    const refusal = fixture.states ? fixture.refusal : undefined;
+    check(id, "refusal.tick", actual.refusal?.tick, refusal?.tick);
+    check(id, "refusal", actual.refusal, refusal);
+    if (!fixture.states) {
+        check(id, "inputs.length", actual.inputs.length, 0);
+        check(id, "states", actual.states, [fixture.initial]);
         return;
     }
-    if ("diagnostic" in actual) throw new Error(`${id}: unexpected diagnostic: ${actual.diagnostic}`);
     check(id, "inputs.length", actual.inputs.length, fixture.inputs.length);
     fixture.inputs.forEach((input, i) => check(id, `input[${i}]`, actual.inputs[i], input));
     check(id, "states.length", actual.states.length, fixture.states.length);
