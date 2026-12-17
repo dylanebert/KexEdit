@@ -1,7 +1,7 @@
 //! Shared-memory march and resample ABI. `execution.ts` supplies the tick and pose
 //! layout from the TypeGPU schemas. The chunk boundaries use f64 storage.
 
-use super::{rotate, step, Input, Quat, State, Vec3, FORWARD};
+use super::{rotate, spatial, step, Input, Quat, State, Vec3, FORWARD};
 use core::ptr::addr_of_mut;
 use libm::{acos, sin, sqrt};
 
@@ -169,18 +169,14 @@ pub unsafe extern "C" fn march(
 #[no_mangle]
 pub unsafe extern "C" fn resamplePrepare(ticks: *const f32, count: u32, sigma: *mut f64, spans: *mut u32) -> u32 {
     let l = layout();
-    let distance = |i: usize| *ticks.add(i * l.tick_floats + l.distance) as f64;
-    let mut n = 0usize;
-    *sigma = 0.0;
-    for i in 1..count as usize {
-        let ds = (distance(i) - distance(i - 1)).abs();
-        *sigma.add(i) = *sigma.add(i - 1) + ds;
-        if ds > 0.0 {
-            *spans.add(n) = (i - 1) as u32;
-            n += 1;
-        }
+    let distance = |i: usize| *ticks.add(i * l.tick_floats + l.distance);
+    if count < 2 {
+        *sigma = 0.0;
+        return 0;
     }
-    n as u32
+    let sigma = core::slice::from_raw_parts_mut(sigma, count as usize);
+    let spans = core::slice::from_raw_parts_mut(spans, count as usize - 1);
+    spatial::walk(distance, sigma, spans) as u32
 }
 
 fn slerp(p: Quat, q: Quat, u: f64) -> Quat {
@@ -234,7 +230,7 @@ unsafe fn resample_all(job: &Job) {
     let last = job.span_count - 1;
     let mut k = 0;
     for i in 0..job.pose_count {
-        let s = (i as f64 * job.spacing).min(job.length);
+        let s = spatial::station(i, job.spacing, job.length);
         while k < last && end_sigma(k) < s {
             k += 1;
         }

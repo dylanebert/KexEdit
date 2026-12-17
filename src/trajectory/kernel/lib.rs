@@ -5,6 +5,11 @@
 #[cfg(all(target_arch = "wasm32", not(feature = "policy-test")))]
 mod wasm;
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
+pub mod spatial;
+#[cfg(all(target_arch = "wasm32", not(feature = "policy-test")))]
+mod spatial;
+
 #[cfg(feature = "policy-test")]
 pub mod execution;
 

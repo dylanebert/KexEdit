@@ -1,0 +1,10 @@
+case	distance	spacing	capacity	result	sigma	spans	stations
+reversal	2,3,2	0.5	5	ok	0,1,2	0,1	0,0.5,1,1.5,2
+gaps	4,4,5,5,5,5.25,5.25	0.5	8	ok	0,0,1,1,1,1.25,1.25	1,4	0,0.5,1,1.25
+stationary	3,3,3	0.5	1	ok	0,0,0	-	0
+exact-intervals	0,1.5	0.5	8	ok	0,1.5	0	0,0.5,1,1.5
+short-final	0,1.25	0.5	8	ok	0,1.25	0	0,0.5,1,1.25
+exact-fit	0,1.25	0.5	4	ok	0,1.25	0	0,0.5,1,1.25
+one-over	0,1.25	0.5	3	pose-capacity	0,1.25	0	-
+initial-only	3	0.5	1	nothing-marched	-	-	-
+empty	-	0.5	1	nothing-marched	-	-	-
