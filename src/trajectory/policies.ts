@@ -35,6 +35,7 @@
 
 import { type Quat, rotate, type Vec3 } from "../path/path";
 import { type Input, type State, step, writeTick } from "./integrator";
+import { norm2 } from "./norm";
 import {
     type EndReason,
     feltForces,
@@ -132,7 +133,7 @@ export type Loss = (history: History, omega: Vec3, sign: number) => readonly [nu
 export const coulomb: Loss = (history, omega, sign) => {
     const { friction, g } = history.constants;
     const felt = feltForces({ ...last(history), omega, a: 0 }, history.constants);
-    const load = Math.hypot(felt.normal, felt.lateral);
+    const load = norm2(felt.normal, felt.lateral);
     if (history.constants.heartToRail) return [0, 0, friction * g * load];
     return [0, sign * friction * g * load];
 };
@@ -179,7 +180,7 @@ export function freeRoll(history: History, omega: Vec3, losses: readonly Loss[])
         const lateral = offset * omega[2];
         for (let i = 0; ; i++) {
             const forward = travel - offset * omega[0];
-            const length = Math.hypot(forward, lateral);
+            const length = norm2(forward, lateral);
             const railWork = rolling * length;
             const balance = (A * travel + B) * travel + C + railWork;
             // Work terms can cancel; measure roundoff against their magnitudes before cancellation.

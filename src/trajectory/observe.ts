@@ -1,4 +1,5 @@
 import { applyRotationVector } from "./integrator";
+import { norm2 } from "./norm";
 import { feltForces, TICK_FLOATS, TICK_LANES, tickAt, type FeltForces, type Trajectory } from "./trajectory";
 
 export type MotionObservation = Readonly<FeltForces & { rollRadPerSecond: number; speedMps: number }>;
@@ -45,7 +46,7 @@ export function observeTrajectory(trajectory: Trajectory, offsetMeters = 0): Rea
                 const start = tickAt(trajectory, hi - 1);
                 const f = (station - start.distance) / (end.distance - start.distance);
                 // Constant longitudinal acceleration makes squared speed linear in distance.
-                stationSpeed = Math.hypot(Math.sqrt(1 - f) * start.speed, Math.sqrt(f) * end.speed);
+                stationSpeed = norm2(Math.sqrt(1 - f) * start.speed, Math.sqrt(f) * end.speed);
                 const timeFraction = f * (start.speed + end.speed) / (start.speed + stationSpeed);
                 const dt = timeFraction / trajectory.header.rate;
                 const [pitch, yaw, roll] = end.omega;
