@@ -6,6 +6,7 @@ import { readPrescriptions, type SavedRideDocument, saveKex, solveRide } from ".
 import { parseUniqueJson } from "./json-members";
 import { applyOps, type RideOp } from "./ops";
 import { accelerationLimitAt, laneNames, valueAt } from "./prescriptions";
+import { failure, message, type Result } from "./request";
 import { builtInShapes } from "./shape-definitions";
 
 const presets = Object.keys(builtInShapes).filter(id => id !== "bezier").join(", ");
@@ -46,15 +47,11 @@ export const usage = `usage: bun run kexedit COMMAND
   stop --target SOCKET
 `;
 
-export type Result = { stdout: string } | { code: 1 | 2; error: string };
 // Bun supports raw JSON numbers; unlike a string placeholder this cannot touch user strings.
 const { rawJSON } = JSON as typeof JSON & { rawJSON(text: string): object };
 const json = (value: unknown): Result => ({
     stdout: `${JSON.stringify(value, (_, item) => Object.is(item, -0) ? rawJSON("-0") : item)}\n`,
 });
-export const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-export const failure = (error: unknown): Result => ({ code: 1, error: message(error) });
-export const mutates = (verb: string) => verb === "apply" || verb === "undo";
 
 function readOps(text: string): RideOp[] {
     const value = parseUniqueJson(text, (_path, name) => {

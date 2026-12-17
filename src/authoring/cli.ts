@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { openSavedRide } from "./document";
-import { hostRide, requestRide, withRideWriter } from "./host";
-import { failure, mutates, parseOffset, type Result, rideSession, usage } from "./verbs";
+import { hostRide, withRideWriter } from "./host";
+import { failure, mutates, requestRide, type Result } from "./request";
+import { parseOffset, rideSession, usage } from "./verbs";
 
 export async function runCli([verb, ...args]: string[]): Promise<Result> {
     const invalid = () => { throw new Error(usage.trimEnd()); };

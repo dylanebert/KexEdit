@@ -1,8 +1,9 @@
 import { lstatSync } from "node:fs";
 import { lstat, mkdir, readFile, realpath, rmdir } from "node:fs/promises";
-import { createConnection, createServer, type Socket } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { openSavedRide } from "./document";
-import { failure, message, mutates, type Result, rideSession } from "./verbs";
+import { failure, type Result } from "./request";
+import { rideSession } from "./verbs";
 
 /** Exclude other host and direct writers while this owner can commit changes. */
 export async function withRideWriter<T>(ride: string, run: (file: string) => Promise<T>): Promise<T> {
@@ -124,36 +125,4 @@ export async function hostRide(ride: string, target: string, view?: { noOpen: bo
         throw error;
     });
     stopClient?.end(JSON.stringify({ stdout: "" }));
-}
-
-export async function requestRide(target: string, verb: string, args: string[]): Promise<Result> {
-    let sent = false;
-    try {
-        return await new Promise<Result>((resolve, reject) => {
-            const socket = createConnection(target);
-            socket.setEncoding("utf8");
-            let response = "";
-            socket.on("connect", () => {
-                sent = true;
-                socket.end(JSON.stringify([verb, ...args]));
-            });
-            socket.on("data", chunk => { response += chunk; });
-            socket.on("error", reject);
-            socket.on("close", () => {
-                try {
-                    const result = JSON.parse(response);
-                    if (typeof result?.stdout !== "string" &&
-                        !((result?.code === 1 || result?.code === 2) && typeof result.error === "string")) {
-                        throw new Error("invalid host response");
-                    }
-                    resolve(result);
-                } catch {
-                    reject(new Error("lost host response"));
-                }
-            });
-        });
-    } catch (error) {
-        if (sent && mutates(verb)) throw new Error(`outcome_unknown: ${message(error)}; read the ride before editing again`);
-        throw error;
-    }
 }
