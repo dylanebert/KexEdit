@@ -27,6 +27,7 @@
 {"name":"absent stale delete","document":{},"ops":[{"p":["x"],"od":null}]}
 {"name":"bad list path before stale","document":{"x":[]},"ops":[{"p":["x",9007199254740992],"ld":null}]}
 {"name":"path diagnostic encoding","document":{},"ops":[{"p":["\ud800\n😀",-0,1e400,{"3":1,"2":2,"01":3}],"od":null}]}
+{"name":"path diagnostic member ordering","document":{},"ops":[{"p":[{"z":0,"01":1,"4294967295":2,"4294967294":3,"20":4,"2":5,"-0":6,"+1":7,"1e0":8,"0":9}],"od":null}]}
 {"name":"lone surrogate key and value","document":{"\ud800":"\udfff"},"ops":[{"p":["\ud800"],"od":"\udfff","oi":"\ud801"}]}
 {"name":"reserved names inside payload","document":{},"ops":[{"p":["x"],"oi":{"constructor":1,"__proto__":2}}]}
 {"name":"fractional index","document":[1],"ops":[{"p":[0.5],"ld":1}]}

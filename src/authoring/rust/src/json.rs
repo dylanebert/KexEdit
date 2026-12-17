@@ -76,6 +76,18 @@ impl Json {
     }
 }
 
+pub(crate) fn array_index(key: &[u16]) -> Option<u32> {
+    // ECMAScript lists canonical array indices first, excluding 2^32 - 1.
+    if key.is_empty() || (key.len() > 1 && key[0] == u16::from(b'0')) {
+        return None;
+    }
+    let index = key.iter().try_fold(0_u32, |index, &unit| {
+        let digit = unit.checked_sub(u16::from(b'0')).filter(|&d| d < 10)?;
+        index.checked_mul(10)?.checked_add(u32::from(digit))
+    })?;
+    (index != u32::MAX).then_some(index)
+}
+
 enum Frame {
     Array(Vec<Node>),
     Object {

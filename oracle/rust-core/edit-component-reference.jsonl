@@ -27,6 +27,7 @@
 {"name":"absent stale delete","error":"op 0: stale old value at [\"x\"]"}
 {"name":"bad list path before stale","error":"op 0: bad path [\"x\",9007199254740992]"}
 {"name":"path diagnostic encoding","error":"op 0: bad path [\"\\ud800\\n😀\",0,null,{\"2\":2,\"3\":1,\"01\":3}]"}
+{"name":"path diagnostic member ordering","error":"op 0: bad path [{\"0\":9,\"2\":5,\"20\":4,\"4294967294\":3,\"z\":0,\"01\":1,\"4294967295\":2,\"-0\":6,\"+1\":7,\"1e0\":8}]"}
 {"name":"lone surrogate key and value","value":["object",[[[55296],["string",[55297]]]]]}
 {"name":"reserved names inside payload","value":["object",[[[120],["object",[[[95,95,112,114,111,116,111,95,95],["number","4000000000000000"]],[[99,111,110,115,116,114,117,99,116,111,114],["number","3ff0000000000000"]]]]]]]}
 {"name":"fractional index","error":"op 0: bad path [0.5]"}

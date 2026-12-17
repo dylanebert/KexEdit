@@ -1,4 +1,4 @@
-use crate::{Json, Node, Value};
+use crate::{Json, Node, Value, json::array_index};
 use std::fmt::Write;
 
 /// Run decoded JSON0 components in order, without validating the resulting ride.
@@ -195,7 +195,7 @@ fn stringify(json: &Json, root: Node) -> String {
                     out.push('{');
                     pending.push(Char('}'));
                     let mut ordered: Vec<_> = entries.iter().collect();
-                    ordered.sort_by_cached_key(|(key, _)| array_key(key).unwrap_or(u32::MAX));
+                    ordered.sort_by_cached_key(|(key, _)| array_index(key).unwrap_or(u32::MAX));
                     for (i, (key, node)) in ordered.into_iter().enumerate().rev() {
                         pending.extend([Node(*node), Char(':'), Key(key)]);
                         if i != 0 {
@@ -207,15 +207,6 @@ fn stringify(json: &Json, root: Node) -> String {
         }
     }
     out
-}
-
-fn array_key(key: &[u16]) -> Option<u32> {
-    if key.len() > 1 && key[0] == u16::from(b'0') {
-        return None;
-    }
-    let n: u32 = String::from_utf16(key).ok()?.parse().ok()?;
-    // Rust also accepts a leading plus, unlike an ECMAScript array key.
-    (key.first() != Some(&u16::from(b'+')) && n != u32::MAX).then_some(n)
 }
 
 fn quote(out: &mut String, units: &[u16]) {
