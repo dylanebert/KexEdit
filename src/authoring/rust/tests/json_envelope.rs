@@ -31,23 +31,45 @@ fn encode(doc: &Json, node: Node) -> Wire {
 const CASES: &str = include_str!("../../../../oracle/rust-core/json-envelope-cases.jsonl");
 const REFERENCE: &str = include_str!("../../../../oracle/rust-core/json-envelope-reference.jsonl");
 
-#[test]
-fn matches_pinned_reader() {
+fn compare_pinned(generated: bool) {
     assert_eq!(CASES.lines().count(), REFERENCE.lines().count());
-    assert!(!CASES.is_empty());
+    let mut matched = 0;
+    let mut mismatches = Vec::new();
     for (case, expected) in CASES.lines().zip(REFERENCE.lines()) {
-        let (name, text): (String, String) = serde_json::from_str(case).unwrap();
+        let (name, input): (String, Wire) = serde_json::from_str(case).unwrap();
+        let text = match input {
+            Wire::String(text) if !generated => text,
+            Wire::Array(_) if generated => {
+                let (prefix, count, suffix): (String, usize, String) =
+                    serde_json::from_value(input).unwrap();
+                format!("{prefix}{}{suffix}", "0".repeat(count))
+            }
+            Wire::String(_) | Wire::Array(_) => continue,
+            _ => panic!("{name}: expected text or a zero-run recipe"),
+        };
+        matched += 1;
         let result = match parse_unique_json(&text) {
             Ok(doc) => json!(["ok", encode(&doc, doc.root())]),
             Err(ReadError::Malformed) => json!(["malformed"]),
             Err(ReadError::Duplicate { path, name }) => json!(["duplicate", path, name]),
         };
-        assert_eq!(
-            json!([name, result]),
-            serde_json::from_str::<Wire>(expected).unwrap(),
-            "{name}: {text:?}"
-        );
+        let actual = json!([name, result]);
+        if actual != serde_json::from_str::<Wire>(expected).unwrap() {
+            mismatches.push(format!("expected {expected}, got {actual}"));
+        }
     }
+    assert!(matched > 0);
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+#[test]
+fn matches_pinned_reader() {
+    compare_pinned(false);
+}
+
+#[test]
+fn long_significands_match_pin() {
+    compare_pinned(true);
 }
 
 #[test]

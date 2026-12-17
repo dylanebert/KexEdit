@@ -21,8 +21,9 @@ function encode(value: unknown): unknown {
 
 const cases = await Bun.file(new URL("./json-envelope-cases.jsonl", import.meta.url)).text();
 for (const line of cases.trimEnd().split("\n")) {
-    const [name, text] = JSON.parse(line) as [string, string];
+    const [name, input] = JSON.parse(line) as [string, string | [string, number, string]];
     if (process.argv[3] && process.argv[3] !== name) continue;
+    const text = typeof input === "string" ? input : input[0] + "0".repeat(input[1]) + input[2];
     class Diagnostic { constructor(readonly data: unknown) {} }
     let result;
     try {

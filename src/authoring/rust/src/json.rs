@@ -116,7 +116,7 @@ fn decode(text: &str) -> Result<Json, ReadError> {
                 {
                     i += 1;
                 }
-                Value::Number(text[start..i].parse().map_err(|_| ReadError::Malformed)?)
+                Value::Number(decode_number(&text[start..i]).map_err(|_| ReadError::Malformed)?)
             }
         };
         let node = Node(nodes.len());
@@ -132,6 +132,43 @@ fn decode(text: &str) -> Result<Json, ReadError> {
 
 fn space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\r' | b'\n')
+}
+
+// Rust's float parser bounds the explicit exponent before accounting for the
+// decimal point. Combine them first so large scales can cancel. Keep all digits
+// after the first nonzero digit: even a distant tail can break a rounding tie.
+fn decode_number(text: &str) -> Result<f64, std::num::ParseFloatError> {
+    let Some((mantissa, exponent)) = text.split_once(['e', 'E']) else {
+        return text.parse();
+    };
+    let negative = mantissa.starts_with('-');
+    let mantissa = mantissa.trim_start_matches('-');
+    let signed = |value: f64| if negative { -value } else { value };
+    let Some(first) = mantissa.find(|c| matches!(c, '1'..='9')) else {
+        return Ok(signed(0.0));
+    };
+    let point = mantissa.find('.').unwrap_or(mantissa.len());
+    let shift = point as i128 - first as i128 - i128::from(first < point);
+    // An exponent outside i128 is too large for any input length to cancel.
+    let exponent = exponent.parse::<i128>().unwrap_or_else(|_| {
+        if exponent.starts_with('-') {
+            i128::MIN
+        } else {
+            i128::MAX
+        }
+    });
+    let scale = exponent.saturating_add(shift);
+    if scale > 308 {
+        return Ok(signed(f64::INFINITY));
+    }
+    if scale < -324 {
+        return Ok(signed(0.0));
+    }
+    let (leading, tail) = mantissa[first..].split_at(1);
+    let (before, after) = tail.split_once('.').unwrap_or((tail, ""));
+    format!("{leading}.{before}{after}e{scale}")
+        .parse()
+        .map(signed)
 }
 
 // Only called on syntax-checked text; decode escapes as individual UTF-16 units.
