@@ -5,4 +5,5 @@ edition = "2024"
 publish = false
 
 [dependencies]
+ryu-js = "1.0.4"
 serde_json = { version = "1", features = ["raw_value"] }
