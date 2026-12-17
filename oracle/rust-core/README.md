@@ -1,18 +1,30 @@
 # Rust core qualification
 
-Reference: `bcadf86277e53c6a4e93072bcd96c33810129f5c`. No implementation source or dependency changes are needed. This corpus does not exercise a Rust port, a browser or a GPU.
+Reference: `bcadf86277e53c6a4e93072bcd96c33810129f5c`. The pinned corpus below does not require the Rust toolchain or exercise a browser or GPU. Run the separate release policy checks to qualify the Rust port.
 
-From the repository root, run in this order:
+From the repository root, run in this order. To reproduce the original reference-only result, run from the pinned revision.
 
 ```sh
-git diff --exit-code bcadf86277e53c6a4e93072bcd96c33810129f5c -- \
-  src package.json bun.lock bunfig.toml tests/preload.ts
 timeout 10s bun test oracle/rust-core/perturb.test.ts
 timeout 60s bun test oracle/rust-core src/authoring src/trajectory src/path \
   src/presentation.test.ts --path-ignore-patterns '**/*.gpu.test.ts'
 ```
 
 The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. The adapter corpus checks both RK4 convergence and [absolute endpoint bounds](convergence.md) on unpacked resolved-march boundaries. Pinned source-side smoke thresholds do not become cross-target tolerances.
+
+## Release default policies
+
+From the repository root, with Rust and the `wasm32-unknown-unknown` target installed:
+
+```sh
+timeout 10s bun test ./oracle/rust-core/policy-targets.check.ts -t 'accepted-input perturbation'
+timeout 60s bun test ./oracle/rust-core/policy-targets.check.ts \
+  ./tests/driven-policy/reference.test.ts ./oracle/rust-core/execution.test.ts
+```
+
+Both release producers call the same Rust default policy. Bun calls the native shared library via FFI and instantiates the standalone test WASM module. Build, load and execution failures fail the oracle; neither target can fall back to TypeScript. The oracle compares the unpacked accepted inputs and states, verdict, refusal and diagnostic against the analytic and pinned [motion policy fixtures](../../tests/driven-policy/README.md), including the adjacent binary64 cases below, at and above the Coulomb threshold. The perturbation changes one accepted acceleration, not the verdict, and must report the target, tick and field.
+
+The capacity check exercises the shipped browser module's shared-memory allocation in Bun: exact fit at 256 MiB and refusal of one additional pose slot. The policy test feature is not enabled in that module. These checks do not qualify browser rendering, document parsing or packed publication from the Rust policy.
 
 ## Reusing the cases
 

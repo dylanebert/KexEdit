@@ -8,6 +8,9 @@ mod wasm;
 #[cfg(feature = "policy-test")]
 pub mod policy;
 
+#[cfg(feature = "policy-test")]
+mod policy_test;
+
 use libm::{cos, sin, sqrt};
 
 type Vec3 = [f64; 3];

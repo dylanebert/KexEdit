@@ -1,20 +1,19 @@
-# Native motion policy checks
+# Motion policy fixtures
 
 From the repository root:
 
 ```sh
 timeout 5s bun test tests/driven-policy/reference.test.ts
-timeout 20s bun test ./tests/driven-policy/native.check.ts ./tests/driven-policy/reference.test.ts \
-  ./oracle/rust-core/policy.test.ts ./oracle/rust-core/documents.test.ts ./src/trajectory/policies.test.ts
+timeout 60s bun test ./oracle/rust-core/policy-targets.check.ts ./tests/driven-policy/reference.test.ts \
+  ./oracle/rust-core/execution.test.ts
 ```
 
-The reference and native checks share independent fixtures for accepted inputs
-and states, including straight motion, helices and force-driven circular arcs.
-They also compare exact force refusals and geometry diagnostics. The reference
-check reads the unpacked TypeScript history; the native check builds a release
-example with `policy-test`. The production WASM build does not enable that feature.
-The pinned document oracle checks that nonfinite refusal payloads are evaluation
-errors, not serialized physical verdicts.
+The reference and release target checks share independent fixtures for accepted
+inputs and states, including straight motion, helices and force-driven circular
+arcs. They also compare exact force refusals and geometry diagnostics. The
+reference check reads the unpacked TypeScript history; the release oracle loads
+only Rust producers. The pinned document oracle checks that nonfinite refusal
+payloads are evaluation errors, not serialized physical verdicts.
 
 For the target-capture negative control, temporarily set the acceleration to zero
 on intent index 1 in `src/trajectory/policies.ts:driven` when the gap would require
@@ -27,7 +26,7 @@ For the force negative control, temporarily report `tick + 1` in the Rust
 force refusal and run:
 
 ```sh
-timeout 5s bun test ./tests/driven-policy/native.check.ts -t 'force refusal after accepted prefix'
+timeout 10s bun test ./oracle/rust-core/policy-targets.check.ts -t 'force refusal after accepted prefix'
 ```
 
 It must fail at `refusal.tick` with `expected 1, got 2`. Restore the tick before
@@ -53,7 +52,7 @@ at its adjacent binary64 friction values. The lower neighbor must still
 advance with positive speed. Run those cases alone with:
 
 ```sh
-timeout 5s bun test ./tests/driven-policy/native.check.ts ./tests/driven-policy/reference.test.ts -t 'Coulomb threshold'
+timeout 10s bun test ./oracle/rust-core/policy-targets.check.ts ./tests/driven-policy/reference.test.ts -t 'Coulomb threshold'
 ```
 
 This pins a host result, not a guarantee that every JavaScript engine rounds
