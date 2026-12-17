@@ -157,6 +157,29 @@ format and checks field bits and both resaves, and checks the shared writer
 against the v5 corpus. These checks cover the native test profile, not release
 WASM or motion resolution. Production callers still use the existing path.
 
+## Release sampled v6 documents
+
+With `wasm32-unknown-unknown` installed, run from the repository root:
+
+```sh
+timeout 10s bun test ./oracle/rust-core/v6-targets.check.ts -t 'reply perturbation'
+timeout 60s bun test ./oracle/rust-core/v6-targets.check.ts
+```
+
+The first check replaces the first speed region's equal limit vector with a
+scalar in each target's decoded reply. It also changes the vector's opening
+byte in the stamped output. The comparator must name the target and
+`fields.lanes.speed.0.accelerationLimit` or `.kex byte offset 1332`.
+
+The corpus sends the original UTF-8 text through native stdin and standalone
+WASM linear memory. The host parses fixture rows and reply headers only. Each
+accepted reply must match the pinned fields by binary64 bits and both canonical
+outputs byte for byte. Each target reopens its own raw bytes in both formats
+and repeats those comparisons. Rejections match the pinned UTF-16 diagnostics,
+including unsafe ticks, the maximum safe declared length, and a sample count
+that would match the actual array length if truncated to 32 bits. These checks
+do not exercise motion resolution or production callers.
+
 ## Native prescription regions
 
 `region-cases.ts` supplies normalized lanes directly, without document parsing or

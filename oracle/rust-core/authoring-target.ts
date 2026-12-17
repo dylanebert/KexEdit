@@ -6,7 +6,7 @@ export const utf8 = new TextDecoder("utf-8", { fatal: true });
 export const targets = ["native", "wasm"] as const;
 export type Run = (id: string, bytes: Uint8Array) => Uint8Array;
 
-export async function load(target: typeof targets[number], operation: "decode_envelope" | "roundtrip_v5"): Promise<Run> {
+export async function load(target: typeof targets[number], operation: "decode_envelope" | "roundtrip_v5" | "roundtrip_v6"): Promise<Run> {
     const wasm = target === "wasm";
     const build = Bun.spawnSync(["cargo", "build", "--locked", "--release", "--target-dir", "target",
         ...(wasm ? ["--lib", "--target", wasmTarget] : ["--bin", "kexedit-envelope-oracle"])],
@@ -14,7 +14,7 @@ export async function load(target: typeof targets[number], operation: "decode_en
     check(target, "release authoring build exit code", build.exitCode, 0);
     if (!wasm) return (id, bytes) => {
         const result = Bun.spawnSync([`${crate}/target/release/kexedit-envelope-oracle`,
-            ...(operation === "roundtrip_v5" ? [operation] : [])], { stdin: bytes });
+            ...(operation === "decode_envelope" ? [] : [operation])], { stdin: bytes });
         if (result.exitCode !== 0) throw new Error(`${id}: native oracle exited ${result.exitCode}: ${utf8.decode(result.stderr)}`);
         return result.stdout;
     };

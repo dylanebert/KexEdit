@@ -1,9 +1,15 @@
 mod lane_fields;
+mod sampled_fields;
 mod v5;
+mod v6;
 mod wire;
 
 pub fn qualify_v5(source: &[u8]) -> Vec<u8> {
     v5::qualify(std::str::from_utf8(source).unwrap())
+}
+
+pub fn qualify_v6(source: &[u8]) -> Vec<u8> {
+    v6::qualify(std::str::from_utf8(source).unwrap())
 }
 
 pub fn decode(source: &[u8]) -> Vec<u8> {
@@ -36,6 +42,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     extern "C" fn roundtrip_v5() -> u64 {
         run(super::qualify_v5)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn roundtrip_v6() -> u64 {
+        run(super::qualify_v6)
     }
 
     fn run(operation: fn(&[u8]) -> Vec<u8>) -> u64 {

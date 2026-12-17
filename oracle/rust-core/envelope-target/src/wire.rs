@@ -1,6 +1,24 @@
 use kexedit_authoring::{FileRevision, Json, MotionVersion, Node, Value, read_ride_envelope};
 use serde_json::{Value as Wire, json};
 
+pub fn saved(fields: Wire, kex: &str, ride: &str) -> Vec<u8> {
+    // Frame the metadata on one line; append the writer's bytes unchanged.
+    let mut reply = header(json!(["ok", fields, kex.len(), ride.len()]));
+    reply.extend_from_slice(kex.as_bytes());
+    reply.extend_from_slice(ride.as_bytes());
+    reply
+}
+
+pub fn error(units: impl AsRef<[u16]>) -> Vec<u8> {
+    header(json!(["error", units.as_ref()]))
+}
+
+fn header(fields: Wire) -> Vec<u8> {
+    let mut reply = serde_json::to_vec(&fields).unwrap();
+    reply.push(b'\n');
+    reply
+}
+
 pub fn encode(doc: &Json, node: Node) -> Wire {
     match doc.get(node) {
         Value::Null => Wire::Null,

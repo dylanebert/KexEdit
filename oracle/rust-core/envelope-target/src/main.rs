@@ -6,6 +6,7 @@ fn main() -> io::Result<()> {
     let reply = match std::env::args().nth(1).as_deref() {
         None => kexedit_envelope_oracle::decode(&source),
         Some("roundtrip_v5") => kexedit_envelope_oracle::qualify_v5(&source),
+        Some("roundtrip_v6") => kexedit_envelope_oracle::qualify_v6(&source),
         Some(_) => return Err(io::ErrorKind::InvalidInput.into()),
     };
     io::stdout().write_all(&reply)
