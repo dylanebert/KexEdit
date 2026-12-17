@@ -12,6 +12,29 @@ timeout 60s bun test oracle/rust-core src/authoring src/trajectory src/path \
 
 The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. The adapter corpus checks both RK4 convergence and [absolute endpoint bounds](convergence.md) on unpacked resolved-march boundaries. Pinned source-side smoke thresholds do not become cross-target tolerances.
 
+## Native unique JSON reader
+
+`json-envelope-reference.jsonl` records decoded values and duplicate or malformed
+outcomes from the pin. Numbers are compared by binary64 bits and strings by
+UTF-16 units. The value comparison sorts object members; duplicate cases check
+which member wins in source order, and a separate Rust assertion checks stored
+entry order.
+
+To recapture, extract `src/authoring/json-members.ts` from the pin into a
+temporary file and pass its path to `bun oracle/rust-core/capture-json-envelope.ts`.
+For the precedence control, move the `let value` declaration and entire
+`JSON.parse` try/catch block in a temporary copy of that file to just before
+`return value`. Within 5 seconds, capture only `syntax-before-duplicate` by
+passing it after the mutated file path. Comparing that line to the fixture must
+fail: the mutation reports duplicate `root.x` instead of malformed JSON.
+
+```sh
+timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml --test json_envelope
+```
+
+This checks the reader before file revision or motion version dispatch. It
+neither runs WASM nor changes which decoder production consumers use.
+
 ## Native prescription regions
 
 `region-cases.ts` supplies normalized lanes directly, without document parsing or
