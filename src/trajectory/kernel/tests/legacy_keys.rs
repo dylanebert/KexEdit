@@ -1,6 +1,9 @@
 #![cfg(feature = "policy-test")]
 
-use kexedit_trajectory_kernel::legacy_keys::{Ease, Pin, Sampler, SamplingKey};
+#[path = "../../../authoring/legacy_keys.rs"]
+mod legacy_keys;
+
+use legacy_keys::{Ease, Pin, Sampler, SamplingKey};
 
 const CASES: &str = include_str!("../../../../oracle/rust-core/legacy-key-cases.tsv");
 const REFERENCE: &str = include_str!("../../../../oracle/rust-core/legacy-key-reference.tsv");

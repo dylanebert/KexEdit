@@ -17,6 +17,10 @@ pins	7	5.41015625
 pins	8	12
 pins	9	12.84765625
 pins	10	16
+consecutive pinned keys	3	6.5625
+consecutive pinned keys	4	16
+consecutive pinned keys	6	-0
+consecutive pinned keys	7	12.5625
 opposite extremes	2	0
 pinned overflow	1	target tick 1: nonfinite prescribed speed
 pinned overflow	2	-1.7976931348623157e+308
