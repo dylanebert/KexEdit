@@ -9,6 +9,13 @@ description = "Resolved-input march and shared-memory WASM kernels"
 crate-type = ["rlib", "cdylib"]
 path = "lib.rs"
 
+[features]
+policy-test = []
+
+[[example]]
+name = "driven_trace"
+required-features = ["policy-test"]
+
 [dependencies]
 libm = "=0.2.16"
 

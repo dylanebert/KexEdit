@@ -5,6 +5,9 @@
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
+#[cfg(feature = "policy-test")]
+pub mod policy;
+
 use libm::{cos, sin, sqrt};
 
 type Vec3 = [f64; 3];
