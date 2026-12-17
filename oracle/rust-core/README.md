@@ -337,6 +337,29 @@ checks its schema, file revision, exact authored fields, and both resaves. It
 also runs the existing v5 and v6 writer corpora. This covers native tests only,
 not release targets, motion evaluation, or production callers.
 
+## Release legacy v1–v4 documents
+
+With `wasm32-unknown-unknown` installed, run from the repository root:
+
+```sh
+timeout 10s bun test ./oracle/rust-core/legacy-document-targets.check.ts -t 'reply perturbation'
+timeout 60s bun test ./oracle/rust-core/legacy-document-targets.check.ts
+```
+
+The focused check changes the legal end key's signed-zero field and one byte
+in each of the target's two outputs. It requires the target and field path or
+zero-based byte offset (497 for `.kex`, 485 for `.ride.json`). To check for a
+WASM-only regression, normalize zero key values in the legacy span writer
+only on WASM, in a separate source tree and `CARGO_TARGET_DIR`. The native
+check should pass and WASM should fail at `.kex` offset 497.
+
+The corpus sends the original v1–v4 text through native stdin and WASM linear
+memory. The host decodes fixture rows and reply headers, not ride documents;
+it forwards each writer's bytes unchanged to the same target to reopen. Each
+accepted case and both reopens must match the pinned authored fields and both
+canonical outputs. Rejected cases must match the pinned UTF-16 diagnostics.
+This checks document compatibility, not editing, solving, or production callers.
+
 ## Native legacy key sampling
 
 The [legacy key corpus](legacy-keys.md) compares the decoded-key sampler with

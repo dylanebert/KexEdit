@@ -1,8 +1,14 @@
 mod lane_fields;
+mod legacy;
+mod legacy_fields;
 mod sampled_fields;
 mod v5;
 mod v6;
 mod wire;
+
+pub fn qualify_legacy(source: &[u8]) -> Vec<u8> {
+    legacy::qualify(std::str::from_utf8(source).unwrap())
+}
 
 pub fn qualify_v5(source: &[u8]) -> Vec<u8> {
     v5::qualify(std::str::from_utf8(source).unwrap())
@@ -37,6 +43,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     extern "C" fn decode_envelope() -> u64 {
         run(super::decode)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn roundtrip_legacy() -> u64 {
+        run(super::qualify_legacy)
     }
 
     #[unsafe(no_mangle)]

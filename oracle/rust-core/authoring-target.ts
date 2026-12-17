@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { check } from "./compare";
 
 const crate = `${import.meta.dir}/envelope-target`;
@@ -6,19 +7,22 @@ export const utf8 = new TextDecoder("utf-8", { fatal: true });
 export const targets = ["native", "wasm"] as const;
 export type Run = (id: string, bytes: Uint8Array) => Uint8Array;
 
-export async function load(target: typeof targets[number], operation: "decode_envelope" | "roundtrip_v5" | "roundtrip_v6"): Promise<Run> {
+type Operation = "decode_envelope" | "roundtrip_legacy" | "roundtrip_v5" | "roundtrip_v6";
+
+export async function load(target: typeof targets[number], operation: Operation): Promise<Run> {
     const wasm = target === "wasm";
-    const build = Bun.spawnSync(["cargo", "build", "--locked", "--release", "--target-dir", "target",
+    const outputDir = process.env.CARGO_TARGET_DIR ? resolve(process.env.CARGO_TARGET_DIR) : `${crate}/target`;
+    const build = Bun.spawnSync(["cargo", "build", "--locked", "--release", "--target-dir", outputDir,
         ...(wasm ? ["--lib", "--target", wasmTarget] : ["--bin", "kexedit-envelope-oracle"])],
     { cwd: crate, stdout: "inherit", stderr: "inherit" });
     check(target, "release authoring build exit code", build.exitCode, 0);
     if (!wasm) return (id, bytes) => {
-        const result = Bun.spawnSync([`${crate}/target/release/kexedit-envelope-oracle`,
+        const result = Bun.spawnSync([`${outputDir}/release/kexedit-envelope-oracle`,
             ...(operation === "decode_envelope" ? [] : [operation])], { stdin: bytes });
         if (result.exitCode !== 0) throw new Error(`${id}: native oracle exited ${result.exitCode}: ${utf8.decode(result.stderr)}`);
         return result.stdout;
     };
-    const module = await Bun.file(`${crate}/target/${wasmTarget}/release/kexedit_envelope_oracle.wasm`).arrayBuffer();
+    const module = await Bun.file(`${outputDir}/${wasmTarget}/release/kexedit_envelope_oracle.wasm`).arrayBuffer();
     const { instance } = await WebAssembly.instantiate(module);
     const { memory, prepare_input, [operation]: run } = instance.exports as {
         memory: WebAssembly.Memory;
