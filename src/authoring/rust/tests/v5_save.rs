@@ -1,4 +1,8 @@
-mod support;
+#[path = "../../../../oracle/rust-core/envelope-target/src/lane_fields.rs"]
+mod lane_fields;
+
+use serde_json::Value;
+type Reference = (String, String, String, String, Value);
 
 use kexedit_authoring::{
     FileRevision, LaneDocument, MotionVersion, read_lane_document, read_ride_envelope,
@@ -31,7 +35,7 @@ fn read(case: &str, text: &str) -> (FileRevision, LaneDocument) {
 
 #[test]
 fn signed_zero_bytes() {
-    let (name, text, kex, _): (String, String, String, String) =
+    let (name, text, kex, _, _): Reference =
         serde_json::from_str(REFERENCE.lines().next().unwrap()).unwrap();
     assert_bytes(
         &name,
@@ -43,10 +47,9 @@ fn signed_zero_bytes() {
 #[test]
 fn canonical_v5_matches_pin_and_reopens() {
     for line in REFERENCE.lines() {
-        let (name, text, kex, ride): (String, String, String, String) =
-            serde_json::from_str(line).unwrap();
+        let (name, text, kex, ride, original): Reference = serde_json::from_str(line).unwrap();
         let (_, doc) = read(&name, &text);
-        let original = support::encode(&doc);
+        assert_eq!(lane_fields::encode(&doc), original, "{name}: fields");
         let formats = [
             (FileRevision::Stamped, &kex),
             (FileRevision::Unmarked, &ride),
@@ -58,7 +61,7 @@ fn canonical_v5_matches_pin_and_reopens() {
             let (stamp, reopened) = read(&case, &output);
             assert_eq!(stamp, revision, "{case}: reopened revision");
             assert_eq!(
-                support::encode(&reopened),
+                lane_fields::encode(&reopened),
                 original,
                 "{case}: reopened fields"
             );

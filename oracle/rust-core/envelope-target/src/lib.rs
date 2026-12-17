@@ -1,4 +1,10 @@
+mod lane_fields;
+mod v5;
 mod wire;
+
+pub fn qualify_v5(source: &[u8]) -> Vec<u8> {
+    v5::qualify(std::str::from_utf8(source).unwrap())
+}
 
 pub fn decode(source: &[u8]) -> Vec<u8> {
     serde_json::to_vec(&wire::envelope(std::str::from_utf8(source).unwrap())).unwrap()
@@ -24,8 +30,17 @@ mod wasm {
 
     #[unsafe(no_mangle)]
     extern "C" fn decode_envelope() -> u64 {
+        run(super::decode)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn roundtrip_v5() -> u64 {
+        run(super::qualify_v5)
+    }
+
+    fn run(operation: fn(&[u8]) -> Vec<u8>) -> u64 {
         BUFFER.with_borrow_mut(|bytes| {
-            *bytes = super::decode(bytes);
+            *bytes = operation(bytes);
             ((bytes.len() as u64) << 32) | u64::from(bytes.as_ptr() as u32)
         })
     }

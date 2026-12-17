@@ -1,4 +1,5 @@
-mod support;
+#[path = "../../../../oracle/rust-core/envelope-target/src/lane_fields.rs"]
+mod lane_fields;
 
 use kexedit_authoring::{MotionVersion, read_lane_document, read_ride_envelope};
 use serde_json::{Value, json};
@@ -29,7 +30,7 @@ fn compare_pinned(only: Option<&str>) {
         let envelope = read_ride_envelope(&text).unwrap_or_else(|err| panic!("{name}: {err:?}"));
         assert_eq!(envelope.version, MotionVersion::V5, "{name}");
         let actual = match read_lane_document(&envelope.fields) {
-            Ok(doc) => json!(["ok", support::encode(&doc)]),
+            Ok(doc) => json!(["ok", lane_fields::encode(&doc)]),
             Err(err) => json!(["error", err.diagnostic()]),
         };
         assert!(

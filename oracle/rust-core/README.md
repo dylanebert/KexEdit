@@ -88,6 +88,33 @@ the document, and neither target falls back to a host decoder. The oracle
 ends at schema selection; it does not qualify validation, canonical output,
 or editing, and production callers still use the existing decoder.
 
+## Release editable v5 documents
+
+With `wasm32-unknown-unknown` installed, run from the repository root:
+
+```sh
+timeout 10s bun test ./oracle/rust-core/v5-targets.check.ts -t 'reply perturbation'
+timeout 60s bun test ./oracle/rust-core/v5-targets.check.ts
+```
+
+The first check changes a validated signed-zero field and a canonical `.kex`
+byte in each target's reply. The comparator must name the target and the field
+or first differing byte offset. The full corpus checks the common-state and
+lane-document cases, the numeric save fixture, and both first-drop file forms.
+Each accepted document is compared against pinned fields and both canonical
+outputs. Each target reopens its own output in both formats and repeats the
+comparisons. Rejections must match the pinned UTF-16 diagnostic exactly.
+
+Native reads the original UTF-8 bytes from stdin; standalone WASM reads them
+from linear memory. The driver decodes fixture rows and reply metadata, but
+neither parses the ride nor formats either output. Both writers' bytes follow
+the reply header unchanged. The oracle does not exercise production callers,
+other schemas, editing, or solving.
+
+To recapture `v5-save-reference.jsonl`, run
+`bun oracle/rust-core/capture-v5-save.ts /absolute/pin` with the reference
+revision above and its dependencies installed. Do not capture from the candidate.
+
 ## Native prescription regions
 
 `region-cases.ts` supplies normalized lanes directly, without document parsing or
