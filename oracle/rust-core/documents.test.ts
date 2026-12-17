@@ -145,6 +145,31 @@ test("solve reports the first tied noninitial extremum and exact evaluation diag
         stderr: "evaluation error: normal discriminant: nonfinite refusal values (need 0, have -Infinity)\n" });
 }), 2_000);
 
+test("saved force rides serialize finite refusal but reject a nonfinite lateral payload", () => temporary(file => {
+    const doc = JSON.parse(text(legacy("straight")));
+    doc.constants = { g: 8, heartToCom: 1, mass: 1, friction: 0, drag: 0 };
+    doc.initial.speed = 8;
+    doc.spans[0].target[0].value = 8;
+    // D = 64 - 32(n-1). At n=4, refusal is finite and no row is accepted.
+    doc.spans[0].normal[0].value = 4;
+    writeFileSync(file, JSON.stringify(doc));
+    const result = run("solve", file);
+    check("finite-refusal", "solve.status", [result.code, result.stderr], [0, ""]);
+    const range = (value: number) => ({ min: { value, tick: 0 }, max: { value, tick: 0 } });
+    check("finite-refusal", "solve.stdout", JSON.parse(result.stdout), {
+        length: 100, endReason: "unsatisfiable", endTick: 0,
+        refusal: { reason: "unsatisfiable", lane: "forces", tick: 0, quantity: "normal discriminant", need: 0, have: -32 },
+        endpoint: { position: [0, 0, 0], rotation: [0, 0, 0, 1], speed: 8, distance: 0, omega: [0, 0, 0], a: 0 },
+        extremes: { height: range(0), speed: range(8), normal: range(1), lateral: range(0) },
+    });
+    // Infinite discriminant and numerator yield NaN pitch, not a normal verdict.
+    doc.constants.heartToCom = 1e308;
+    doc.spans[0].normal[0].value = -2e307;
+    writeFileSync(file, JSON.stringify(doc));
+    check("lateral-overflow", "solve", run("solve", file), { code: 2, stdout: "",
+        stderr: "evaluation error: lateral denominator × speed: nonfinite refusal values (need 0, have NaN)\n" });
+}), 2_000);
+
 test("observe distinguishes a query refusal, an evaluation failure and uncovered data", () => temporary(file => {
     const id = "observe-streams";
     const straight = JSON.parse(text(legacy("straight")));

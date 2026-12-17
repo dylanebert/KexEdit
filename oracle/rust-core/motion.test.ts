@@ -110,6 +110,42 @@ test("observation uses the ending row at a knot on a truncated prefix", () => {
     check(id, "unsolved tick", observeTrajectory(trajectory)(3), null);
 });
 
+test("reversal walks total travel rather than net displacement", () => {
+    const id = "reversing-path";
+    // Brake from 2 m/s to rest in one second (1 m forward), then
+    // accelerate backward for a second and cruise backward for another.
+    const drive = (target: number): Intent => ({ ...hold(target), energy: { kind: "driven", target, accel: 2 } });
+    const { trajectory, ride, refusal } = evaluateRide(source(2, drive(0), drive(-2), drive(-2)));
+    check(id, "refusal", refusal, undefined);
+    for (const [kind, path] of [["resample", resample(trajectory)], ["published", ride!.path().path]] as const) {
+        check(id, `${kind}.header`, path.header, pathHeader(4, 9));
+        for (let i = 0; i < 9; i++) {
+            const s = i / 2, signed = s <= 1 ? s : 2 - s;
+            const { position, rotation } = poseAt(path, i);
+            check(id, `${kind}.poses.${i}.position`, position, pos(signed));
+            quaternion(id, `${kind}.poses.${i}.rotation`, rotation, identity);
+        }
+    }
+});
+
+test("displaced observation recovers changing speed and rebases body rate by station speed", () => {
+    const id = "accelerating-observation";
+    const intent: Intent = { ...hold(4, 1), energy: { kind: "driven", target: 4, accel: 2 } };
+    const { trajectory } = evaluateRide(source(2, intent));
+    // v(t)=2+2t, s(t)=2t+t². Query from the initial row at t=1/2's
+    // station, 5/4 m ahead. There v=3 (not the linear-in-distance
+    // result 17/6), roll is 1/2 rad and the rate rebases by 2/3.
+    const observation = observeTrajectory(trajectory, 1.25)(0)!;
+    check(id, "shape", Object.keys(observation).sort(), ["lateral", "longitudinal", "normal", "rollRadPerSecond", "speedMps"]);
+    check(id, "speedMps", observation.speedMps, 2);
+    check(id, "longitudinal", observation.longitudinal, 0.25);
+    // The input/state lanes used here pack exactly. All station, speed,
+    // rotation and projection arithmetic is on unit scale with no small
+    // divisors. Allow 2^-42 for the f64 operations and trig.
+    for (const [field, value] of [["normal", Math.cos(0.5)], ["lateral", -Math.sin(0.5)], ["rollRadPerSecond", 2 / 3]] as const)
+        compare(id, field, observation[field], { kind: "scalar", value, bound: 2 ** -42 });
+});
+
 test("source validation distinguishes policy packing from publication", () => {
     const straight = source(1, hold(1));
     for (const length of [0, -1, 1.5, 2]) check("source-length", String(length), diagnostic(() => evaluateRide({ ...straight, length })),

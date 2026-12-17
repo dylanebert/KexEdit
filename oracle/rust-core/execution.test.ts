@@ -69,6 +69,12 @@ test("direct edit append fits exactly", () => {
     check("exact-append", "count", ride.trajectory().header.count, 8);
     ride.pass();
     check("exact-append", "path length", ride.path().path.header.length, 7);
+    if (!pinnedAdapter) {
+        const trajectory = ride.trajectory();
+        check("exact-append", "trajectory.header", { count: trajectory.header.count, endTick: trajectory.header.endTick, endReason: trajectory.header.endReason },
+            { count: 8, endTick: 7, endReason: "complete" });
+        check("exact-append", "reader diagnostic", diagnostic(() => readTrajectory(trajectory)), null);
+    }
 });
 
 test.skipIf(!pinnedAdapter)("reference append discrepancy: published count and endTick disagree", () => {

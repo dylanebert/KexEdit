@@ -12,7 +12,7 @@ timeout 60s bun test oracle/rust-core src/authoring src/trajectory src/path \
   src/presentation.test.ts --path-ignore-patterns '**/*.gpu.test.ts'
 ```
 
-The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. It also exercises pinned source tests, including the independent RK4 convergence fixture; source-side smoke thresholds do not become cross-target tolerances.
+The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. The adapter corpus includes an independent RK4 convergence check on unpacked resolved-march boundaries. Pinned source-side smoke thresholds do not become cross-target tolerances.
 
 ## Reusing the cases
 
@@ -25,16 +25,21 @@ The first test run proves the comparisons reject a wrong refusal tick, lost sign
 | Inventory area | Adapter corpus | Additional pinned evidence in the wider run |
 |---|---|---|
 | Documents and verbs | Canonical versions 1–6, decoded duplicates, safe-integer limit, f32 validation, file edit/undo bytes and stale batch atomicity | Other malformed shapes and lane coverage, list/root ops, file/host agreement and failed writes |
-| Sampling and verdicts | Seam matrix, both range ends, signed zero, free and driven, scalar and vector limits, exact endpoint and earliest tied extrema, nonfinite failure streams | Other shapes, edits, extrema and legacy CLI solve dispatch |
-| Policies and motion | Force floor/discriminant boundaries, lateral overflow branch, geometry cruise guard, stalled/unsatisfiable prefixes, both marches on a driven ramp, free-work balance, analytic circle, helix, quarter-roll | Loss and COM variants, reversal, long prefixes, independent convergence |
-| Packed publication and edits | Exact fit/one-over ticks and poses, pinned memory ceiling, initial-only vs zero-travel publication, failed pass retains front, shrinking dirty range, fresh byte equality | Reader errors, reserved lanes, restart on long multi-chunk input and exact chunk boundary |
-| Spatial queries | Stationary end ownership, quarter-roll and helix knots/frames, helix chord allowance, final short placement interval, singleton wheelbase, truncated observation knot and stream classes | Interior cusp, quaternion sign flips, backing placement, displaced changing-speed observation |
+| Sampling and verdicts | Seam matrix, both range ends, signed zero, free and driven, scalar and vector limits, exact endpoint and earliest tied extrema, finite physical refusal and nonfinite discriminant/lateral failure streams through saved rides | Other shapes, edits, extrema and legacy CLI solve dispatch |
+| Policies and motion | Force floor/discriminant boundaries, lateral overflow branch, geometry cruise guard, stalled/unsatisfiable prefixes, both marches on a driven ramp, free-work balance, analytic circle, helix, quarter-roll, independent RK4 convergence | Loss and COM variants, long prefixes |
+| Packed publication and edits | Exact fit/one-over ticks and poses, accepted append with readable metadata on alternate targets, pinned memory ceiling, initial-only vs zero-travel publication, failed pass retains front, shrinking dirty range, fresh byte equality | Other reader errors, reserved lanes, restart on long multi-chunk input and exact chunk boundary |
+| Spatial queries | Stationary end ownership, reversing resampling, quarter-roll and helix knots/frames, helix chord allowance, final short placement interval, singleton wheelbase, truncated observation knot, changing-speed displaced observation, and stream classes | Interior cusp, quaternion sign flips, backing placement |
 
 The right column is executable reference evidence, not a set of adapter cases. A future slice that depends on one of those contracts must route that assertion through its adapter before claiming portable coverage.
 
 ### Reference discrepancies
 
-- Direct `editInputs` can append to an exact fit and successfully publish the path, but it does not advance `endTick`. A seven-intent result has `count: 8, endTick: 6` and `readTrajectory` rejects it. The corpus checks append acceptance and path length; the invalid header is a pin-only characterization, not a target expectation. A port must explicitly settle append metadata before claiming that slice.
-- The lateral denominator cannot vanish in finite exact arithmetic after a nonzero speed passes the force floor and the discriminant is nonnegative: `v * across = |v| * (|v| + sqrt(D)) / 2`. The isolated reachable case uses finite inputs that overflow intermediates, producing a NaN `have` at the motion boundary. That is not a finite refusal payload and must not be serialized as a normal CLI verdict.
+- Direct `editInputs` at the pin appends to an exact fit without advancing `endTick`. The pinned reader rejects the resulting `count: 8, endTick: 6` header. Alternate targets must publish `count: 8, endTick: 7` and pass `readTrajectory`, which requires `endTick === count - 1`. To reproduce the negative control, explicitly select the stale reference as an alternate adapter:
 
-Qualification run on Linux x86_64, Bun 1.4.5: 8 perturbation tests passed in 62 ms; 291 headless tests (37 corpus tests including perturbations) passed in 22.68 s. Pre-land was not run. Independent review of the comparison and remaining coverage is separate from this run.
+  ```sh
+  KEX_ORACLE_ADAPTER="$PWD/oracle/rust-core/reference.ts" \
+    timeout 10s bun test oracle/rust-core/execution.test.ts -t 'direct edit append fits exactly'
+  ```
+
+  This must fail with `exact-append trajectory.header.endTick: expected 7, got 6`.
+- The lateral denominator cannot vanish in finite exact arithmetic after a nonzero speed passes the force floor and the discriminant is nonnegative: `v * across = |v| * (|v| + sqrt(D)) / 2`. The isolated reachable case uses finite inputs that overflow intermediates, producing a NaN `have` at the motion boundary. That is not a finite refusal payload and must not be serialized as a normal CLI verdict.
