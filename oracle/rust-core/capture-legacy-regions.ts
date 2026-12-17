@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { unlink } from "node:fs/promises";
 import type { RideDocument, RideKey, RideSpan, RollTransition, TargetTransition } from "../../src/authoring/document";
 import { laneNames } from "../../src/authoring/prescriptions";
+import { motionCapture } from "./legacy-motion-capture";
 
 const original = join(process.argv[2], "src/authoring/document.ts");
 const broken = process.argv.includes("--no-speed-split");
@@ -17,6 +18,7 @@ const { resolveRide }: typeof import("../../src/authoring/document") = await imp
     if (broken) await unlink(path);
 });
 
+const motion = process.argv.includes("--motion") ? await motionCapture(process.argv[2]) : undefined;
 const fixture = await Bun.file(new URL("legacy-region-cases.tsv", import.meta.url)).text();
 const number = (n: number) => Object.is(n, -0) ? "-0" : String(n);
 const values = (a: number | readonly number[]) => typeof a === "number" ? number(a) : `[${a.map(number)}]`;
@@ -53,7 +55,20 @@ for (const [header, ...rows] of fixture.trimEnd().split("\ncase\t").slice(1).map
     const doc: RideDocument = { spans, initial: { position: [0, 0, 0], rotation: [0, 0, 0, 1], speed: 12 },
         constants: { g: 9.81, mass: 1, heartToCom: 0, friction: 0, drag: 0 },
         ...(version === "1" ? { version: 1 } : { version: 2, targetTransitions, rollTransitions }) };
-    const { lanes, intents } = resolveRide(doc);
+    let resolved: ReturnType<typeof resolveRide>;
+    try { resolved = resolveRide(doc); }
+    catch (error) {
+        if (name !== "v2-sample-overflow" || !(error instanceof Error)) throw error;
+        if (!motion) console.log(`${name}\nerror ${error.message}`);
+        continue;
+    }
+    if (name === "v2-sample-overflow") throw new Error(`${name}: expected sampling to fail`);
+    if (motion) {
+        motion(name, resolved);
+        if (name === "v2-seams") motion("v2-after-refusal", resolveRide({ ...doc, initial: { ...doc.initial, speed: -5 } }));
+        continue;
+    }
+    const { lanes, intents } = resolved;
     if (name === "v1-spans") {
         // Authored target holds at 12 throughout [0,6); its first limit change is at 3.
         const first = lanes.speed[0];

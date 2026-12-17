@@ -1,4 +1,4 @@
-# Decoded v1–v4 regions (native only)
+# Decoded v1–v4 regions
 
 The external native driver compiles `src/authoring/legacy_regions.rs` with
 `legacy_keys.rs` and calls the shared prescription resolver. The kernel does
@@ -8,8 +8,9 @@ packed publication or WASM.
 
 ## V1 and v2 keys and transitions
 
-`legacy-region-reference.tsv` was captured before the port from inventory pin
-`bcadf86277e53c6a4e93072bcd96c33810129f5c`. From the repository root:
+The original rows in `legacy-region-reference.tsv` were captured before the
+port from inventory pin `bcadf86277e53c6a4e93072bcd96c33810129f5c`. The release
+stage added the overflow diagnostic from the same pin. From the repository root:
 
 ```sh
 pin=$(mktemp -d)
@@ -67,3 +68,48 @@ seams but changes units. At the policy boundary, body rates are independent of
 speed; the geometry values produce `[2,-1,4]` rad/s at 16 m/s and
 `[1,-0.5,2]` rad/s at 8 m/s, exactly. The same resolved geometry is rejected
 by the policy when off target or free, not by region building or resolution.
+
+## Release native and WASM
+
+Bun loads the release cdylib by FFI and instantiates the release
+`wasm32-unknown-unknown` module. The oracle crate owns the legacy field
+transport and imports the outer authoring code; the shared kernel imports
+neither. The host sends decoded keys, transitions, constant spans, energy and
+initial motion fields, never sampled regions or intents. Each target builds
+and resolves the entire ride, then marches those Rust intents. Build, load or
+execution failures fail the check; there is no TypeScript sampler or policy
+fallback.
+
+The release checks compare every region and intent exactly, including signed
+zero, and require the exact v2 sampling-overflow and v4 free-geometry policy
+diagnostics. The pinned motion rows include every accepted input and state,
+plus verdict and structured refusal. Capture from the unpacked pin:
+
+```sh
+{
+  bun oracle/rust-core/capture-legacy-regions.ts "$pin" --motion &&
+  bun oracle/rust-core/capture-legacy-spans.ts "$pin" --motion
+} | diff - oracle/rust-core/legacy-motion-reference.jsonl
+```
+
+The fixed motion parity bounds allow binary64 rounding and different trig
+implementations over at most 26 ticks: `2^-36` absolute for scalar components
+and `2^-40` for quaternion chord error without normalization. They are not
+physical accuracy bounds. Independent controls also check exact accepted v3
+rates and v4 cruise conversion, and one accepted reverse tick at `+1 m/s²`,
+with signed distance `(-5 - 4.99)/200` m within `2^-53`. That ride refuses at
+tick 1. All 26 intents must still resolve. Doubling the authored roll
+transition destination changes the interior tick-3 sample and intent from
+`0.3125` to `0.625` without changing the refused trace.
+
+```sh
+timeout 10s bun test ./oracle/rust-core/legacy-targets.check.ts -t 'interior perturbation'
+timeout 60s bash -c 'bash oracle/rust-core/check-legacy-regions.sh &&
+  bun test ./oracle/rust-core/legacy-targets.check.ts ./oracle/rust-core/shaped-targets.check.ts \
+    ./oracle/rust-core/regions-targets.check.ts ./oracle/rust-core/policy-targets.check.ts \
+    ./oracle/rust-core/execution.test.ts'
+```
+
+This qualifies the oracle release targets, not legacy dispatch in production.
+It does not qualify saved-document parsing, edits, undo, packed publication
+or queries from the legacy Rust trace, or browser execution.

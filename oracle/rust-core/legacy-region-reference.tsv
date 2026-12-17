@@ -73,3 +73,5 @@ intent	22	2	-1	0	12	8
 intent	23	2	-1	-0.6875	12	9
 intent	24	2	-1	-1	12	9
 intent	25	2	-1	2	14	9
+v2-sample-overflow
+error target tick 2: nonfinite prescribed speed

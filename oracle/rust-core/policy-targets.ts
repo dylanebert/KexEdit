@@ -16,25 +16,26 @@ export type PolicyTrace = Trace & { verdict: "complete" | "stalled" | "unsatisfi
 const kernel = resolve(import.meta.dir, "../../src/trajectory/kernel");
 const targetDir = resolve(kernel, "target/policy-oracle");
 
-async function loadTarget(target: Target) {
+const loadTarget = (target: Target) => loadTransfers(target, kernel, "kexedit_trajectory_kernel",
+    ["policyTrace", "regionTrace", "shapedTrace"], ["--features", "policy-test"]);
+
+export async function loadTransfers<T extends string>(target: Target, cwd: string, artifact: string,
+    symbols: readonly T[], flags: string[] = []): Promise<Record<T, Transfer>> {
     const wasm = target === "wasm";
-    const result = Bun.spawnSync(["cargo", "rustc", "--locked", "--release", "--lib", "--features", "policy-test",
+    const result = Bun.spawnSync(["cargo", "rustc", "--locked", "--release", "--lib", ...flags,
         "--target-dir", targetDir, "--crate-type", "cdylib",
         ...(wasm ? ["--target", "wasm32-unknown-unknown"] : [])],
-    { cwd: kernel, stdout: "inherit", stderr: "inherit" });
-    check(target, "release policy build exit code", result.exitCode, 0);
+    { cwd, stdout: "inherit", stderr: "inherit" });
+    check(target, `release ${artifact} build exit code`, result.exitCode, 0);
     const root = wasm ? `${targetDir}/wasm32-unknown-unknown/release` : `${targetDir}/release`;
     if (wasm) {
-        const bytes = await Bun.file(`${root}/kexedit_trajectory_kernel.wasm`).arrayBuffer();
+        const bytes = await Bun.file(`${root}/${artifact}.wasm`).arrayBuffer();
         const { instance } = await WebAssembly.instantiate(bytes);
         type Call = (source: number, count: number, output: number, message: number) => number;
-        const { memory, oracleAlloc, oracleFree, policyTrace, regionTrace, shapedTrace } = instance.exports as {
+        const { memory, oracleAlloc, oracleFree } = instance.exports as {
             memory: WebAssembly.Memory;
             oracleAlloc(bytes: number): number;
             oracleFree(ptr: number, bytes: number): void;
-            policyTrace: Call;
-            regionTrace: Call;
-            shapedTrace: Call;
         };
         const transfer = (call: Call): Transfer => (source, count, output, message) => {
             const bytes = source.byteLength + output.byteLength + message.byteLength;
@@ -52,14 +53,16 @@ async function loadTarget(target: Target) {
                 oracleFree(start, bytes);
             }
         };
-        return { policyTrace: transfer(policyTrace), regionTrace: transfer(regionTrace), shapedTrace: transfer(shapedTrace) };
-    } else {
-        const prefix = process.platform === "win32" ? "" : "lib";
-        const signature = { args: ["ptr", "u32", "ptr", "ptr"], returns: "u32" } as const;
-        return dlopen(`${root}/${prefix}kexedit_trajectory_kernel.${suffix}`, {
-            policyTrace: signature, regionTrace: signature, shapedTrace: signature,
-        }).symbols;
+        return Object.fromEntries(symbols.map(name => {
+            const call = instance.exports[name];
+            if (typeof call !== "function") throw new Error(`${target} ${artifact}: missing ${name}`);
+            return [name, transfer(call as Call)];
+        })) as Record<T, Transfer>;
     }
+    const prefix = process.platform === "win32" ? "" : "lib";
+    const signature = { args: ["ptr", "u32", "ptr", "ptr"], returns: "u32" } as const;
+    return dlopen(`${root}/${prefix}${artifact}.${suffix}`,
+        Object.fromEntries(symbols.map(name => [name, signature]))).symbols as Record<T, Transfer>;
 }
 
 function header(initial: State, rate: number, c: RideConstants) {
@@ -83,23 +86,28 @@ export async function loadPolicy(target: Target) {
 
 export async function loadShaped(target: Target) {
     const { shapedTrace } = await loadTarget(target);
-    return (id: string, doc: LaneDocument): { rows: string[]; trace?: PolicyTrace } => {
-        const fields = new TextEncoder().encode(encodeFields(doc));
-        const { length, initial, constants } = doc;
-        // Room for three angular regions and samples plus one intent per tick.
-        const capacity = 1024 + 512 * length;
-        const source = new Float64Array(19 + Math.ceil(fields.byteLength / 8));
-        source.set([...header({ ...initial, distance: 0 }, 100, constants), length, fields.byteLength, capacity]);
-        new Uint8Array(source.buffer, 19 * 8).set(fields);
-        const output = new Float64Array(2 + 14 + 13 * length), message = new Uint8Array(256 + capacity);
-        const bytes = shapedTrace(source, source.length, output, message);
-        const text = decodeMessage(id, bytes, message.subarray(256));
-        if (!text) throw new Error(`${id}: missing regions or error`);
-        const rows = canonicalRows(text);
-        if (output[0] === 1) return { rows };
-        check(id, "shaped build status", output[0], 0);
-        return { rows, trace: decodeTrace(id, length, output.subarray(2), decodeMessage(id, output[1], message.subarray(0, 256))) };
+    return (id: string, doc: LaneDocument) => {
+        const result = runFields(shapedTrace, id, encodeFields(doc), doc);
+        return { ...result, rows: canonicalRows(result.text) };
     };
+}
+
+export function runFields(call: Transfer, id: string, decoded: string,
+    { length, initial, constants }: { length: number; initial: Omit<State, "distance">; constants: RideConstants }):
+    { text: string; trace?: PolicyTrace } {
+    const fields = new TextEncoder().encode(decoded);
+    // Room for four lanes of regions and samples plus one intent per tick.
+    const capacity = 1024 + 512 * length;
+    const source = new Float64Array(19 + Math.ceil(fields.byteLength / 8));
+    source.set([...header({ ...initial, distance: 0 }, 100, constants), length, fields.byteLength, capacity]);
+    new Uint8Array(source.buffer, 19 * 8).set(fields);
+    const output = new Float64Array(2 + 14 + 13 * length), message = new Uint8Array(256 + capacity);
+    const bytes = call(source, source.length, output, message);
+    const text = decodeMessage(id, bytes, message.subarray(256));
+    if (!text) throw new Error(`${id}: missing regions or error`);
+    if (output[0] === 1) return { text };
+    check(id, "decoded-field status", output[0], 0);
+    return { text, trace: decodeTrace(id, length, output.subarray(2), decodeMessage(id, output[1], message.subarray(0, 256))) };
 }
 
 function decodeMessage(id: string, length: number, message: Uint8Array) {

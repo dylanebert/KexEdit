@@ -258,12 +258,6 @@ pub unsafe extern "C" fn regionTrace(
     message.1 as u32
 }
 
-/// Input: policy header, tick count, UTF-8 byte count, text output capacity,
-/// then the decoded-field text padded to a whole word. Output: status (0
-/// resolved, 1 input error), motion diagnostic length, then the policy trace.
-/// The message buffer holds the 256-byte motion diagnostic followed by the
-/// rendered regions and intents (or input error). Returns the rendered length.
-/// Buffers follow the same safety contract as policyTrace.
 #[no_mangle]
 pub unsafe extern "C" fn shapedTrace(
     source: *const f64,
@@ -271,21 +265,53 @@ pub unsafe extern "C" fn shapedTrace(
     output: *mut f64,
     message: *mut u8,
 ) -> u32 {
+    decoded_trace(source, words, output, message, |fields, len| {
+        let regions = super::shaped_oracle::decode(fields).map_err(|error| error.to_string())?;
+        assert_eq!(regions.speed().end, len);
+        let intents = regions.resolve().map_err(|error| error.to_string())?;
+        let text = super::shaped_oracle::render(&regions, &intents);
+        Ok((text, intents))
+    })
+}
+
+/// Input: policy header, tick count, UTF-8 byte count, text output capacity,
+/// then the decoded-field text padded to a whole word. Output: status (0
+/// resolved, 1 input error), motion diagnostic length, then the policy trace.
+/// The message buffer holds the 256-byte motion diagnostic followed by the
+/// rendered regions and intents (or input error). Returns the rendered length.
+/// The decoder returns rendered rows and exactly one intent per tick.
+///
+/// # Safety
+/// Buffers follow the same safety contract as `policyTrace`.
+pub unsafe fn decoded_trace(
+    source: *const f64,
+    words: u32,
+    output: *mut f64,
+    message: *mut u8,
+    decode: impl FnOnce(&str, usize) -> Result<(String, Vec<Intent>), String>,
+) -> u32 {
     let header = core::slice::from_raw_parts(source, 19);
-    let (len, bytes, capacity) = (header[16] as usize, header[17] as usize, header[18] as usize);
+    let (len, bytes, capacity) = (
+        header[16] as usize,
+        header[17] as usize,
+        header[18] as usize,
+    );
     assert_eq!(words as usize, 19 + bytes.div_ceil(8));
     let fields = core::slice::from_raw_parts(source.add(19).cast::<u8>(), bytes);
     let fields = core::str::from_utf8(fields).unwrap();
     let output = core::slice::from_raw_parts_mut(output, 2 + 14 + 13 * len);
     let message = core::slice::from_raw_parts_mut(message, 256 + capacity);
     let (diagnostic, rendered) = message.split_at_mut(256);
-    let result = match super::shaped_oracle::decode(fields) {
-        Ok(regions) => {
-            assert_eq!(regions.speed().end, len);
-            let intents = regions.resolve().unwrap();
-            let text = super::shaped_oracle::render(&regions, &intents);
+    let result = match decode(fields, len) {
+        Ok((text, intents)) => {
+            assert_eq!(intents.len(), len);
             let mut diagnostic = Diagnostic(diagnostic, 0);
-            march_trace(&header[..16], intents.into_iter(), &mut output[2..], &mut diagnostic);
+            march_trace(
+                &header[..16],
+                intents.into_iter(),
+                &mut output[2..],
+                &mut diagnostic,
+            );
             output[0] = 0.0;
             output[1] = diagnostic.1 as f64;
             text

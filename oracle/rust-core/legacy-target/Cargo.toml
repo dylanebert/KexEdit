@@ -1,0 +1,17 @@
+[package]
+name = "kexedit-legacy-oracle"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[dependencies]
+kexedit-trajectory-kernel = { path = "../../../src/trajectory/kernel", features = ["policy-test"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"

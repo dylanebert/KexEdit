@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { unlink } from "node:fs/promises";
 import type { BodyRateDocument, HandoffDocument } from "../../src/authoring/document";
+import { motionCapture } from "./legacy-motion-capture";
 
 const original = join(process.argv[2], "src/authoring/document.ts");
 const swap = process.argv.includes("--swap-units");
@@ -16,6 +17,7 @@ const { readPrescriptions, resolveRide }: typeof import("../../src/authoring/doc
     if (swap) await unlink(path);
 });
 
+const motion = process.argv.includes("--motion") ? await motionCapture(process.argv[2]) : undefined;
 const fixture = await Bun.file(new URL("legacy-span-cases.tsv", import.meta.url)).text();
 const number = (n: number) => Object.is(n, -0) ? "-0" : String(n);
 const lanes = ["pitch", "yaw", "roll", "speed"] as const;
@@ -46,6 +48,10 @@ for (const [header, ...rows] of fixture.trimEnd().split("\ncase\t").slice(1).map
     else if (version === "4" && handoffs.length === spans.length) doc = { ...state, version: 4, spans: handoffs };
     else throw new Error(`${name}: spans do not match version ${version}`);
 
+    if (motion) {
+        motion(name, resolveRide(doc));
+        continue;
+    }
     const prescriptions = readPrescriptions(doc);
     if (name === "v4-both-seams") {
         // The authored middle span starts at 2 and prescribes curvature, not angular velocity.
