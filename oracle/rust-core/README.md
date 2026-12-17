@@ -36,6 +36,17 @@ KEX_REGION_REFERENCE=/absolute/pin/src/authoring/prescriptions.ts \
   timeout 15s bun test ./oracle/rust-core/regions-native.check.ts ./oracle/rust-core/regions-reference.test.ts
 ```
 
+To test acceleration-limit signed zero, temporarily add `+ 0.0` only to
+`accel.at(offset)` in the Rust resolver's driven intent. Run:
+
+```sh
+timeout 5s bun test ./oracle/rust-core/regions-native.check.ts -t 'staggered seams'
+```
+
+Apply the change separately to `Samples::PerTick` and `Samples::Scalar` limits.
+The failures must name `tick 3.energy.accel` and `tick 8.energy.accel`,
+respectively, with `expected -0, got 0`. Restore the resolver afterward.
+
 The native driver compares every intent field, including signed zero, and checks
 which error wins when several lanes are invalid. The reference prefix check
 confirms that motion would refuse at tick zero, while resolution still reports

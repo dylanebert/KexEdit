@@ -29,9 +29,9 @@ export const regionCases: readonly { id: string; length: number; lanes: Prescrip
             ],
             speed: [
                 { start: 0, end: 2, quantity: "free" },
-                { start: 2, end: 5, quantity: "speedMps", values: [12, -0, 13], accelerationLimit: [1, 2, 3] },
+                { start: 2, end: 5, quantity: "speedMps", values: [12, -0, 13], accelerationLimit: [1, -0, 3] },
                 { start: 5, end: 8, quantity: "speedMps", value: 13, accelerationLimit: [4, 5, 6] },
-                { start: 8, end: 10, quantity: "speedMps", values: [13, 14], accelerationLimit: 7 },
+                { start: 8, end: 10, quantity: "speedMps", values: [13, 14], accelerationLimit: -0 },
             ],
         },
     },

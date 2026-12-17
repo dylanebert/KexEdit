@@ -45,7 +45,7 @@
       "energy": {
         "kind": "driven",
         "target": "-0",
-        "accel": 2
+        "accel": "-0"
       }
     },
     {
@@ -120,7 +120,7 @@
       "energy": {
         "kind": "driven",
         "target": 13,
-        "accel": 7
+        "accel": "-0"
       }
     },
     {
@@ -135,7 +135,7 @@
       "energy": {
         "kind": "driven",
         "target": 14,
-        "accel": 7
+        "accel": "-0"
       }
     }
   ],
