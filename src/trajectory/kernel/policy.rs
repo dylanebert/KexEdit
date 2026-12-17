@@ -2,7 +2,7 @@
 
 use super::{rotate, step, Input, State, Vec3};
 use core::fmt;
-use libm::{hypot, sqrt};
+use libm::sqrt;
 
 const FORCE_FLOOR: f64 = 5.0;
 
@@ -170,6 +170,53 @@ fn sign(value: f64) -> f64 {
     }
 }
 
+// Two-argument Math.hypot on the pinned Bun/Linux reference uses the
+// non-FMA Borges correction (arXiv:1904.09481). The last bit can decide
+// whether free motion advances, both in the load and in rail work.
+fn work_norm(x: f64, y: f64) -> f64 {
+    if x.is_infinite() || y.is_infinite() {
+        return f64::INFINITY;
+    }
+    if x.is_nan() || y.is_nan() {
+        return f64::NAN;
+    }
+    let (x, y) = (x.abs(), y.abs());
+    let (large, small) = (x.max(y), x.min(y));
+    // Keep the squared terms in range with exact binary scaling. For
+    // widely separated magnitudes the small square cannot affect the norm.
+    const DOWN: f64 = f64::from_bits((1023 - 600) << 52);
+    const HIGH: f64 = f64::from_bits((1023 + 511) << 52);
+    const LOW: f64 = f64::from_bits((1023 - 459) << 52);
+    const RATIO: f64 = f64::EPSILON / 4.0;
+    let scale = if large > HIGH {
+        if small <= large * RATIO {
+            return large + small;
+        }
+        DOWN
+    } else if small < LOW {
+        if large >= small / RATIO {
+            return large + small;
+        }
+        1.0 / DOWN
+    } else {
+        if small <= large * RATIO {
+            return large + small;
+        }
+        1.0
+    };
+    let (a, b) = (large * scale, small * scale);
+    let h = sqrt(a * a + b * b);
+    // Evaluate h² − a² − b² without subtracting the rounded squares.
+    let residual = if h <= 2.0 * b {
+        let d = h - b;
+        a * (2.0 * d - a) + (d - 2.0 * (a - b)) * d
+    } else {
+        let d = h - a;
+        2.0 * d * (a - 2.0 * b) + ((4.0 * d - b) * b + d * d)
+    };
+    (h - residual / (2.0 * h)) / scale
+}
+
 fn free_roll(
     state: &State,
     omega: Vec3,
@@ -208,7 +255,7 @@ fn free_roll(
     // v1 = 2*travel*rate - v0, contributing to both polynomial coefficients.
     let [x, y, z, w] = state.rotation;
     let lift = rotate([-x, -y, -z, w], [0.0, c.g, 0.0]);
-    let load = hypot(
+    let load = work_norm(
         (v0 * omega[0] + lift[1]) / c.g,
         (-v0 * omega[1] + lift[0]) / c.g,
     );
@@ -238,7 +285,7 @@ fn free_roll(
         let lateral = offset * omega[2];
         for i in 0..=32 {
             let forward = travel - offset * omega[0];
-            let length = hypot(forward, lateral);
+            let length = work_norm(forward, lateral);
             let work = rolling * length;
             let balance = (a * travel + b) * travel + height_work + work;
             let scale =

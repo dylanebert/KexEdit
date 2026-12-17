@@ -18,7 +18,7 @@ beforeAll(() => {
     check("native policy build", "exit code", result.exitCode, 0);
 }, 10_000);
 
-function trace(fixture: (typeof cases | typeof freeCases)[number]) {
+function trace(fixture: (typeof cases | typeof freeCases)[number], sampleRate = rate) {
     const { position, rotation, speed, distance } = fixture.initial;
     const c: RideConstants = fixture.constants ?? constants;
     const intents = fixture.intents.map(({ shape, energy }) => {
@@ -28,7 +28,7 @@ function trace(fixture: (typeof cases | typeof freeCases)[number]) {
             ...(energy.kind === "driven" ? [format(energy.target), format(energy.accel)] : [])].join(" ");
     });
     const result = Bun.spawnSync([binary], {
-        stdin: Buffer.from([[rate, c.g, c.heartToCom, c.heartToRail ?? 0, c.friction, c.drag, c.mass,
+        stdin: Buffer.from([[sampleRate, c.g, c.heartToCom, c.heartToRail ?? 0, c.friction, c.drag, c.mass,
             ...position, ...rotation, speed, distance].map(format).join(" "), ...intents].join("\n")),
     });
     const id = `native ${fixture.id}`;
@@ -75,5 +75,5 @@ for (const fixture of [...cases, ...forceCases]) test(`native: ${fixture.id}`, (
 });
 
 for (const fixture of freeCases) test(`native: ${fixture.id}`, () => {
-    verifyFree(`native ${fixture.id}`, fixture, trace(fixture));
+    verifyFree(`native ${fixture.id}`, fixture, trace(fixture, fixture.rate));
 });

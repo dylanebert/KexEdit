@@ -26,7 +26,7 @@ for (const fixture of [...cases, ...forceCases]) test(`reference: ${fixture.id}`
 
 for (const fixture of freeCases) test(`reference: ${fixture.id}`, () => {
     const id = `reference ${fixture.id}`;
-    const { history, refusal, trajectory } = run(fixture.initial, fixture.intents, rate, fixture.constants ?? constants);
+    const { history, refusal, trajectory } = run(fixture.initial, fixture.intents, fixture.rate ?? rate, fixture.constants ?? constants);
     verifyFree(id, fixture, { ...history, refusal });
     check(id, "header.endTick", trajectory.header.endTick, history.inputs.length);
     check(id, "header.count", trajectory.header.count, history.states.length);

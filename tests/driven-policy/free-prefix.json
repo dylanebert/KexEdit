@@ -1,4 +1,28 @@
 {
+  "Coulomb threshold below": {
+    "inputs": [
+      [0,0.23,0,-99.99999999999997]
+    ],
+    "states": [
+      [0,0,0,0,0,0,1,1,0],
+      [-0.000005749997465208782,0,-0.004999995591667833,0,0.0011499997465208502,0,0.999999338750073,2.220446049250313e-16,0.005000000000000001]
+    ],
+    "refusal": null
+  },
+  "Coulomb threshold at": {
+    "inputs": [],
+    "states": [
+      [0,0,0,0,0,0,1,1,0]
+    ],
+    "refusal": {"reason":"stalled","tick":0,"need":0,"have":0,"lane":"energy"}
+  },
+  "Coulomb threshold above": {
+    "inputs": [],
+    "states": [
+      [0,0,0,0,0,0,1,1,0]
+    ],
+    "refusal": {"reason":"stalled","tick":0,"need":0,"have":-1.1102230246251565e-16,"lane":"energy"}
+  },
   "level rest stalls before input": {
     "inputs": [],
     "states": [

@@ -14,8 +14,15 @@ const bank = (speed: number, angle: number): State => ({
 });
 const slope: State = { ...straight(0), rotation: [0.5, 0, 0, Math.sqrt(0.75)] };
 
-type FreeCase = { id: string; initial: State; intents: Intent[]; constants?: RideConstants; rollWork?: true };
+type FreeCase = { id: string; initial: State; intents: Intent[]; constants?: RideConstants; rate?: number; rollWork?: true; exact?: true };
+const coulombThreshold = ([
+    ["below", 97.45551866148993], ["at", 97.45551866148995], ["above", 97.45551866148996],
+] as const).map(([side, friction]): FreeCase => ({
+    id: `Coulomb threshold ${side}`, rate: 100, initial: straight(1),
+    intents: [coast(rates(0, 0.23, 0))], constants: { ...constants, g: 1, friction }, exact: true,
+}));
 export const freeCases: FreeCase[] = [
+    ...coulombThreshold,
     { id: "level rest stalls before input", initial: straight(-0), intents: [coast(), driven(1)] },
     { id: "downhill launches backward from rest", initial: slope, intents: [coast(), coast()] },
     { id: "uphill stalls after accepted tick", initial: { ...slope, speed: 5 }, intents: [coast(), coast(), driven(1)] },
@@ -74,7 +81,7 @@ export function verifyFree(id: string, fixture: FreeCase, actual: Trace) {
         check(id, `${prefix} width`, values.length, expected.length);
         values.forEach((value, i) => {
             const want = expected[i];
-            if (typeof want === "string" || want === 0) {
+            if (typeof want === "string" || want === 0 || (fixture.exact && (prefix === "refusal.have" || prefix.startsWith("input") || i === 7))) {
                 check(id, `${prefix}[${i}]`, value, want === "-0" ? -0 : want);
             } else {
                 // Short, unpacked, well-scaled cases (at most eight accepted ticks).

@@ -47,3 +47,14 @@ timeout 5s bun test ./tests/driven-policy/reference.test.ts -t 'banking work wit
 
 The first tick must fail at `work balance` with a discrepancy of about
 0.0468 J/kg. Restore the reference before running the wider check.
+
+The Coulomb threshold cases pin the Bun/Linux result at the threshold and
+at its adjacent binary64 friction values. The lower neighbor must still
+advance with positive speed. Run those cases alone with:
+
+```sh
+timeout 5s bun test ./tests/driven-policy/native.check.ts ./tests/driven-policy/reference.test.ts -t 'Coulomb threshold'
+```
+
+This pins a host result, not a guarantee that every JavaScript engine rounds
+`Math.hypot` identically.
