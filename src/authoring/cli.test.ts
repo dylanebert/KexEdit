@@ -15,8 +15,8 @@ const run = (...args: string[]) => {
     return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 };
 
-test("v1 through v4 still open and solve, but cannot be edited", () => {
-    for (const [i, name] of ["straight", "retime", "body-rates", "geometric-handoff"].entries()) {
+for (const [i, name] of ["straight", "retime", "body-rates", "geometric-handoff"].entries()) {
+    test(`v${i + 1} opens and solves, but cannot be edited`, () => {
         const file = fixture(name);
         const opened = run("get", file);
         expect(opened.code, opened.stderr).toBe(0);
@@ -27,8 +27,8 @@ test("v1 through v4 still open and solve, but cannot be edited", () => {
         expect(run("apply", file, '[{"p":["initial","speed"],"od":6,"oi":7}]')).toMatchObject({
             code: 1, stdout: "", stderr: "apply requires a version 5 ride\n",
         });
-    }
-}, 2_000);
+    }, 2_000);
+}
 
 test("observe reads changing-speed geometry, reports missing coverage, and preserves the solve verdict", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-observe-"));

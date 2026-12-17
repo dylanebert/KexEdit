@@ -23,7 +23,7 @@ bun run typecheck       # Svelte diagnostics
 bun src/trajectory/headless.example.ts # scene-free motion
 ```
 
-`bun run kexedit describe` lists the verbs and their arguments. `get` prints canonical `.kex` JSON. Native files start with `"kex": 1`; `version` identifies the authored motion schema. Legacy `.ride.json` versions 1–6 still open and solve. `apply` and `undo` write native JSON in place for v5 rides, without renaming the file. To import a legacy ride without changing it, redirect `get` to a new `.kex` file. Copy a fixture before editing it:
+`bun run kexedit describe` lists the verbs and their arguments. `get` prints canonical `.kex` JSON. `"kex": 1` identifies the file revision; `version` identifies the authored motion schema. Legacy `.ride.json` versions 1–6 still open and solve. `apply` and `undo` write native JSON in place for v5 rides, without renaming the file. To import a legacy ride without changing it, redirect `get` to a new `.kex` file. Copy a fixture before editing it:
 
 ```bash
 dir=$(mktemp -d)

@@ -11,7 +11,8 @@ import { builtInShapes } from "./shape-definitions";
 const presets = Object.keys(builtInShapes).filter(id => id !== "bezier").join(", ");
 
 export const usage = `usage: bun run kexedit COMMAND
-  RIDE is a .kex file. Legacy .ride.json files also open; edits save native JSON in place.
+  RIDE accepts .kex and legacy .ride.json files. Only v5 rides are editable.
+  apply and undo write .kex JSON in place without renaming the file.
   host RIDE --target SOCKET [--view [--no-open] [--offset METERS]]
     --view prints and opens a private editor URL. --no-open only prints it.
     --offset sets the default for observe on this host.
@@ -22,7 +23,7 @@ export const usage = `usage: bun run kexedit COMMAND
   apply RIDE OPS_JSON | apply --target SOCKET OPS_JSON
     Use --ops-file FILE instead of OPS_JSON to read an op list from a file.
     Apply updates the ride and prints inverse ops.
-    OPS_JSON is a nonempty JSON list of json0 ops, applied in order to the document get prints.
+    OPS_JSON is a nonempty JSON list of json0 ops applied in order to the ride, not the "kex" file revision.
     Each op has a path "p", a list of member names and list indices, and one change:
     "od" and "oi" replace a member, "oi" alone adds an absent member, "od" alone removes one,
     "li" inserts an item at a list index, and "ld" removes one.
