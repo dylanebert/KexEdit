@@ -1,23 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-all='benchmark rust application gpu browser'
+all='benchmark kernel authoring-rust application gpu browser'
+authoring_targets=(./oracle/rust-core/{edit,envelope,legacy-document,v5,v6}-targets.check.ts)
 
 select_checks() {
-    local path benchmark= rust= application= gpu= browser=
+    local path benchmark= kernel= authoring= focus= application= gpu= browser=
     while IFS= read -r -d '' path; do
         case "$path" in
-            docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md) ;;
+            README.md|docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md|\
+            oracle/rust-core/*.md|tests/driven-policy/README.md|tests/resolved-march/README.md) ;;
             benchmarks/rust-core/reference.ts|benchmarks/rust-core/baseline.jsonl) benchmark=benchmark ;;
-            oracle/rust-core/*|tests/driven-policy/*|tests/resolved-march/*)
-                rust=rust; application=application ;;
-            src/trajectory/kernel/*|src/trajectory/kernel.wasm.ts|src/authoring/rust/*|src/authoring/*.rs|src/trajectory/*.ts)
-                rust=rust; application=application; gpu=gpu; browser=${browser:-browser-smoke} ;;
+            tests/preload.ts) kernel=kernel; authoring=authoring-rust; application=application; gpu=gpu ;;
+            src/authoring/preload.ts) printf '%s\n' "$all"; return ;;
+            src/authoring/rust/*) authoring=authoring-rust ;;
+            src/trajectory/kernel/*|src/authoring/*.rs|tests/driven-policy/*|tests/resolved-march/*|\
+            oracle/rust-core/execution*|oracle/rust-core/check-execution-*|\
+            oracle/rust-core/*spatial-*) kernel=kernel; focus=focus ;;
+            oracle/rust-core/*)
+                kernel=kernel; authoring=authoring-rust; focus=focus ;;
             src/*.gpu.test.ts) application=application; gpu=gpu ;;
+            src/trajectory/*.test.ts|src/path/*.test.ts) focus=focus ;;
             src/*.test.ts) application=application ;;
-            tests/*.e2e.ts|tests/preload.ts|tests/ride-fixture.ts|playwright.config.ts) browser=browser ;;
-            src/path/path.ts|src/authoring/*.ts)
-                rust=rust; application=application; gpu=gpu; browser=browser ;;
+            src/path/*.fixture.ts) benchmark=benchmark; focus=focus ;;
+            src/trajectory/kernel.wasm.ts|src/trajectory/*.ts|src/path/path.ts)
+                benchmark=benchmark; kernel=kernel; focus=focus; browser=${browser:-browser-smoke} ;;
+            tests/*.e2e.ts|tests/ride-fixture.ts|playwright.config.ts) browser=browser ;;
+            src/authoring/first-drop.kex)
+                benchmark=benchmark; application=application; gpu=gpu; browser=browser ;;
+            src/authoring/*.ts)
+                benchmark=benchmark; kernel=kernel; application=application; gpu=gpu; browser=browser ;;
             src/*.svelte|src/*.css|src/path/*.ts|src/timeline/*.ts|src/authoring/*.kex|\
             src/main.ts|src/page-subject.ts|src/ride.ts|src/world.ts|src/playback.ts|src/transport.ts|\
             src/presentation.ts|src/rider-view.ts|src/capability.ts)
@@ -25,7 +37,7 @@ select_checks() {
             *) printf '%s\n' "$all"; return ;;
         esac
     done
-    printf '%s\n' "$benchmark $rust $application $gpu $browser"
+    printf '%s\n' "$benchmark $kernel $authoring ${application:-$focus} $gpu $browser"
 }
 
 case "${1:-}" in
@@ -49,13 +61,23 @@ case "${1:-}" in
                     driver=benchmarks/rust-core/reference.ts
                     bunx tsc --ignoreConfig --noEmit --strict --skipLibCheck --target esnext --moduleResolution bundler --types bun-types,@webgpu/types "$driver"
                     bun "$driver" check ;;
-                rust)
+                kernel)
                     # Compare to the shipped bytes; do not repair them during verification.
                     bun src/trajectory/kernel/build.ts --check
                     git diff --exit-code HEAD -- src/trajectory/kernel.wasm.ts src/trajectory/kernel/Cargo.lock
-                    cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
                     cargo test --locked --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib --tests
-                    bun test --timeout 10000 ./tests/resolved-march/targets.check.ts ./oracle/rust-core/*.check.ts ;;
+                    targets=(./tests/resolved-march/targets.check.ts)
+                    for path in ./oracle/rust-core/*.check.ts; do
+                        case " ${authoring_targets[*]} " in
+                            *" $path "*) ;; # handled by authoring-rust below
+                            *) targets+=("$path") ;;
+                        esac
+                    done
+                    bun test --timeout 10000 "${targets[@]}" ;;
+                authoring-rust)
+                    cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
+                    bun test --timeout 10000 "${authoring_targets[@]}" ;;
+                focus) bun test --path-ignore-patterns '**/*.gpu.test.ts' src/trajectory src/path oracle/rust-core tests/driven-policy tests/resolved-march ;;
                 application)
                     bash tests/check-selection.sh
                     bun check

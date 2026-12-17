@@ -28,40 +28,54 @@ put docs/notes.md
 put src/trajectory/kernel.wasm.ts
 put src/authoring/rust/src/lib.rs
 base=$(commit)
-full='benchmark rust application gpu browser'
+full='benchmark kernel authoring-rust application gpu browser'
 expect "$full"
 expect "$full" missing HEAD
 expect '' "$base" HEAD
 put docs/notes.md changed
+put README.md
+put oracle/rust-core/README.md
 docs=$(commit)
 expect '' "$base" "$docs"
 put src/trajectory/kernel.wasm.ts changed
 kernel=$(commit)
-expect 'rust application gpu browser-smoke' "$docs" "$kernel"
+expect 'benchmark kernel focus browser-smoke' "$docs" "$kernel"
 put tests/editor.e2e.ts
 interaction=$(commit)
 expect 'browser' "$kernel" "$interaction"
-expect 'rust application gpu browser' "$docs" "$interaction"
+expect 'benchmark kernel focus browser' "$docs" "$interaction"
 put benchmarks/rust-core/reference.ts
 benchmark=$(commit)
 expect 'benchmark' "$interaction" "$benchmark"
 mkdir -p docs
 git mv src/trajectory/kernel.wasm.ts $'docs/old\nk ernel.md'
 rename=$(commit)
-expect 'rust application gpu browser-smoke' "$benchmark" "$rename"
+expect 'benchmark kernel focus browser-smoke' "$benchmark" "$rename"
 git rm -q src/authoring/rust/src/lib.rs
 deletion=$(commit)
-expect 'rust application gpu browser-smoke' "$rename" "$deletion"
-put oracle/rust-core/fixture.json
+expect 'authoring-rust' "$rename" "$deletion"
+put src/trajectory/kernel/execution.rs
+put oracle/rust-core/execution-targets.check.ts
+native=$(commit)
+expect 'kernel focus' "$deletion" "$native"
+put src/trajectory/observe.test.ts
+test=$(commit)
+expect 'focus' "$native" "$test"
+put oracle/rust-core/edit-targets.check.ts
 oracle=$(commit)
-expect 'rust application' "$deletion" "$oracle"
+expect 'kernel authoring-rust focus' "$test" "$oracle"
+put tests/preload.ts
+preload=$(commit)
+expect 'kernel authoring-rust application gpu' "$oracle" "$preload"
+put src/authoring/first-drop.kex
+fixture=$(commit)
+expect 'benchmark application gpu browser' "$preload" "$fixture"
 put .github/workflows/other.yml
 unknown=$(commit)
-expect "$full" "$oracle" "$unknown"
+expect "$full" "$fixture" "$unknown"
 
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
 mkdir bin
-: > tests/check-selection.sh
 for tool in bun cargo bunx; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "${0##*/}" "$*"\n' > "bin/$tool"
     chmod +x "bin/$tool"
@@ -70,13 +84,17 @@ plan=$(bash "$runner" plan "$docs" "$kernel")
 commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $plan)
 for required in \
     'bun src/trajectory/kernel/build.ts --check' \
-    'cargo test --locked --manifest-path src/authoring/rust/Cargo.toml' \
     'cargo test --locked --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib --tests' \
-    'bun test --timeout 10000 ./tests/resolved-march/targets.check.ts ./oracle/rust-core/*.check.ts' \
+    'bun test --timeout 10000 ./tests/resolved-march/targets.check.ts ./oracle/rust-core/execution-targets.check.ts' \
+    'bun test --path-ignore-patterns **/*.gpu.test.ts src/trajectory src/path oracle/rust-core tests/driven-policy tests/resolved-march' \
     'bunx playwright test --workers=1 --grep @shipped-kernel'; do
     if ! grep -Fxq "$required" <<< "$commands"; then
         printf 'Shipped-kernel route omitted: %s\n' "$required" >&2
         exit 1
     fi
 done
+if grep -Eq 'authoring/rust/Cargo|/edit-targets\.check\.ts|bun check|typecheck|== gpu ==' <<< "$commands"; then
+    printf 'Shipped-kernel route ran an unrelated check:\n%s\n' "$commands" >&2
+    exit 1
+fi
 printf 'Check selection passed\n'

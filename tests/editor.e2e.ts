@@ -68,7 +68,17 @@ test("startup has no ride until a saved ride is opened", async ({ page }) => {
     await expect(play).toBeEnabled();
 });
 
-test("built stepped page presents the editor, accepts transport, timeline and orbit input, and remounts cleanly", { tag: "@shipped-kernel" }, async ({ page }, testInfo) => {
+test("built editor solves a saved ride with the shipped kernel", { tag: "@shipped-kernel" }, async ({ page }) => {
+    const errors = watchErrors(page);
+    await start(page);
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+    expect(await openFixture(page)).toEqual({ version: 5, length: 650, endReason: "complete", endTick: 650 });
+    await step(page);
+    expect(await page.evaluate(() => window.kexeditSubject!.inspectRide().segments)).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+});
+
+test("built stepped page presents the editor, accepts transport, timeline and orbit input, and remounts cleanly", async ({ page }, testInfo) => {
     const errors = watchErrors(page);
     await start(page);
     await openFixture(page);
