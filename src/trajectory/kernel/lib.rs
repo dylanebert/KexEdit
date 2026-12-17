@@ -12,6 +12,9 @@ pub mod policy;
 mod policy_test;
 
 #[cfg(feature = "policy-test")]
+pub mod publication;
+
+#[cfg(feature = "policy-test")]
 pub use policy_test::decoded_trace;
 
 #[cfg(feature = "policy-test")]

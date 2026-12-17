@@ -12,6 +12,20 @@ timeout 60s bun test oracle/rust-core src/authoring src/trajectory src/path \
 
 The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. The adapter corpus checks both RK4 convergence and [absolute endpoint bounds](convergence.md) on unpacked resolved-march boundaries. Pinned source-side smoke thresholds do not become cross-target tolerances.
 
+## Native packed policy prefix
+
+`packed-reference.jsonl` records the header and every Float32 bit pattern from
+`policies.run` at the pin. To recapture, copy `capture-packed.ts` and
+`packed-cases.ts` into `oracle/rust-core/` in a checkout of the pin with its
+locked dependencies, then run `bun oracle/rust-core/capture-packed.ts` there.
+
+Run `bash oracle/rust-core/check-packed.sh` from the repository root. The first
+release build shifts attribution without changing the states and must report
+`native changing: tick 1 lane omega` within 5 seconds. The separate candidate
+build compares the header, native row layout against the TypeGPU schema, and
+every packed word within 20 seconds. These fixtures do not qualify validation,
+WASM publication, or browser execution capacity.
+
 ## Native unique JSON reader
 
 `json-envelope-reference.jsonl` records decoded values and duplicate or malformed

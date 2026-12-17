@@ -10,7 +10,7 @@ const FORCE_FLOOR: f64 = 5.0;
 pub struct Constants {
     pub g: f64,
     pub heart_to_com: f64,
-    pub heart_to_rail: f64,
+    pub heart_to_rail: Option<f64>,
     pub friction: f64,
     pub drag: f64,
     pub mass: f64,
@@ -265,7 +265,8 @@ fn free_roll(
         (v0 * omega[0] + lift[1]) / c.g,
         (-v0 * omega[1] + lift[0]) / c.g,
     );
-    let (rolling, coulomb) = if truthy(c.heart_to_rail) {
+    let rail = c.heart_to_rail.unwrap_or(0.0);
+    let (rolling, coulomb) = if truthy(rail) {
         (c.friction * c.g * load, 0.0)
     } else {
         (0.0, direction * c.friction * c.g * load)
@@ -287,7 +288,7 @@ fn free_roll(
     if truthy(rolling) {
         // Rail work is convex in travel. Start at the outer root without
         // rail loss; do not continue past the moving side of the minimum.
-        let offset = c.heart_to_rail / rate;
+        let offset = rail / rate;
         let lateral = offset * omega[2];
         for i in 0..=32 {
             let forward = travel - offset * omega[0];

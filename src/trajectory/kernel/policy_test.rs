@@ -62,7 +62,7 @@ fn march_trace(
     let constants = Constants {
         g: source[1],
         heart_to_com: source[2],
-        heart_to_rail: source[3],
+        heart_to_rail: Some(source[3]),
         friction: source[4],
         drag: source[5],
         mass: source[6],

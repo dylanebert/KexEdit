@@ -9,6 +9,10 @@ description = "Resolved-input march and shared-memory WASM kernels"
 crate-type = ["rlib", "cdylib"]
 path = "lib.rs"
 
+[[example]]
+name = "packed_prefix"
+required-features = ["policy-test"]
+
 [features]
 policy-test = []
 
