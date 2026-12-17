@@ -1,0 +1,85 @@
+{
+  "kex": 1,
+  "version": 6,
+  "initial": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "speed": 6
+  },
+  "constants": {
+    "g": 9.81,
+    "heartToCom": -0.9,
+    "mass": 500,
+    "friction": 0.03,
+    "drag": 0.00002,
+    "heartToRail": -1.2
+  },
+  "length": 3,
+  "lanes": {
+    "pitch": [
+      {
+        "start": 0,
+        "end": 3,
+        "quantity": "pitchRadPerSecond",
+        "values": [
+          0.1,
+          0.2,
+          0.15
+        ]
+      }
+    ],
+    "yaw": [
+      {
+        "start": 0,
+        "end": 3,
+        "quantity": "yawRadPerSecond",
+        "values": [
+          0.3,
+          0.4,
+          0.5
+        ]
+      }
+    ],
+    "roll": [
+      {
+        "start": 0,
+        "end": 3,
+        "quantity": "rollRadPerSecond",
+        "values": [
+          -0.1,
+          0.1,
+          0.2
+        ]
+      }
+    ],
+    "speed": [
+      {
+        "start": 0,
+        "end": 2,
+        "quantity": "speedMps",
+        "values": [
+          6,
+          7
+        ],
+        "accelerationLimit": [
+          1,
+          20
+        ]
+      },
+      {
+        "start": 2,
+        "end": 3,
+        "quantity": "free"
+      }
+    ]
+  }
+}

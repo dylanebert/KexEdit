@@ -1,0 +1,40 @@
+# Rust core qualification
+
+Reference: `bcadf86277e53c6a4e93072bcd96c33810129f5c`. No implementation source or dependency changes are needed. This corpus does not exercise a Rust port, a browser or a GPU.
+
+From the repository root, run in this order:
+
+```sh
+git diff --exit-code bcadf86277e53c6a4e93072bcd96c33810129f5c -- \
+  src package.json bun.lock bunfig.toml tests/preload.ts
+timeout 10s bun test oracle/rust-core/perturb.test.ts
+timeout 60s bun test oracle/rust-core src/authoring src/trajectory src/path \
+  src/presentation.test.ts --path-ignore-patterns '**/*.gpu.test.ts'
+```
+
+The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. It also exercises pinned source tests, including the independent RK4 convergence fixture; source-side smoke thresholds do not become cross-target tolerances.
+
+## Reusing the cases
+
+`adapter.ts` defaults to `reference.ts`. Set `KEX_ORACLE_ADAPTER` to the absolute path of a Bun-loadable shim and run `bun test oracle/rust-core` to use the same cases and expectations against another target. The shim supplies the calls exported by `reference.ts`; the cases own the inputs, comparison rules and bounds. The CLI callback returns stdout, stderr and exit code. Scene-free calls expose logical packed streams and publication metadata, not native addresses. Exact incremental bytes are compared against a fresh solve **on the same target**, not against the reference's scratch memory. Only the pinned byte-capacity layout and stale append metadata characterizations are reference-only. The wider source suites still test the pin even when the adapter is overridden.
+
+`canonical/` contains the pinned CLI's `get` output on the six legacy inputs in `src/authoring`. Both the legacy input and the canonical reopen must produce those bytes. Do not regenerate the goldens from a candidate. Numeric physics expectations are analytic and fixture-specific. Exact comparisons distinguish absent fields, signed zero, diagnostic text, counts, reason and tick. Bounded scalar and quaternion rules reject nonfinite values and have no default tolerance.
+
+## Coverage and limits
+
+| Inventory area | Adapter corpus | Additional pinned evidence in the wider run |
+|---|---|---|
+| Documents and verbs | Canonical versions 1–6, decoded duplicates, safe-integer limit, f32 validation, file edit/undo bytes and stale batch atomicity | Other malformed shapes and lane coverage, list/root ops, file/host agreement and failed writes |
+| Sampling and verdicts | Seam matrix, both range ends, signed zero, free and driven, scalar and vector limits, exact endpoint and earliest tied extrema, nonfinite failure streams | Other shapes, edits, extrema and legacy CLI solve dispatch |
+| Policies and motion | Force floor/discriminant boundaries, lateral overflow branch, geometry cruise guard, stalled/unsatisfiable prefixes, both marches on a driven ramp, free-work balance, analytic circle, helix, quarter-roll | Loss and COM variants, reversal, long prefixes, independent convergence |
+| Packed publication and edits | Exact fit/one-over ticks and poses, pinned memory ceiling, initial-only vs zero-travel publication, failed pass retains front, shrinking dirty range, fresh byte equality | Reader errors, reserved lanes, restart on long multi-chunk input and exact chunk boundary |
+| Spatial queries | Stationary end ownership, quarter-roll and helix knots/frames, helix chord allowance, final short placement interval, singleton wheelbase, truncated observation knot and stream classes | Interior cusp, quaternion sign flips, backing placement, displaced changing-speed observation |
+
+The right column is executable reference evidence, not a set of adapter cases. A future slice that depends on one of those contracts must route that assertion through its adapter before claiming portable coverage.
+
+### Reference discrepancies
+
+- Direct `editInputs` can append to an exact fit and successfully publish the path, but it does not advance `endTick`. A seven-intent result has `count: 8, endTick: 6` and `readTrajectory` rejects it. The corpus checks append acceptance and path length; the invalid header is a pin-only characterization, not a target expectation. A port must explicitly settle append metadata before claiming that slice.
+- The lateral denominator cannot vanish in finite exact arithmetic after a nonzero speed passes the force floor and the discriminant is nonnegative: `v * across = |v| * (|v| + sqrt(D)) / 2`. The isolated reachable case uses finite inputs that overflow intermediates, producing a NaN `have` at the motion boundary. That is not a finite refusal payload and must not be serialized as a normal CLI verdict.
+
+Qualification run on Linux x86_64, Bun 1.4.5: 8 perturbation tests passed in 62 ms; 291 headless tests (37 corpus tests including perturbations) passed in 22.68 s. Pre-land was not run. Independent review of the comparison and remaining coverage is separate from this run.
