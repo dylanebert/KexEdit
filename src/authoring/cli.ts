@@ -4,7 +4,7 @@ import { openSavedRide } from "./document";
 import { hostRide, requestRide, withRideWriter } from "./host";
 import { failure, mutates, parseOffset, type Result, rideSession, usage } from "./verbs";
 
-async function run([verb, ...args]: string[]): Promise<Result> {
+export async function runCli([verb, ...args]: string[]): Promise<Result> {
     const invalid = () => { throw new Error(usage.trimEnd()); };
     if (verb === "--help" && args.length === 0) return { stdout: usage };
     if (verb === "host") {
@@ -35,9 +35,11 @@ async function run([verb, ...args]: string[]): Promise<Result> {
     return mutates(verb) ? withRideWriter(location, local) : local(location);
 }
 
-const result = await run(Bun.argv.slice(2)).catch(failure);
-if ("stdout" in result) process.stdout.write(result.stdout);
-else {
-    console.error(result.error);
-    process.exitCode = result.code;
+if (import.meta.main) {
+    const result = await runCli(Bun.argv.slice(2)).catch(failure);
+    if ("stdout" in result) process.stdout.write(result.stdout);
+    else {
+        console.error(result.error);
+        process.exitCode = result.code;
+    }
 }

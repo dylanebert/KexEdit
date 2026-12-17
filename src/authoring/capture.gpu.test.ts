@@ -83,8 +83,8 @@ function hasPathPixel(image: PNG, x: number, y: number, allowGreen: boolean) {
 
 test("capture shows the tick-zero train, crest and trough without editing or changing solve", async () => {
     const dir = await mkdtemp("/tmp/kex-capture-");
-    const ride = join(dir, "ride.json"), target = join(dir, "sock"), output = join(dir, "drop.png");
-    const bytes = await readFile(join(import.meta.dir, "first-drop.ride.json"), "utf8");
+    const ride = join(dir, "ride.kex"), target = join(dir, "sock"), output = join(dir, "drop.png");
+    const bytes = await readFile(join(import.meta.dir, "first-drop.kex"), "utf8");
     await writeFile(ride, bytes);
     const host = Bun.spawn([process.execPath, cli, "host", ride, "--target", target], { stderr: "pipe" });
     const local = (verb: string, ...args: string[]) => run(verb, ride, ...args);

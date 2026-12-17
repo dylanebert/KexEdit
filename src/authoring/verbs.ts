@@ -2,7 +2,7 @@ import { mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { observeTrajectory } from "../trajectory/observe";
 import { feltForces, tickAt, type Trajectory } from "../trajectory/trajectory";
-import { readPrescriptions, type SavedRideDocument, saveRide, solveRide } from "./document";
+import { readPrescriptions, type SavedRideDocument, saveKex, solveRide } from "./document";
 import { checkJsonMembers } from "./json-members";
 import { applyOps, type RideOp } from "./ops";
 import { accelerationLimitAt, laneNames, valueAt } from "./prescriptions";
@@ -11,6 +11,7 @@ import { builtInShapes } from "./shape-definitions";
 const presets = Object.keys(builtInShapes).filter(id => id !== "bezier").join(", ");
 
 export const usage = `usage: bun run kexedit COMMAND
+  RIDE is a .kex file. Legacy .ride.json files also open; edits save native JSON in place.
   host RIDE --target SOCKET [--view [--no-open] [--offset METERS]]
     --view prints and opens a private editor URL. --no-open only prints it.
     --offset sets the default for observe on this host.
@@ -45,7 +46,11 @@ export const usage = `usage: bun run kexedit COMMAND
 `;
 
 export type Result = { stdout: string } | { code: 1 | 2; error: string };
-const json = (value: unknown): Result => ({ stdout: `${JSON.stringify(value)}\n` });
+// Bun supports raw JSON numbers; unlike a string placeholder this cannot touch user strings.
+const { rawJSON } = JSON as typeof JSON & { rawJSON(text: string): object };
+const json = (value: unknown): Result => ({
+    stdout: `${JSON.stringify(value, (_, item) => Object.is(item, -0) ? rawJSON("-0") : item)}\n`,
+});
 export const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 export const failure = (error: unknown): Result => ({ code: 1, error: message(error) });
 export const mutates = (verb: string) => verb === "apply" || verb === "undo";
@@ -119,7 +124,7 @@ export function rideSession(file: string, document: SavedRideDocument, defaultOf
                     if (args.length === 0) return { stdout: usage };
                     break;
                 case "get":
-                    if (args.length === 0) return { stdout: saveRide(document) };
+                    if (args.length === 0) return { stdout: saveKex(document) };
                     break;
                 case "solve":
                     if (args.length === 0) {
@@ -180,7 +185,7 @@ export function rideSession(file: string, document: SavedRideDocument, defaultOf
                     const ops = args.length ? readOps(args[0]) : history.at(-1);
                     if (!ops) throw new Error("undo: no edit in history; file undo requires inverse ops");
                     const next = applyOps(document, ops);
-                    const bytes = saveRide(next.document);
+                    const bytes = saveKex(next.document);
                     await replaceRide(file, bytes);
                     document = next.document;
                     if (verb === "apply") {

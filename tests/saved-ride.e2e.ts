@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
-const fixture = "src/authoring/geometric-handoff.ride.json";
+const fixture = "src/authoring/geometric-handoff.kex";
+const drop = "src/authoring/first-drop.kex";
 
 async function capture(page: Page, name: string) {
     if (process.env.KEXEDIT_CAPTURE_DIR) {
@@ -31,7 +32,6 @@ test("first-drop lane spans meet at the authored tick and selection follows the 
     const labels = page.locator(".timeline-lane-label");
     await expect(labels).toHaveText(["Normal", "Lateral", "Roll", "Velocity"]);
     await capture(page, "empty-startup");
-    const drop = "src/authoring/first-drop.ride.json";
     expect(await open(drop)).toEqual({ version: 5, length: 650, endReason: "complete", endTick: 650 });
     const surface = page.locator('[data-region="timeline-surface"]');
     const pitch = surface.locator('[data-lane="0"] button');
@@ -197,7 +197,7 @@ test("observed motion keeps timeline interaction and replaces traces with the so
 test("clicking empty timeline space deselects the span without moving the playhead", async ({ page }) => {
     await page.goto("/");
     await page.locator('[data-shell-ready="true"]').waitFor();
-    await page.evaluate(text => window.kexedit!.openRide(text), readFileSync("src/authoring/first-drop.ride.json", "utf8"));
+    await page.evaluate(text => window.kexedit!.openRide(text), readFileSync(drop, "utf8"));
     const span = page.getByRole("button", { name: "Normal transition" }).first();
     const ruler = page.getByRole("slider", { name: "Timeline playhead" });
     await span.click();
@@ -214,7 +214,7 @@ test("clicking empty timeline space deselects the span without moving the playhe
 test("dragging across an empty timeline lane keeps the span selected", async ({ page }) => {
     await page.goto("/");
     await page.locator('[data-shell-ready="true"]').waitFor();
-    await page.evaluate(text => window.kexedit!.openRide(text), readFileSync("src/authoring/first-drop.ride.json", "utf8"));
+    await page.evaluate(text => window.kexedit!.openRide(text), readFileSync(drop, "utf8"));
     const span = page.getByRole("button", { name: "Normal transition" }).first();
     await span.click();
     await expect(span).toHaveAttribute("aria-pressed", "true");
@@ -232,7 +232,7 @@ test("a one-tick span still paints its quantity header at fit zoom", async ({ pa
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await page.locator('[data-shell-ready="true"]').waitFor();
-    const ride = JSON.parse(readFileSync("src/authoring/first-drop.ride.json", "utf8"));
+    const ride = JSON.parse(readFileSync(drop, "utf8"));
     Object.assign(ride.transitions[0], { start: 100, end: 101 });
     await page.evaluate(text => window.kexedit!.openRide(text), JSON.stringify(ride));
     const header = page.locator('[data-lane="0"] [data-quantity="normalG"] .timeline-span-header').first();
@@ -255,7 +255,7 @@ test("open saved v4 on the ordinary page and reopen a replacement at the same fi
     await expect(page.locator('.timeline-span, [data-region="playhead"]')).toHaveCount(0);
     const dir = mkdtempSync(join(tmpdir(), "kexedit-saved-"));
     try {
-        const saved = join(dir, "handoff.ride.json");
+        const saved = join(dir, "handoff.kex");
         const solve = () => JSON.parse(execFileSync("bun", ["run", "kexedit", "solve", saved], { encoding: "utf8" }));
         writeFileSync(saved, readFileSync(fixture));
         const baseline = await page.evaluate(text => window.kexedit!.openRide(text), readFileSync(saved, "utf8"));
@@ -279,7 +279,7 @@ test("open saved v4 on the ordinary page and reopen a replacement at the same fi
         replacement.spans[2].parameters.normalG = -10;
         writeFileSync(saved, JSON.stringify(replacement));
         const reopened = await page.evaluate(({ text, name }) => window.kexedit!.openRide(new File([text], name)),
-            { text: readFileSync(saved, "utf8"), name: "handoff.ride.json" });
+            { text: readFileSync(saved, "utf8"), name: "handoff.kex" });
         expect(reopened).toEqual({ version: 4, length: 75, endReason: "unsatisfiable", endTick: 50 });
         expect(solve()).toMatchObject({ endReason: reopened.endReason, endTick: reopened.endTick });
         await expect(ruler).toHaveAttribute("aria-valuenow", "0");

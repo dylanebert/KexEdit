@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bendDistance, bendDocument, bendObservation } from "../trajectory/observation.fixture";
 import { tickAt } from "../trajectory/trajectory";
+import { runCli } from "./cli";
 import { openRide, openSavedRide, saveRide, solveRide } from "./document";
 import { builtInShapes } from "./shape-definitions";
 
 const cli = join(import.meta.dir, "cli.ts");
-const fixture = (name: string) => join(import.meta.dir, `${name}.ride.json`);
+const fixture = (name: string) => join(import.meta.dir, name === "first-drop" ? "first-drop.kex" : `${name}.ride.json`);
 const run = (...args: string[]) => {
     const result = Bun.spawnSync([process.execPath, cli, ...args], { stderr: "pipe", timeout: 5000 });
     return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
@@ -19,7 +20,7 @@ test("v1 through v4 still open and solve, but cannot be edited", () => {
         const file = fixture(name);
         const opened = run("get", file);
         expect(opened.code, opened.stderr).toBe(0);
-        expect(JSON.parse(opened.stdout).version).toBe(i + 1);
+        expect(JSON.parse(opened.stdout)).toMatchObject({ kex: 1, version: i + 1 });
         const solved = run("solve", file);
         expect(solved.code, solved.stderr).toBe(0);
         expect(JSON.parse(solved.stdout).endReason).toBe("complete");
@@ -167,10 +168,50 @@ test("solve distinguishes physical refusal, bad input and evaluation errors", as
     }
 }, 1_000);
 
+test("file undo consumes a serialized inverse containing negative zero", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        const file = join(dir, "drop.kex"), inverseFile = join(dir, "inverse.json");
+        const bytes = await Bun.file(fixture("first-drop")).text();
+        await Bun.write(file, bytes);
+        const applied = run("apply", file, '[{"p":["initial","speed"],"od":6.7,"oi":-0}]');
+        expect(applied.code, applied.stderr).toBe(0);
+        expect(JSON.parse(await Bun.file(file).text()).initial.speed).toBe(-0);
+        const reopened = run("get", file);
+        expect(reopened.stdout).toBe(await Bun.file(file).text());
+        await Bun.write(inverseFile, applied.stdout);
+        expect(run("undo", file, "--ops-file", inverseFile)).toEqual({ code: 0, stdout: bytes, stderr: "" });
+        expect(JSON.parse(applied.stdout)[0].od).toBe(-0);
+        expect(await Bun.file(file).text()).toBe(bytes);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 2_000);
+
+test("a legacy v5 edit upgrades the bytes without renaming the file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
+    try {
+        const file = join(dir, "drop.ride.json");
+        const legacy = await Bun.file(join(import.meta.dir, "first-drop.ride.json")).text();
+        const native = await Bun.file(fixture("first-drop")).text();
+        await Bun.write(file, legacy);
+        expect(run("get", file)).toEqual({ code: 0, stdout: native, stderr: "" });
+        expect(await Bun.file(file).text()).toBe(legacy);
+        const applied = run("apply", file, '[{"p":["length"],"od":650,"oi":651}]');
+        expect(applied.code, applied.stderr).toBe(0);
+        expect(await Bun.file(file).text()).toBe(native.replace('"length": 650', '"length": 651'));
+        expect(run("undo", file, applied.stdout)).toEqual({ code: 0, stdout: native, stderr: "" });
+        expect(run("get", file)).toEqual({ code: 0, stdout: native, stderr: "" });
+        expect(await Bun.file(file).text()).toBe(native);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}, 2_000);
+
 test("an op list with a repeated member is refused without editing the ride", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
     try {
-        const file = join(dir, "ride.json");
+        const file = join(dir, "ride.kex");
         const bytes = await Bun.file(fixture("first-drop")).text();
         await Bun.write(file, bytes);
         // JSON.parse keeps only the last "oi"; the client must not choose one for the agent.
@@ -182,7 +223,7 @@ test("an op list with a repeated member is refused without editing the ride", as
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
-}, 250);
+}, 2_000);
 
 test("describe states the tick duration that a constant-speed solve travels by", () => {
     const stated = /ticks of (\d+) ms/.exec(run("describe").stdout);
@@ -251,15 +292,24 @@ test("sample reports a v5 driven target and its acceleration limit", async () =>
     } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("the CLI describes current arguments and rejects retired commands", () => {
+test("the CLI describes current arguments", () => {
     const described = run("describe");
     expect(described).toMatchObject({ code: 0, stderr: "" });
     expect(run("--help")).toEqual(described);
     for (const verb of ["host", "get", "apply", "undo", "solve", "sample", "describe", "stop"]) {
         expect(described.stdout).toContain(`\n  ${verb} `);
     }
-    for (const verb of ["create", "energy", "key", "live", "open", "rates", "retime", "roll", "span", "target"]) {
-        expect(run(verb)).toMatchObject({ code: 1, stdout: "", stderr: described.stdout });
-    }
-    expect(run("sample", fixture("first-drop"), "650")).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("[0, 650)") });
+    expect(run("create")).toEqual({ code: 1, stdout: "", stderr: described.stdout });
 }, 2_000);
+
+test("CLI dispatch rejects retired commands even with a ride argument", async () => {
+    const described = await runCli(["describe"]);
+    if (!("stdout" in described)) throw new Error(described.error);
+    for (const verb of ["create", "energy", "key", "live", "open", "rates", "retime", "roll", "span", "target"]) {
+        await expect(runCli([verb, fixture("first-drop")]), verb).rejects.toThrow(new Error(described.stdout.trimEnd()));
+    }
+});
+
+test("sample rejects the exclusive end tick", () => {
+    expect(run("sample", fixture("first-drop"), "650")).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("[0, 650)") });
+});

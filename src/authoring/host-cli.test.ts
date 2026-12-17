@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { bendDocument } from "../trajectory/observation.fixture";
-import { saveRide } from "./document";
+import { saveKex } from "./document";
 import { hostViewExchange, hostViewOffsetHeader, hostViewRide } from "./host-view-route";
 
 const cli = join(import.meta.dir, "cli.ts");
@@ -15,7 +15,7 @@ async function result(child: ReturnType<typeof spawn>) {
     return { code, stdout, stderr };
 }
 const run = (...args: string[]) => result(spawn(args));
-const fixture = join(import.meta.dir, "first-drop.ride.json");
+const fixture = join(import.meta.dir, "first-drop.kex");
 
 async function waitForSocket(path: string) {
     for (let i = 0; i < 100; i++) {
@@ -28,7 +28,7 @@ async function waitForSocket(path: string) {
 test("file and host verbs agree, stale edits cannot overwrite commits, and disconnect does not stop the host", async () => {
     const dir = await mkdtemp("/tmp/kex-host-");
     const target = join(dir, "sock");
-    const file = join(dir, "file.ride.json"), hosted = join(dir, "host.ride.json");
+    const file = join(dir, "file.kex"), hosted = join(dir, "host.kex");
     const opsFile = join(dir, "ops.json");
     const canonical = await readFile(fixture, "utf8");
     await Promise.all([writeFile(file, canonical), writeFile(hosted, canonical)]);
@@ -47,6 +47,25 @@ test("file and host verbs agree, stale edits cannot overwrite commits, and disco
         await same(local("describe"), remote("describe"));
         expect(await same(local("get"), remote("get"))).toBe(canonical);
         await same(local("solve"), remote("solve"));
+        const speed = '[{"p":["initial","speed"],"od":6.7,"oi":-0}]';
+        const speedInverse = await same(local("apply", speed), remote("apply", speed));
+        expect(JSON.parse(speedInverse)[0].od).toBe(-0);
+        const signed = await same(local("get"), remote("get"));
+        expect(JSON.parse(signed).initial.speed).toBe(-0);
+        for (const [ops, diagnostic] of [
+            ['[{"p":["initial","speed"],"od":0,"oi":7}]', "stale old value"],
+            ['[{"p":["initial","speed"],"od":-0,"oi":7},{"p":["length"],"od":650,"oi":0}]', "length"],
+            ['[{"p":["initial","speed"],"od":-0,"oi":7,"oi":8}]', "duplicate JSON member"],
+        ]) {
+            const rejected = await remote("apply", ops);
+            expect(rejected).toEqual(await local("apply", ops));
+            expect(rejected).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining(diagnostic) });
+            expect((await remote("get")).stdout).toBe(signed);
+            expect(await readFile(hosted, "utf8")).toBe(signed);
+            expect(await readFile(file, "utf8")).toBe(signed);
+        }
+        expect(await same(local("undo", speedInverse), remote("undo"))).toBe(canonical);
+        expect((await remote("undo")).stderr).toContain("no edit in history");
         const ops = '[{"p":["initialLanes","yaw","value"],"od":0,"oi":0.25}]';
         await writeFile(opsFile, ops);
         const inverse = await same(local("apply", ops), remote("apply", "--ops-file", opsFile));
@@ -105,6 +124,7 @@ test("file and host verbs agree, stale edits cannot overwrite commits, and disco
         expect(await lstat(target).catch(error => error.code)).toBe("ENOENT");
         expect(await lstat(`${hosted}.kexedit-lock`).catch(error => error.code)).toBe("ENOENT");
         expect(await result(host)).toMatchObject({ code: 0, stdout: "", stderr: expect.stringContaining("host listening:") });
+        expect(await run("get", hosted)).toEqual({ code: 0, stdout: canonical, stderr: "" });
     } finally {
         if (host.exitCode === null) host.kill();
         await host.exited;
@@ -114,8 +134,8 @@ test("file and host verbs agree, stale edits cannot overwrite commits, and disco
 
 test("hosted observation defaults to the offset on the authenticated snapshot", async () => {
     const dir = await mkdtemp("/tmp/kex-observe-host-");
-    const target = join(dir, "sock"), ride = join(dir, "ride.json");
-    const document = saveRide(bendDocument);
+    const target = join(dir, "sock"), ride = join(dir, "ride.kex");
+    const document = saveKex(bendDocument);
     await mkdir(join(dir, "dist"));
     await Promise.all([writeFile(ride, document), writeFile(join(dir, "dist/index.html"), "<!doctype html>")]);
     const host = Bun.spawn([process.execPath, "--preload", join(import.meta.dir, "preload.ts"), cli,
@@ -248,6 +268,7 @@ test("an edit whose ride write fails is refused and the host keeps the file's do
         });
         expect(await readFile(ride, "utf8")).toBe(canonical);
         expect((await run("get", "--target", target)).stdout).toBe(canonical);
+        expect((await run("undo", "--target", target)).stderr).toContain("no edit in history");
         await chmod(dir, 0o700);
         expect((await run("stop", "--target", target)).code).toBe(0);
     } finally {

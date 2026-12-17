@@ -61,15 +61,13 @@ def draw():
 class KEXEDIT_OT_open(bpy.types.Operator, ImportHelper):
     bl_idname = 'kexedit.open_path'
     bl_label = 'Open KexEdit Ride'
-    filename_ext = '.json'
-    filter_glob: bpy.props.StringProperty(default='*.ride.json', options={'HIDDEN'})
+    filename_ext = '.kex'
+    filter_glob: bpy.props.StringProperty(default='*.kex;*.ride.json', options={'HIDDEN'})
 
     def execute(self, context):
         global overlay
         path = Path(bpy.path.abspath(self.filepath)).absolute()
         solver = Path(__file__).with_name('kexedit-path')
-        reset(None)
-        redraw(context)
         try:
             # Blender's ZIP extraction can discard executable bits.
             if not solver.stat().st_mode & 0o100:
@@ -82,6 +80,7 @@ class KEXEDIT_OT_open(bpy.types.Operator, ImportHelper):
         except (OSError, ValueError) as error:
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}
+        redraw(context)
         if not overlay.lines:
             self.report({'WARNING'}, overlay.status)
         return {'FINISHED'}
