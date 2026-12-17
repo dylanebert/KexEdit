@@ -53,6 +53,30 @@ confirms that motion would refuse at tick zero, while resolution still reports
 the missing speed prescription at tick two. This check does not run WASM or
 compose the Rust resolver with the policy march.
 
+## Release prescription regions and policy composition
+
+With Rust and the `wasm32-unknown-unknown` target installed, run in order:
+
+```sh
+timeout 10s bun test ./oracle/rust-core/regions-targets.check.ts -t 'intent perturbation'
+timeout 60s bun test ./oracle/rust-core/regions-targets.check.ts \
+  ./oracle/rust-core/policy-targets.check.ts ./oracle/rust-core/execution.test.ts
+```
+
+Both release targets resolve the same normalized lanes against the pinned
+intent and error corpus. The oracle ABI passes the Rust intents directly to
+the Rust policy after resolution succeeds; TypeScript only transports inputs
+and compares outputs. The negative controls change a per-tick limit at tick 3
+and a scalar limit starting at tick 8 from `-0` to `0`. The full motion trace
+still refuses at tick 0, but the intent comparison must name the target, tick
+and `energy.accel`. The invalid suffix case reports a missing speed prescription
+at tick 2 even though its valid prefix refuses at tick 0.
+
+Composition checks compare traces to independent motion fixtures. The 256 MiB
+capacity check separately exercises the shipped browser module, not the oracle
+module. Neither check qualifies document parsing, browser rendering, or packed
+publication of the composed Rust trace.
+
 ## Release default policies
 
 From the repository root, with Rust and the `wasm32-unknown-unknown` target installed:

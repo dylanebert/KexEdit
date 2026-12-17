@@ -1,5 +1,6 @@
 //! Unpacked trace ABI for the oracle only. Not linked into the browser kernel.
-use super::policy::{advance, Constants, Energy, ForceQuantity, Lane, Shape, Stop};
+use super::policy::{advance, Constants, Energy, ForceQuantity, Intent, Lane, Shape, Stop};
+use super::prescriptions::{resolve, Lanes, Quantity, Region, Samples, Speed};
 use super::State;
 use core::fmt::{self, Write};
 
@@ -42,6 +43,21 @@ pub unsafe extern "C" fn policyTrace(
     let source = core::slice::from_raw_parts(source, 16 + 7 * len);
     let trace = core::slice::from_raw_parts_mut(trace, 14 + 13 * len);
     let mut message = Diagnostic(core::slice::from_raw_parts_mut(message, 256), 0);
+    march_trace(
+        &source[..16],
+        source[16..].chunks_exact(7).map(decode_intent),
+        trace,
+        &mut message,
+    );
+    message.1 as u32
+}
+
+fn march_trace(
+    source: &[f64],
+    intents: impl Iterator<Item = Intent>,
+    trace: &mut [f64],
+    message: &mut Diagnostic<'_>,
+) {
     let rate = source[0];
     let constants = Constants {
         g: source[1],
@@ -60,33 +76,9 @@ pub unsafe extern "C" fn policyTrace(
     let (header, rows) = trace.split_at_mut(14);
     header[..5].fill(0.0);
     store_state(&mut header[5..], state);
-    for (tick, (intent, row)) in source[16..]
-        .chunks_exact(7)
-        .zip(rows.chunks_exact_mut(13))
-        .enumerate()
+    for (tick, (Intent { shape, energy }, row)) in
+        intents.zip(rows.chunks_exact_mut(13)).enumerate()
     {
-        let vector = intent[1..4].try_into().unwrap();
-        let shape = match intent[0] {
-            0.0 => Shape::Rates(vector),
-            1.0 => Shape::Geometry(vector),
-            2.0 => {
-                let [normal, lateral, roll] = vector;
-                Shape::Forces {
-                    normal,
-                    lateral,
-                    roll,
-                }
-            }
-            _ => unreachable!(),
-        };
-        let energy = match intent[4] {
-            0.0 => Energy::Free,
-            1.0 => Energy::Driven {
-                target: intent[5],
-                accel: intent[6],
-            },
-            _ => unreachable!(),
-        };
         match advance(&state, shape, energy, rate, constants, tick) {
             Ok((input, next)) => {
                 row[..3].copy_from_slice(&input.omega);
@@ -115,5 +107,169 @@ pub unsafe extern "C" fn policyTrace(
             }
         }
     }
+}
+
+fn decode_intent(row: &[f64]) -> Intent {
+    let [x, y, z] = row[1..4].try_into().unwrap();
+    let shape = match row[0] {
+        0.0 => Shape::Rates([x, y, z]),
+        1.0 => Shape::Geometry([x, y, z]),
+        2.0 => Shape::Forces {
+            normal: x,
+            lateral: y,
+            roll: z,
+        },
+        _ => unreachable!(),
+    };
+    let energy = match row[4] {
+        0.0 => Energy::Free,
+        1.0 => Energy::Driven {
+            target: row[5],
+            accel: row[6],
+        },
+        _ => unreachable!(),
+    };
+    Intent { shape, energy }
+}
+
+fn encode_intent(Intent { shape, energy }: Intent, row: &mut [f64]) {
+    let (tag, values) = match shape {
+        Shape::Rates(v) => (0.0, v),
+        Shape::Geometry(v) => (1.0, v),
+        Shape::Forces {
+            normal,
+            lateral,
+            roll,
+        } => (2.0, [normal, lateral, roll]),
+    };
+    row[0] = tag;
+    row[1..4].copy_from_slice(&values);
+    row[4..].copy_from_slice(&match energy {
+        Energy::Free => [0.0, 0.0, 0.0],
+        Energy::Driven { target, accel } => [1.0, target, accel],
+    });
+}
+
+fn number(source: &mut &[f64]) -> f64 {
+    let (first, rest) = source.split_first().unwrap();
+    *source = rest;
+    *first
+}
+
+fn samples<'a>(source: &mut &'a [f64]) -> Samples<'a> {
+    let count = number(source);
+    if count == -1.0 {
+        Samples::Scalar(number(source))
+    } else {
+        let (values, rest) = source.split_at(count as usize);
+        *source = rest;
+        Samples::PerTick(values)
+    }
+}
+
+fn lane<'a, T>(
+    source: &mut &'a [f64],
+    mut read: impl FnMut(f64, &mut &'a [f64]) -> T,
+) -> Vec<Region<T>> {
+    (0..number(source) as usize)
+        .map(|_| Region {
+            start: number(source) as usize,
+            end: number(source) as usize,
+            prescription: read(number(source), source),
+        })
+        .collect()
+}
+
+/// Input: policy header, tick count, then pitch/yaw/roll/speed lanes.
+/// Each lane starts with a region count; each region has start, end, quantity
+/// tag and its samples. A sample block starts with -1 for a scalar or its count.
+/// Output: resolution status (0 success, 1 error), all seven-float intent rows,
+/// then the policy trace. On resolution error only the status and message are written.
+/// Buffers follow the same safety contract as policyTrace.
+#[no_mangle]
+pub unsafe extern "C" fn regionTrace(
+    source: *const f64,
+    words: u32,
+    output: *mut f64,
+    message: *mut u8,
+) -> u32 {
+    let source = core::slice::from_raw_parts(source, words as usize);
+    let (header, mut regions) = source.split_at(16);
+    let len = number(&mut regions) as usize;
+    let output = core::slice::from_raw_parts_mut(output, 1 + 7 * len + 14 + 13 * len);
+    let mut message = Diagnostic(core::slice::from_raw_parts_mut(message, 256), 0);
+    fn angular<'a>(tag: f64, source: &mut &'a [f64]) -> (Quantity, Samples<'a>) {
+        use Quantity::*;
+        (
+            [
+                NormalG,
+                LateralG,
+                PitchRadPerSecond,
+                YawRadPerSecond,
+                RollRadPerSecond,
+                PitchRadPerMeter,
+                YawRadPerMeter,
+                RollRadPerMeter,
+            ][tag as usize],
+            samples(source),
+        )
+    }
+    let pitch = lane(&mut regions, angular);
+    let yaw = lane(&mut regions, angular);
+    let roll = lane(&mut regions, angular);
+    let speed = lane(&mut regions, |tag, source| match tag {
+        8.0 => Speed::Free,
+        9.0 => Speed::Driven {
+            target: samples(source),
+            accel: samples(source),
+        },
+        _ => unreachable!(),
+    });
+    assert!(regions.is_empty());
+    let mut intents = vec![
+        Intent {
+            shape: Shape::Rates([0.0; 3]),
+            energy: Energy::Free
+        };
+        len
+    ];
+    match resolve(
+        Lanes {
+            pitch: &pitch,
+            yaw: &yaw,
+            roll: &roll,
+            speed: &speed,
+        },
+        &mut intents,
+    ) {
+        Err(error) => {
+            output[0] = 1.0;
+            write!(message, "{error}").unwrap();
+        }
+        Ok(()) => {
+            output[0] = 0.0;
+            let (encoded, trace) = output[1..].split_at_mut(7 * len);
+            for (intent, row) in intents.iter().copied().zip(encoded.chunks_exact_mut(7)) {
+                encode_intent(intent, row);
+            }
+            march_trace(header, intents.into_iter(), trace, &mut message);
+        }
+    }
     message.1 as u32
+}
+
+// The test module uses Rust allocations internally. The host must also acquire
+// its buffers from the allocator, not write into unreserved linear memory.
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub unsafe extern "C" fn oracleAlloc(bytes: usize) -> *mut u8 {
+    let layout = std::alloc::Layout::from_size_align(bytes, 8).unwrap();
+    std::alloc::alloc_zeroed(layout)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub unsafe extern "C" fn oracleFree(ptr: *mut u8, bytes: usize) {
+    let layout = std::alloc::Layout::from_size_align(bytes, 8).unwrap();
+    std::alloc::dealloc(ptr, layout);
 }

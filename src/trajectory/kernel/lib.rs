@@ -1,8 +1,8 @@
 //! Resolved-input trajectory integration, shared by native Rust and the WASM kernel.
 
-#![cfg_attr(target_arch = "wasm32", no_std)]
+#![cfg_attr(all(target_arch = "wasm32", not(feature = "policy-test")), no_std)]
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "policy-test")))]
 mod wasm;
 
 #[cfg(feature = "policy-test")]
