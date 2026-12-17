@@ -6,6 +6,8 @@ import type { RideConstants } from "../../src/trajectory/trajectory";
 import type { Trace } from "../../tests/driven-policy/cases";
 import { check } from "./compare";
 import type { PrescriptionLanes } from "../../src/authoring/prescriptions";
+import type { LaneDocument } from "../../src/authoring/document";
+import { canonicalRows, encodeFields } from "./shaped-region-transport";
 
 export const targets = ["native", "wasm"] as const;
 type Target = typeof targets[number];
@@ -26,12 +28,13 @@ async function loadTarget(target: Target) {
         const bytes = await Bun.file(`${root}/kexedit_trajectory_kernel.wasm`).arrayBuffer();
         const { instance } = await WebAssembly.instantiate(bytes);
         type Call = (source: number, count: number, output: number, message: number) => number;
-        const { memory, oracleAlloc, oracleFree, policyTrace, regionTrace } = instance.exports as {
+        const { memory, oracleAlloc, oracleFree, policyTrace, regionTrace, shapedTrace } = instance.exports as {
             memory: WebAssembly.Memory;
             oracleAlloc(bytes: number): number;
             oracleFree(ptr: number, bytes: number): void;
             policyTrace: Call;
             regionTrace: Call;
+            shapedTrace: Call;
         };
         const transfer = (call: Call): Transfer => (source, count, output, message) => {
             const bytes = source.byteLength + output.byteLength + message.byteLength;
@@ -49,12 +52,12 @@ async function loadTarget(target: Target) {
                 oracleFree(start, bytes);
             }
         };
-        return { policyTrace: transfer(policyTrace), regionTrace: transfer(regionTrace) };
+        return { policyTrace: transfer(policyTrace), regionTrace: transfer(regionTrace), shapedTrace: transfer(shapedTrace) };
     } else {
         const prefix = process.platform === "win32" ? "" : "lib";
         const signature = { args: ["ptr", "u32", "ptr", "ptr"], returns: "u32" } as const;
         return dlopen(`${root}/${prefix}kexedit_trajectory_kernel.${suffix}`, {
-            policyTrace: signature, regionTrace: signature,
+            policyTrace: signature, regionTrace: signature, shapedTrace: signature,
         }).symbols;
     }
 }
@@ -78,8 +81,29 @@ export async function loadPolicy(target: Target) {
     };
 }
 
+export async function loadShaped(target: Target) {
+    const { shapedTrace } = await loadTarget(target);
+    return (id: string, doc: LaneDocument): { rows: string[]; trace?: PolicyTrace } => {
+        const fields = new TextEncoder().encode(encodeFields(doc));
+        const { length, initial, constants } = doc;
+        // Room for three angular regions and samples plus one intent per tick.
+        const capacity = 1024 + 512 * length;
+        const source = new Float64Array(19 + Math.ceil(fields.byteLength / 8));
+        source.set([...header({ ...initial, distance: 0 }, 100, constants), length, fields.byteLength, capacity]);
+        new Uint8Array(source.buffer, 19 * 8).set(fields);
+        const output = new Float64Array(2 + 14 + 13 * length), message = new Uint8Array(256 + capacity);
+        const bytes = shapedTrace(source, source.length, output, message);
+        const text = decodeMessage(id, bytes, message.subarray(256));
+        if (!text) throw new Error(`${id}: missing regions or error`);
+        const rows = canonicalRows(text);
+        if (output[0] === 1) return { rows };
+        check(id, "shaped build status", output[0], 0);
+        return { rows, trace: decodeTrace(id, length, output.subarray(2), decodeMessage(id, output[1], message.subarray(0, 256))) };
+    };
+}
+
 function decodeMessage(id: string, length: number, message: Uint8Array) {
-    if (length > message.length) throw new Error(`${id} invalid diagnostic length ${length}`);
+    if (!Number.isInteger(length) || length < 0 || length > message.length) throw new Error(`${id} invalid diagnostic length ${length}`);
     return length ? new TextDecoder("utf-8", { fatal: true }).decode(message.subarray(0, length)) : undefined;
 }
 

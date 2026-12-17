@@ -1,4 +1,5 @@
-import { decimal, shapedCases } from "./shaped-region-cases";
+import { shapedCases } from "./shaped-region-cases";
+import { decimal } from "./shaped-region-transport";
 
 // Argument: absolute path to document.ts in the reference tree.
 const { readPrescriptions, resolveRide } = await import(process.argv[2]) as typeof import("../../src/authoring/document");

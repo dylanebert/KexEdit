@@ -23,6 +23,22 @@ export const shapedCases: Record<string, LaneDocument> = {
     "one-tick-center": { ...seams, length: 1, transitions: [{ ...oneTick, start: 0, end: 1 }] },
     "unsorted-seams": seams,
     "first-drop": drop,
+    "refused-before-shaped-suffix": { ...seams, initial: { ...seams.initial, speed: 5 },
+        initialLanes: { ...seams.initialLanes, pitch: { quantity: "normalG", value: 1 },
+            roll: { quantity: "rollRadPerSecond", value: 0 } },
+        transitions: [{ ...oneTick, start: 3, end: 4, to: 5 }],
+        energy: { kind: "driven", target: 4.75, accel: 25 },
+    },
+    "remaining-easings": { ...seams, length: 8,
+        initialLanes: { ...seams.initialLanes, pitch: { quantity: "normalG", value: -2 } },
+        transitions: [
+            { ...oneTick, start: 0, end: 2, shape: { id: "sineInOut", params: null } },
+            { ...oneTick, start: 2, end: 4, to: 3, shape: { id: "smoothstep", params: null } },
+            { ...oneTick, start: 4, end: 6, to: 5, shape: { id: "quadOut", params: null } },
+            { ...oneTick, start: 6, end: 8, to: 4, shape: { id: "smootherstep", params: null } },
+            { ...yaw, start: 0, end: 2, to: 0.5 },
+        ],
+    },
     "overlap-lane-tie": overlap,
     "overlap-source-tie": { ...seams, transitions: [oneTick, { ...oneTick, end: 3 }] },
     "overlap-before-combination": { ...overlap,
@@ -40,4 +56,3 @@ export const shapedCases: Record<string, LaneDocument> = {
         ...seams.initialLanes, speed: { quantity: "accelerationMps2", value: 1 },
     } },
 };
-export const decimal = (value: number) => Object.is(value, -0) ? "-0" : String(value);

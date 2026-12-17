@@ -1342,6 +1342,51 @@ intent 646 forces 3.655487808614613 0 0 free
 intent 647 forces 3.6253707020715424 0 0 free
 intent 648 forces 3.5947230240149435 0 0 free
 intent 649 forces 3.5635422847818377 0 0 free
+case refused-before-shaped-suffix
+length 8
+region pitch 0 3 normalG hold 1
+region pitch 3 4 normalG transition
+sample pitch 3 2
+region pitch 4 8 normalG hold 5
+region yaw 0 8 lateralG hold 0
+region roll 0 8 rollRadPerSecond hold 0
+region speed 0 8 speedMps hold 4.75 25
+intent 0 forces 1 0 0 driven 4.75 25
+intent 1 forces 1 0 0 driven 4.75 25
+intent 2 forces 1 0 0 driven 4.75 25
+intent 3 forces 2 0 0 driven 4.75 25
+intent 4 forces 5 0 0 driven 4.75 25
+intent 5 forces 5 0 0 driven 4.75 25
+intent 6 forces 5 0 0 driven 4.75 25
+intent 7 forces 5 0 0 driven 4.75 25
+case remaining-easings
+length 8
+region pitch 0 2 normalG transition
+sample pitch 0 -0.8284271247461902
+sample pitch 1 4.82842712474619
+region pitch 2 4 normalG transition
+sample pitch 2 5.53125
+sample pitch 3 3.46875
+region pitch 4 6 normalG transition
+sample pitch 4 3.875
+sample pitch 5 4.875
+region pitch 6 8 normalG transition
+sample pitch 6 4.896484375
+sample pitch 7 4.103515625
+region yaw 0 2 lateralG transition
+sample yaw 0 0.125
+sample yaw 1 0.375
+region yaw 2 8 lateralG hold 0.5
+region roll 0 8 rollRadPerSecond hold 2
+region speed 0 8 speedMps hold 12 3
+intent 0 forces -0.8284271247461902 0.125 2 driven 12 3
+intent 1 forces 4.82842712474619 0.375 2 driven 12 3
+intent 2 forces 5.53125 0.5 2 driven 12 3
+intent 3 forces 3.46875 0.5 2 driven 12 3
+intent 4 forces 3.875 0.5 2 driven 12 3
+intent 5 forces 4.875 0.5 2 driven 12 3
+intent 6 forces 4.896484375 0.5 2 driven 12 3
+intent 7 forces 4.103515625 0.5 2 driven 12 3
 case overlap-lane-tie
 error ride document transitions[1].start: overlapping transitions in the same lane
 case overlap-source-tie

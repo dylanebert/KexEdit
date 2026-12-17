@@ -15,6 +15,9 @@ mod policy_test;
 pub mod prescriptions;
 
 #[cfg(feature = "policy-test")]
+pub mod shaped_oracle;
+
+#[cfg(feature = "policy-test")]
 pub mod shaped_regions;
 
 #[cfg(feature = "policy-test")]

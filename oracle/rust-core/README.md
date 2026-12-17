@@ -77,6 +77,10 @@ capacity check separately exercises the shipped browser module, not the oracle
 module. Neither check qualifies document parsing, browser rendering, or packed
 publication of the composed Rust trace.
 
+## Release v5 shaped regions
+
+The [shaped corpus](shaped-regions.md) qualifies decoded v5 sampling and Rust policy composition on release native and WASM, including intents after a physical refusal.
+
 ## Release default policies
 
 From the repository root, with Rust and the `wasm32-unknown-unknown` target installed:

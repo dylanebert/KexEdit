@@ -1,0 +1,51 @@
+{
+  "one-tick-center": {
+    "verdict": "complete",
+    "accepted": 1
+  },
+  "unsorted-seams": {
+    "verdict": "complete",
+    "accepted": 8
+  },
+  "first-drop": {
+    "verdict": "complete",
+    "accepted": 650
+  },
+  "refused-before-shaped-suffix": {
+    "verdict": "unsatisfiable",
+    "accepted": 1,
+    "refusal": {
+      "reason": "unsatisfiable",
+      "tick": 1,
+      "need": 5,
+      "have": 4.75,
+      "lane": "forces",
+      "quantity": "speed magnitude"
+    }
+  },
+  "remaining-easings": {
+    "verdict": "complete",
+    "accepted": 8
+  },
+  "overlap-lane-tie": {
+    "error": "ride document transitions[1].start: overlapping transitions in the same lane"
+  },
+  "overlap-source-tie": {
+    "error": "ride document transitions[1].start: overlapping transitions in the same lane"
+  },
+  "overlap-before-combination": {
+    "error": "ride document transitions[1].start: overlapping transitions in the same lane"
+  },
+  "missing-roll": {
+    "error": "tick 0: unsupported lane combination (normalG, lateralG, none, none)"
+  },
+  "body-rates-rejected": {
+    "error": "tick 0: unsupported lane combination (pitchRadPerSecond, yawRadPerSecond, rollRadPerSecond, none)"
+  },
+  "position-and-speed-rejected": {
+    "error": "tick 0: unsupported lane combination (pitchRad, lateralG, rollRadPerSecond, speedMps)"
+  },
+  "speed-lane-rejected": {
+    "error": "tick 0: unsupported lane combination (normalG, lateralG, rollRadPerSecond, accelerationMps2)"
+  }
+}
