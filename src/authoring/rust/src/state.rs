@@ -35,7 +35,7 @@ impl StateError {
     }
 }
 
-fn invalid(field: &str, message: &str) -> StateError {
+pub(crate) fn invalid(field: &str, message: &str) -> StateError {
     diagnostic(field, None, message)
 }
 
@@ -55,16 +55,16 @@ fn diagnostic(field: &str, member: Option<&[u16]>, message: &str) -> StateError 
     }
 }
 
-type Record = [(Vec<u16>, Node)];
+pub(crate) type Record = [(Vec<u16>, Node)];
 
-fn object<'a>(json: &'a Json, node: Option<Node>, at: &str) -> Result<&'a Record, StateError> {
+pub(crate) fn object<'a>(json: &'a Json, node: Option<Node>, at: &str) -> Result<&'a Record, StateError> {
     match node.map(|node| json.get(node)) {
         Some(Value::Object(entries)) => Ok(entries),
         _ => Err(invalid(at, "expected an object")),
     }
 }
 
-fn member(record: &Record, name: &str) -> Option<Node> {
+pub(crate) fn member(record: &Record, name: &str) -> Option<Node> {
     record
         .iter()
         .find(|(key, _)| key.iter().copied().eq(name.encode_utf16()))
@@ -83,7 +83,7 @@ fn array_index(key: &[u16]) -> Option<u32> {
     (index != u32::MAX).then_some(index)
 }
 
-fn fields<'a>(
+pub(crate) fn fields<'a>(
     json: &'a Json,
     node: Option<Node>,
     at: &str,
@@ -111,14 +111,14 @@ fn fields<'a>(
     Ok(record)
 }
 
-fn finite(json: &Json, node: Node, at: &str) -> Result<f64, StateError> {
+pub(crate) fn finite(json: &Json, node: Node, at: &str) -> Result<f64, StateError> {
     match json.get(node) {
         Value::Number(n) if n.is_finite() => Ok(*n),
         _ => Err(invalid(at, "expected a finite number")),
     }
 }
 
-fn tuple<const N: usize>(json: &Json, node: Node, at: &str) -> Result<[f64; N], StateError> {
+pub(crate) fn tuple<const N: usize>(json: &Json, node: Node, at: &str) -> Result<[f64; N], StateError> {
     let Value::Array(items) = json.get(node) else {
         return Err(invalid(at, &format!("expected {N} components")));
     };
