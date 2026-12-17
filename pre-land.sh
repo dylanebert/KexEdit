@@ -26,7 +26,7 @@ if $core; then
     # Only the generated module ships. Never refresh a stale artifact during verification.
     bun src/trajectory/kernel/build.ts --check
     git diff --exit-code HEAD -- src/trajectory/kernel.wasm.ts src/trajectory/kernel/Cargo.lock
-    cargo test --locked --manifest-path src/trajectory/kernel/Cargo.toml --test native_march
+    cargo test --locked --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib --tests
     bun test --timeout 10000 ./tests/resolved-march/targets.check.ts ./oracle/rust-core/*.check.ts
     if ! $full; then
         bun test oracle/rust-core tests/driven-policy tests/resolved-march
