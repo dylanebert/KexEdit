@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { openSavedRide, readLaneDocument, saveRide } from "./document";
+import { openSavedRide, readLaneDocument, saveKex, saveRide } from "./document";
 import { applyOps, type RideOp } from "./ops";
 import firstDrop from "./first-drop.ride.json";
 
@@ -13,6 +13,20 @@ function roundTrip(ops: RideOp[]) {
     expect(saveRide(ride)).toBe(bytes);
     return edited;
 }
+
+test("native v5 edits one Bezier control and undoes after reopen without touching signed zero", () => {
+    const native = saveKex({ ...ride, initial: { ...ride.initial, position: [-0, 0, 0] } });
+    const source = openSavedRide(native);
+    if (source.version !== 5) throw new Error("expected v5");
+    const { document, inverse } = applyOps(source, [
+        { p: ["transitions", 0, "shape", "params", 0], ld: 2.1056031633421624 },
+        { p: ["transitions", 0, "shape", "params", 0], li: 2 },
+    ]);
+    expect(saveKex(document)).toBe(native.replace("2.1056031633421624", "2"));
+    const reopened = openSavedRide(saveKex(document));
+    if (reopened.version !== 5) throw new Error("expected v5");
+    expect(saveKex(applyOps(reopened, inverse).document)).toBe(native);
+});
 
 test("object replacement, insertion and deletion compose and undo in reverse order", () => {
     const { document } = roundTrip([
@@ -32,7 +46,7 @@ test("only the final result must satisfy the reader, and undo survives canonical
     ]);
     const reopened = openSavedRide(saveRide(document));
     if (reopened.version !== 5) throw new Error("expected v5");
-    expect(reopened.initial.speed).toBe(0);
+    expect(reopened.initial.speed).toBe(-0);
     expect(saveRide(applyOps(reopened, inverse).document)).toBe(bytes);
 });
 

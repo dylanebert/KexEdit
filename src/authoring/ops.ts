@@ -21,7 +21,7 @@ function has(container: unknown, key: unknown): boolean {
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
-    if (a === b) return true;
+    if (Object.is(a, b)) return true;
     if (Array.isArray(a) || Array.isArray(b)) {
         return Array.isArray(a) && Array.isArray(b) && a.length === b.length
             && a.every((value, i) => sameValue(value, b[i]));
@@ -31,7 +31,10 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 function copyJson(value: unknown): unknown {
-    return JSON.parse(JSON.stringify(value));
+    // Split shared references like JSON, but keep -0 intact for edits and undo.
+    if (Array.isArray(value)) return value.map(copyJson);
+    if (object(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyJson(item)]));
+    return value;
 }
 
 const reserved = new Set(["__proto__", "constructor", "prototype"]);

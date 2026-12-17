@@ -22,11 +22,12 @@ test("permuted transitions save in tick order with ties in lane order", () => {
     expect(saveRide(openSavedRide(JSON.stringify({ ...doc, transitions: [second, roll, first] })))).toBe(canonical);
 });
 
-test("rejects duplicate v5 members at their decoded path without changing legacy opens", async () => {
+test("rejects duplicate members at their decoded path even in legacy rides", async () => {
     const duplicate = bytes.replace('"id": "bezier"', '"id": "linear", "\\u0069d": "bezier"');
     expect(() => openSavedRide(duplicate)).toThrow('ride document transitions[0].shape.id: duplicate JSON member');
     const legacy = await Bun.file(`${import.meta.dir}/geometric-handoff.ride.json`).text();
-    expect(openSavedRide(legacy.replace('"version": 4', '"version": 0, "version": 4'))).toEqual(openSavedRide(legacy));
+    expect(() => openSavedRide(legacy.replace('"version": 4', '"version": 0, "version": 4')))
+        .toThrow('root.version: duplicate JSON member');
 });
 
 // Replace one member at a time, retaining the real fixture everywhere else.

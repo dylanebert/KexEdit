@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { evaluateRide } from "../trajectory/ride";
 import { tickAt } from "../trajectory/trajectory";
-import { openRide, openSavedRide, resolveRide, saveRide, solveRide, targetAt } from "./document";
+import { openRide, openSavedRide, resolveRide, saveKex, saveRide, solveRide, targetAt } from "./document";
 
 const text = await Bun.file(new URL("./straight.ride.json", import.meta.url)).text();
 
@@ -25,6 +25,56 @@ function reverseMembers(value: unknown): unknown {
 
 test("the saved straight opens and saves to canonical bytes regardless of member order", () => {
     expect(saveRide(openSavedRide(JSON.stringify(reverseMembers(JSON.parse(text)))))).toBe(text);
+});
+
+// kex2d/tests/fixtures/cli/circular-arc.kex at edef06b, e065ffb, c5cdfc9 and ade3e81 respectively.
+test.each([1, 2, 3, 4])("reject archived Kex2D v%i before motion dispatch", async version => {
+    const archived = await Bun.file(`${import.meta.dir}/archive/circular-arc-v${version}.kex`).text();
+    expect(JSON.parse(archived).version).toBe(version);
+    for (const open of [openRide, openSavedRide]) expect(() => open(archived)).toThrow("Kex2D");
+});
+
+test.each(["straight", "retime", "body-rates", "geometric-handoff", "first-drop", "manual"])(
+    "%s imports every authored field and reopens as canonical native bytes", async name => {
+        const authored = JSON.parse(await Bun.file(`${import.meta.dir}/${name}.ride.json`).text());
+        const native = saveKex(openSavedRide(JSON.stringify(reverseMembers(authored))));
+        expect(native).toBe(`${JSON.stringify({ kex: 1, ...authored }, null, 2)}\n`);
+        const reopened = openSavedRide(native);
+        expect(reopened).toEqual(authored);
+        expect(saveKex(reopened)).toBe(native);
+        if (authored.version <= 2) expect(openRide(native)).toEqual(authored);
+    });
+
+test("both readers reject ambiguous, malformed and unsupported files", () => {
+    const native = saveKex(openRide(text));
+    for (const open of [openRide, openSavedRide]) {
+        expect(() => open(native.slice(0, -2))).toThrow("malformed JSON");
+        expect(() => open(native.replace('"kex": 1', '"kex": 2'))).toThrow("unsupported file revision");
+        expect(() => open(native.replace('"version": 1', '"version": 99'))).toThrow("unsupported version");
+        expect(() => open(native.replace('{', '{"kex": 1,'))).toThrow("duplicate JSON member");
+        expect(() => open(text.replace('"speed":', '"\\u0073peed": 7, "speed":'))).toThrow("initial.speed: duplicate");
+        expect(() => open(native.replace('{', '{"track": {},'))).toThrow("Kex2D");
+        expect(() => open(native.replace('{', '{"scene": {},'))).toThrow("root.scene: unknown member");
+    }
+});
+
+test("native numbers preserve signed zeros, adjacent doubles and finite extremes", () => {
+    const doc = openRide(text);
+    doc.initial.position = [-0, Number.MIN_VALUE, 1 + Number.EPSILON];
+    doc.constants.mass = Number.MAX_VALUE;
+    const bytes = saveKex({ ...doc, version: 2, rollTransitions: [],
+        targetTransitions: [{ start: 2, end: 4, destination: -0, shape: "cubic", bias: -0 }] });
+    const reopened = openRide(bytes);
+    expect(reopened.initial.position).toEqual(doc.initial.position);
+    expect(reopened.initial.position[0]).toBe(-0);
+    expect(reopened.constants.mass).toBe(Number.MAX_VALUE);
+    if (reopened.version !== 2) throw new Error("expected v2");
+    expect(reopened.rollTransitions).toEqual([]);
+    expect(reopened.targetTransitions[0].bias).toBe(-0);
+    expect(reopened.targetTransitions[0].destination).toBe(-0);
+    expect(saveKex(reopened)).toBe(bytes);
+    reopened.targetTransitions[0].destination = 7;
+    expect(saveKex(reopened)).toBe(bytes.replace('"destination": -0', '"destination": 7'));
 });
 
 test("a measured rail offset survives saving and must be finite", () => {
@@ -117,8 +167,7 @@ test("cubic bias advances progress in either direction and integrates the reacha
         const doc = openRide(JSON.stringify(authored));
         const ticks = [19, 20, 21, 22, 23, 24, 25, 99];
         expect(ticks.map(tick => targetAt(doc, tick))).toEqual([6, 6, ...interior, 5, 5, 5]);
-        const canonical = { ...authored, targetTransitions: [{ ...entry, bias: bias || undefined }] };
-        expect(saveRide(doc)).toBe(`${JSON.stringify(canonical, null, 2)}\n`);
+        expect(saveRide(doc)).toBe(`${JSON.stringify(authored, null, 2)}\n`);
         const solved = solveRide(doc);
         expect(solved.trajectory.header).toMatchObject({ endReason: "complete", endTick: 100 });
         // Sum tick intervals at prescribed speeds (trapezoids, 0.01 s each).

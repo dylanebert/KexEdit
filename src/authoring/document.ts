@@ -74,7 +74,7 @@ export interface TargetTransition {
     destination: number;
     /** Absent only for unshaped legacy entries, which sample linearly. */
     shape?: TargetShape;
-    /** Nonzero cubic bias; positive advances progress toward the destination. */
+    /** Cubic bias; positive advances progress toward the destination. */
     bias?: number;
     seed?: TargetSeed;
     keys?: TargetKey[];
@@ -286,7 +286,7 @@ export function readTargetTransition(value: unknown, at: string): TargetTransiti
         pins = entry.keys.map(({ offset, value }) => ({ offset, value }));
     }
     return { start, end, destination: finite(entry.destination, `${at}.destination`),
-        ...(isTargetShape(shape) ? { shape } : {}), ...(isTargetBias(bias) && bias !== 0 ? { bias } : {}),
+        ...(isTargetShape(shape) ? { shape } : {}), ...(isTargetBias(bias) ? { bias } : {}),
         ...(isTargetSeed(seed) ? { seed: [...seed] } : {}),
         ...(pins ? { keys: pins } : {}) };
 }
@@ -318,7 +318,7 @@ function readBodyRateDocument(value: unknown): BodyRateDocument {
         yawRadPerSecond: finite(p.yawRadPerSecond, "span.parameters.yawRadPerSecond"),
         rollRadPerSecond: finite(p.rollRadPerSecond, "span.parameters.rollRadPerSecond"),
     };
-    return { version: 3, ...state, span: { definition: bodyRates.id, start: 0, end, parameters },
+    return { version: 3, ...state, span: { definition: bodyRates.id, start: span.start, end, parameters },
         energy: readEnergy(doc.energy) };
 }
 
@@ -443,19 +443,31 @@ export function validateRide(value: unknown): RideDocument {
             const base = readBase(doc);
             const targetTransitions = readTargetTransitions(doc.targetTransitions, base.spans);
             const rollTransitions = hasRoll ? readRollTransitions(doc.rollTransitions, base.spans) : [];
-            return { version: 2, ...base, targetTransitions, ...(rollTransitions.length ? { rollTransitions } : {}) };
+            return { version: 2, ...base, targetTransitions, ...(hasRoll ? { rollTransitions } : {}) };
         }
         case 3: return invalid("version", "body-rates documents are not supported here; expected version 1 or 2");
         default: return invalid("version", "unsupported version; expected 1 or 2");
     }
 }
 
-function parseRide(text: string): unknown {
+/** File revisions advance independently of motion schemas. Unmarked .ride.json
+ * is revision zero: importing it adds only the kex stamp on native save.
+ * Future steps must validate the source and preserve authored parameters and
+ * sampling, never promote one motion schema to another by baking samples. */
+function parseRide(text: string) {
+    let value: unknown;
     try {
-        return JSON.parse(text);
+        value = JSON.parse(text);
     } catch {
         invalid("JSON", "malformed JSON text");
     }
+    checkJsonMembers(text, path => invalid(path, "duplicate JSON member"));
+    const root = object(value, "root");
+    if (Object.hasOwn(root, "track")) invalid("root.track", "Kex2D documents are not KexEdit rides");
+    if (!Object.hasOwn(root, "kex")) return root;
+    const { kex, ...ride } = root;
+    if (kex !== 1) invalid("kex", "unsupported file revision; expected 1");
+    return ride;
 }
 
 function readSampledDocument(value: unknown): SampledDocument {
@@ -518,12 +530,7 @@ function validateSavedRide(value: unknown): SavedRideDocument {
 
 /** Open a saved document for headless evaluation, without running motion policies. */
 export function openSavedRide(text: string): SavedRideDocument {
-    const value = parseRide(text);
-    const { version } = object(value, "root");
-    if (version === 5 || version === 6) {
-        checkJsonMembers(text, path => invalid(path, "duplicate JSON member"));
-    }
-    return validateSavedRide(value);
+    return validateSavedRide(parseRide(text));
 }
 
 /** Open a legacy force/driven document. */
@@ -531,9 +538,22 @@ export function openRide(text: string): RideDocument {
     return validateRide(parseRide(text));
 }
 
-/** Validate and serialize only authored data, in schema order with two-space indent and final LF. */
+// All string members in a validated ride are enums, none equal to "-0".
+// JSON.stringify emits shortest round-trip doubles except for signed zero.
+function emitRide(ride: SavedRideDocument) {
+    const json = JSON.stringify(ride, (_, value) => Object.is(value, -0) ? "-0" : value, 2);
+    return json.replaceAll('"-0"', '-0') + "\n";
+}
+
+/** Canonical .kex: file revision first, then the validated authored fields in schema order. */
+export function saveKex(document: SavedRideDocument): string {
+    const native = { kex: 1, ...validateSavedRide(document) };
+    return emitRide(native);
+}
+
+/** Canonical unmarked .ride.json for legacy clients. */
 export function saveRide(document: SavedRideDocument): string {
-    return `${JSON.stringify(validateSavedRide(document), null, 2)}\n`;
+    return emitRide(validateSavedRide(document));
 }
 
 type SamplingKey = Omit<RideKey, "ease"> & {
