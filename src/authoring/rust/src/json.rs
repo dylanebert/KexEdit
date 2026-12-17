@@ -10,7 +10,7 @@ pub enum ReadError {
 #[derive(Clone, Copy, Debug)]
 pub struct Node(usize);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Value {
     Null,
     Bool(bool),
@@ -25,11 +25,12 @@ pub enum Value {
 #[derive(Debug)]
 pub struct Json {
     nodes: Vec<Value>,
+    root: Node,
 }
 
 impl Json {
     pub fn root(&self) -> Node {
-        Node(self.nodes.len() - 1)
+        self.root
     }
 
     pub fn get(&self, node: Node) -> &Value {
@@ -37,7 +38,41 @@ impl Json {
     }
 
     pub(crate) fn root_mut(&mut self) -> &mut Value {
-        self.nodes.last_mut().unwrap()
+        self.get_mut(self.root)
+    }
+
+    pub(crate) fn set_root(&mut self, node: Node) {
+        self.root = node;
+    }
+
+    pub(crate) fn get_mut(&mut self, node: Node) -> &mut Value {
+        &mut self.nodes[node.0]
+    }
+
+    fn push(&mut self, value: Value) -> Node {
+        let node = Node(self.nodes.len());
+        self.nodes.push(value);
+        node
+    }
+
+    pub(crate) fn copy_from(&mut self, source: &Json, node: Node) -> Node {
+        let root = self.push(Value::Null);
+        let mut pending = vec![(node, root)];
+        while let Some((from, to)) = pending.pop() {
+            let mut value = source.get(from).clone();
+            let mut copy_child = |child: &mut Node| {
+                let dest = self.push(Value::Null);
+                pending.push((*child, dest));
+                *child = dest;
+            };
+            match &mut value {
+                Value::Array(items) => items.iter_mut().for_each(copy_child),
+                Value::Object(fields) => fields.iter_mut().for_each(|(_, node)| copy_child(node)),
+                _ => {}
+            }
+            *self.get_mut(to) = value;
+        }
+        root
     }
 }
 
@@ -131,7 +166,8 @@ fn decode(text: &str) -> Result<Json, ReadError> {
             None => {}
         }
     }
-    Ok(Json { nodes })
+    let root = Node(nodes.len() - 1);
+    Ok(Json { nodes, root })
 }
 
 fn space(byte: u8) -> bool {

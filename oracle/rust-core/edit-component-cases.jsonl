@@ -1,0 +1,34 @@
+{"name":"stale signed zero","document":{"x":-0},"ops":[{"p":["x"],"od":0,"oi":1}]}
+{"name":"signed zero preserved","document":{"x":0},"ops":[{"p":["x"],"od":0,"oi":-0},{"p":["y"],"oi":[-0]}]}
+{"name":"nested stale zero","document":{"x":[{"a":-0}]},"ops":[{"p":["x"],"od":[{"a":0}]}]}
+{"name":"mapping equality and object delete","document":{"x":{"b":[true,null],"a":1}},"ops":[{"p":["x"],"od":{"a":1,"b":[true,null]}}]}
+{"name":"shifted list indices","document":{"x":[{"a":1},{"a":2}]},"ops":[{"p":["x",0],"li":{"a":0}},{"p":["x",1,"a"],"od":1,"oi":7},{"p":["x",2],"ld":{"a":2}},{"p":["x",2],"li":-0}]}
+{"name":"stale against evolving tree","document":{"x":[1,2]},"ops":[{"p":["x",0],"ld":1},{"p":["x",0],"ld":1}]}
+{"name":"delete at end","document":[1],"ops":[{"p":[1],"ld":2}]}
+{"name":"insert beyond end","document":[],"ops":[{"p":[1],"li":2}]}
+{"name":"negative zero index","document":[1],"ops":[{"p":[-0],"ld":1}]}
+{"name":"string list index","document":[1],"ops":[{"p":["0"],"ld":1}]}
+{"name":"numeric object key","document":{"0":1},"ops":[{"p":[0],"od":1}]}
+{"name":"object edit on list","document":[1],"ops":[{"p":[0],"od":1}]}
+{"name":"list edit on object","document":{"0":1},"ops":[{"p":[0],"ld":1}]}
+{"name":"root replace then traverse","document":null,"ops":[{"p":[],"od":null,"oi":{"x":1}},{"p":["x"],"od":1}]}
+{"name":"root delete","document":null,"ops":[{"p":[],"od":null}]}
+{"name":"root delete then insert","document":1,"ops":[{"p":[],"od":1},{"p":[],"oi":-0}]}
+{"name":"root absent traversal","document":1,"ops":[{"p":[],"od":1},{"p":["x"],"oi":2}]}
+{"name":"root insert stale","document":null,"ops":[{"p":[],"oi":1}]}
+{"name":"root list op invalid","document":[],"ops":[{"p":[],"li":1}]}
+{"name":"shape before reserved","document":{},"ops":[{"p":"constructor","oi":1}]}
+{"name":"reserved before shape and path","document":{},"ops":[{"p":["missing","__proto__","constructor"],"li":1,"od":2,"extra":3}]}
+{"name":"shape before path","document":{},"ops":[{"p":["missing",0],"ld":1,"li":2}]}
+{"name":"unknown key","document":{},"ops":[{"p":[],"od":{},"extra":1}]}
+{"name":"no edit key","document":{},"ops":[{"p":[]}]}
+{"name":"null component","document":{},"ops":[null]}
+{"name":"present null stale insert","document":{"x":null},"ops":[{"p":["x"],"oi":1}]}
+{"name":"absent stale delete","document":{},"ops":[{"p":["x"],"od":null}]}
+{"name":"bad list path before stale","document":{"x":[]},"ops":[{"p":["x",9007199254740992],"ld":null}]}
+{"name":"path diagnostic encoding","document":{},"ops":[{"p":["\ud800\n😀",-0,1e400,{"3":1,"2":2,"01":3}],"od":null}]}
+{"name":"lone surrogate key and value","document":{"\ud800":"\udfff"},"ops":[{"p":["\ud800"],"od":"\udfff","oi":"\ud801"}]}
+{"name":"reserved names inside payload","document":{},"ops":[{"p":["x"],"oi":{"constructor":1,"__proto__":2}}]}
+{"name":"fractional index","document":[1],"ops":[{"p":[0.5],"ld":1}]}
+{"name":"negative index","document":[1],"ops":[{"p":[-1],"li":1}]}
+{"name":"shape after prior edit","document":{},"ops":[{"p":["x"],"oi":1},[]]}

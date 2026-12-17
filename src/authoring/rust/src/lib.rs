@@ -1,3 +1,4 @@
+mod edit;
 mod envelope;
 mod json;
 mod lane_document;
@@ -7,6 +8,7 @@ mod sampled_document;
 mod save;
 mod state;
 
+pub use edit::apply_components;
 pub use envelope::{EnvelopeError, FileRevision, MotionVersion, RideEnvelope, read_ride_envelope};
 
 pub use json::{Json, Node, ReadError, Value, parse_unique_json};
