@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const NIGHTLY = "nightly-2026-09-10";
+const NIGHTLY = readFileSync(resolve(import.meta.dir, "nightly"), "utf8").trim();
 const MAX_MEMORY = 268435456;
 
 const RUSTFLAGS = [

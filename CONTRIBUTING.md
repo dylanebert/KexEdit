@@ -67,7 +67,10 @@ Run `bun run kexedit capture "$ride" --output "$dir/drop.png"`, or replace `"$ri
 - `bun run test` runs cheap and GPU checks using Shallot's testing timeouts
 - Run cheap checks alone with `bun run test --path-ignore-patterns '**/*.gpu.test.ts'`, or Dawn checks with `bun test src/view.gpu.test.ts src/authoring/capture.gpu.test.ts`; missing adapters fail rather than skip
 - After `bunx playwright install chromium`, `bunx playwright test --workers=1` builds the page and checks stepped presentation, interaction and lifecycle
-- `.github/workflows/test.yml` owns CI host setup and tier commands
+- Run `bash pre-land.sh BASE` to check the committed changes since the merge base with the branch you intend to land on. With no argument it uses the configured upstream; with no usable base it runs all tiers.
+- Before release, require a green full run on the release candidate: `bash pre-land.sh --full` locally or run the `test` workflow manually on that ref. A selective green is not release qualification.
+- The Rust tier needs Cargo, `wasm32-unknown-unknown` for the default toolchain and the nightly in `src/trajectory/kernel/nightly`, and `rust-src` for that nightly. It compares the shipped WASM to a release build without regenerating it.
+- `checks.sh` selects and runs the local and CI tiers. A kernel change still builds the editor and exercises the shipped module in Chromium; editor changes run the full interaction suite. CI provisions Vulkan and Chromium only for routes that need them.
 
 ## Shallot
 

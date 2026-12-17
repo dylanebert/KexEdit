@@ -1,5 +1,5 @@
 name: test
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 jobs:
   editor:
@@ -7,15 +7,43 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Select checks
+        id: checks
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          plan=$(bash checks.sh plan "$BASE" HEAD)
+          echo "Checks: $plan"
+          if [[ $plan = *[![:space:]]* ]]; then
+            echo 'any=true' >> "$GITHUB_OUTPUT"
+            for tier in $plan; do
+              echo "$tier=true" >> "$GITHUB_OUTPUT"
+            done
+          fi
       - uses: oven-sh/setup-bun@v2
+        if: steps.checks.outputs.any == 'true'
         with:
           bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
-      - run: bun check
-      - run: bun run typecheck
-      - name: Cheap contracts
-        run: bun run test --path-ignore-patterns '**/*.gpu.test.ts'
+      - if: steps.checks.outputs.any == 'true'
+        run: bun install --frozen-lockfile
+      - name: Benchmark driver
+        if: steps.checks.outputs.benchmark == 'true'
+        run: bash checks.sh run benchmark
+      - name: Rust host and WASM targets
+        if: steps.checks.outputs.rust == 'true'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          rustup toolchain install "$(<src/trajectory/kernel/nightly)" --profile minimal --component rust-src --target wasm32-unknown-unknown
+      - name: Cargo and release targets
+        if: steps.checks.outputs.rust == 'true'
+        run: bash checks.sh run rust
+      - name: Application contracts
+        if: steps.checks.outputs.application == 'true'
+        run: bash checks.sh run application
       - name: Software Vulkan host
+        if: steps.checks.outputs.gpu == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers
@@ -23,12 +51,18 @@ jobs:
           test -n "$icd"
           echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
       - name: Headless Dawn draws
-        run: bun test src/view.gpu.test.ts src/authoring/capture.gpu.test.ts
-      - run: bunx playwright install --with-deps chromium
+        if: steps.checks.outputs.gpu == 'true'
+        run: bash checks.sh run gpu
+      - if: steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
+        run: bunx playwright install --with-deps chromium
       - name: Built page
-        run: bunx playwright test --workers=1
+        if: steps.checks.outputs.browser == 'true'
+        run: bash checks.sh run browser
+      - name: Shipped kernel in the built page
+        if: steps.checks.outputs.browser-smoke == 'true'
+        run: bash checks.sh run browser-smoke
       - uses: actions/upload-artifact@v6
-        if: failure()
+        if: failure() && (steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true')
         with:
           name: page-failure
           path: test-results
