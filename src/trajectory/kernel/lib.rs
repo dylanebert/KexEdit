@@ -11,6 +11,9 @@ pub mod policy;
 #[cfg(feature = "policy-test")]
 mod policy_test;
 
+#[cfg(feature = "policy-test")]
+pub mod prescriptions;
+
 use libm::{cos, sin, sqrt};
 
 type Vec3 = [f64; 3];

@@ -12,6 +12,36 @@ timeout 60s bun test oracle/rust-core src/authoring src/trajectory src/path \
 
 The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. The adapter corpus checks both RK4 convergence and [absolute endpoint bounds](convergence.md) on unpacked resolved-march boundaries. Pinned source-side smoke thresholds do not become cross-target tolerances.
 
+## Native prescription regions
+
+`region-cases.ts` supplies normalized lanes directly, without document parsing or
+motion. `region-reference.json` records every intent or the exact diagnostic
+from the pin above; the string `"-0"` encodes negative zero. To reproduce the
+capture, run `bun oracle/rust-core/capture-regions.ts /absolute/pin/src/authoring/prescriptions.ts`
+from this tree. Do not capture from the candidate.
+
+For the negative control, in the reference worktree change `valueAt` to read
+`region.values[tick]` instead of `region.values[tick - region.start]`. Run:
+
+```sh
+KEX_REGION_REFERENCE=/absolute/pin/src/authoring/prescriptions.ts \
+  timeout 5s bun test ./oracle/rust-core/regions-reference.test.ts -t 'staggered seams'
+```
+
+It must fail at `tick 1.shape.normal: expected -0, got 2`. Restore the pin before
+running the comparison:
+
+```sh
+KEX_REGION_REFERENCE=/absolute/pin/src/authoring/prescriptions.ts \
+  timeout 15s bun test ./oracle/rust-core/regions-native.check.ts ./oracle/rust-core/regions-reference.test.ts
+```
+
+The native driver compares every intent field, including signed zero, and checks
+which error wins when several lanes are invalid. The reference prefix check
+confirms that motion would refuse at tick zero, while resolution still reports
+the missing speed prescription at tick two. This check does not run WASM or
+compose the Rust resolver with the policy march.
+
 ## Release default policies
 
 From the repository root, with Rust and the `wasm32-unknown-unknown` target installed:

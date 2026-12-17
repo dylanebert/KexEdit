@@ -33,6 +33,12 @@ pub enum Energy {
     Free,
 }
 
+#[derive(Clone, Copy)]
+pub struct Intent {
+    pub shape: Shape,
+    pub energy: Energy,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     GeometryCruise,

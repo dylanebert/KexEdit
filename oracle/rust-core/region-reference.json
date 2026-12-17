@@ -1,0 +1,148 @@
+{
+  "staggered seams": [
+    {
+      "shape": {
+        "kind": "forces",
+        "normal": 1,
+        "lateral": 0,
+        "roll": "-0"
+      },
+      "energy": {
+        "kind": "free"
+      }
+    },
+    {
+      "shape": {
+        "kind": "forces",
+        "normal": "-0",
+        "lateral": 0,
+        "roll": "-0"
+      },
+      "energy": {
+        "kind": "free"
+      }
+    },
+    {
+      "shape": {
+        "kind": "forces",
+        "normal": 2,
+        "lateral": -0.5,
+        "roll": "-0"
+      },
+      "energy": {
+        "kind": "driven",
+        "target": 12,
+        "accel": 1
+      }
+    },
+    {
+      "shape": {
+        "kind": "forces",
+        "normal": 3,
+        "lateral": 0.5,
+        "roll": 0.3
+      },
+      "energy": {
+        "kind": "driven",
+        "target": "-0",
+        "accel": 2
+      }
+    },
+    {
+      "shape": {
+        "kind": "rates",
+        "omega": [
+          0.125,
+          "-0",
+          0.4
+        ]
+      },
+      "energy": {
+        "kind": "driven",
+        "target": 13,
+        "accel": 3
+      }
+    },
+    {
+      "shape": {
+        "kind": "rates",
+        "omega": [
+          0.25,
+          "-0",
+          0.5
+        ]
+      },
+      "energy": {
+        "kind": "driven",
+        "target": 13,
+        "accel": 4
+      }
+    },
+    {
+      "shape": {
+        "kind": "rates",
+        "omega": [
+          "-0",
+          "-0",
+          0.6
+        ]
+      },
+      "energy": {
+        "kind": "driven",
+        "target": 13,
+        "accel": 5
+      }
+    },
+    {
+      "shape": {
+        "kind": "geometry",
+        "radiansPerMeter": [
+          0.01,
+          -0.04,
+          "-0"
+        ]
+      },
+      "energy": {
+        "kind": "driven",
+        "target": 13,
+        "accel": 6
+      }
+    },
+    {
+      "shape": {
+        "kind": "geometry",
+        "radiansPerMeter": [
+          0.02,
+          -0.04,
+          0.08
+        ]
+      },
+      "energy": {
+        "kind": "driven",
+        "target": 13,
+        "accel": 7
+      }
+    },
+    {
+      "shape": {
+        "kind": "geometry",
+        "radiansPerMeter": [
+          0.03,
+          -0.04,
+          0.09
+        ]
+      },
+      "energy": {
+        "kind": "driven",
+        "target": 14,
+        "accel": 7
+      }
+    }
+  ],
+  "pitch before yaw": "tick 0: missing pitch prescription",
+  "yaw before roll": "tick 0: missing yaw prescription",
+  "roll before speed": "tick 0: missing roll prescription",
+  "speed before unsupported combination": "tick 0: missing speed prescription",
+  "unsupported combination": "tick 0: unsupported lane combination (normalG, yawRadPerSecond, rollRadPerSecond)",
+  "bad suffix after force refusal": "tick 2: missing speed prescription"
+}
