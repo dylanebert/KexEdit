@@ -22,9 +22,14 @@ const RUSTFLAGS = [
 ].join(" ");
 
 const dir = import.meta.dir;
+// Build only the cdylib. Building the native rlib alongside it changes release
+// codegen and grows __heap_base, reducing the ride capacity in shared memory.
 const result = spawnSync(
     "cargo",
-    [`+${NIGHTLY}`, "build", "--release", "--target", "wasm32-unknown-unknown", "-Zbuild-std=core"],
+    [
+        `+${NIGHTLY}`, "rustc", "--release", "--target", "wasm32-unknown-unknown",
+        "-Zbuild-std=core", "--crate-type", "cdylib",
+    ],
     { cwd: dir, stdio: "inherit", env: { ...process.env, RUSTFLAGS } },
 );
 if (result.status !== 0) process.exit(result.status ?? 1);
