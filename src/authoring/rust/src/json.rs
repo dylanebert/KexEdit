@@ -35,6 +35,10 @@ impl Json {
     pub fn get(&self, node: Node) -> &Value {
         &self.nodes[node.0]
     }
+
+    pub(crate) fn root_mut(&mut self) -> &mut Value {
+        self.nodes.last_mut().unwrap()
+    }
 }
 
 enum Frame {

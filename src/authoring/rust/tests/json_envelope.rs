@@ -1,5 +1,9 @@
-use kexedit_authoring::{Json, Node, ReadError, Value, parse_unique_json};
+use kexedit_authoring::{
+    FileRevision, Json, MotionVersion, Node, ReadError, Value, parse_unique_json,
+    read_ride_envelope,
+};
 use serde_json::{Value as Wire, json};
+use std::path::Path;
 
 fn encode(doc: &Json, node: Node) -> Wire {
     match doc.get(node) {
@@ -70,6 +74,92 @@ fn matches_pinned_reader() {
 #[test]
 fn long_significands_match_pin() {
     compare_pinned(true);
+}
+
+fn compare_file_envelopes(only: Option<&str>) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let cases = include_str!("../../../../oracle/rust-core/file-envelope-cases.jsonl");
+    let reference = include_str!("../../../../oracle/rust-core/file-envelope-reference.jsonl");
+    assert_eq!(cases.lines().count(), reference.lines().count());
+    let mut matched = 0;
+    for (case, expected) in cases.lines().zip(reference.lines()) {
+        let (name, input): (String, Wire) = serde_json::from_str(case).unwrap();
+        if only.is_some_and(|only| only != name) {
+            continue;
+        }
+        matched += 1;
+        let text = match input {
+            Wire::String(text) => text,
+            _ => {
+                let file = input["file"].as_str().unwrap();
+                std::fs::read_to_string(root.join(file))
+                    .unwrap_or_else(|err| panic!("{file}: {err}"))
+            }
+        };
+        let result = match read_ride_envelope(&text) {
+            Ok(ride) => {
+                let revision = match ride.revision {
+                    FileRevision::Unmarked => 0,
+                    FileRevision::Stamped => 1,
+                };
+                let version = match ride.version {
+                    MotionVersion::V1 => 1,
+                    MotionVersion::V2 => 2,
+                    MotionVersion::V3 => 3,
+                    MotionVersion::V4 => 4,
+                    MotionVersion::V5 => 5,
+                    MotionVersion::V6 => 6,
+                };
+                json!([
+                    "ok",
+                    revision,
+                    version,
+                    encode(&ride.fields, ride.fields.root())
+                ])
+            }
+            Err(err) => json!(["error", err.diagnostic()]),
+        };
+        let (expected_name, expected): (String, Wire) = serde_json::from_str(expected).unwrap();
+        assert_eq!(name, expected_name);
+        let printable = |value: &Wire| {
+            if value[0] == "error" {
+                let units: Vec<u16> = serde_json::from_value(value[1].clone()).unwrap();
+                format!("{} ({value})", String::from_utf16_lossy(&units))
+            } else {
+                value.to_string()
+            }
+        };
+        assert!(
+            result == expected,
+            "{name}: expected {}, got {}",
+            printable(&expected),
+            printable(&result)
+        );
+    }
+    assert!(matched > 0);
+}
+
+#[test]
+fn file_envelope_precedence() {
+    compare_file_envelopes(Some("track-before-revision-and-version"));
+}
+
+#[test]
+fn file_envelope_matches_pin() {
+    compare_file_envelopes(None);
+}
+
+#[test]
+fn file_envelope_removes_stamp_without_reordering() {
+    let ride = read_ride_envelope(r#"{"z":null,"kex":1,"2":false,"version":6,"1":true}"#).unwrap();
+    let Value::Object(entries) = ride.fields.get(ride.fields.root()) else {
+        panic!("expected an object");
+    };
+    let keys: Vec<_> = entries
+        .iter()
+        .map(|(key, _)| String::from_utf16(key).unwrap())
+        .collect();
+    assert_eq!(keys, ["z", "2", "version", "1"]);
 }
 
 #[test]

@@ -35,6 +35,38 @@ timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml --
 This checks the reader before file revision or motion version dispatch. It
 neither runs WASM nor changes which decoder production consumers use.
 
+## Native file envelope
+
+`file-envelope-reference.jsonl` captures the pin at the entrance to each motion
+schema: six legacy and six stamped files, plus successful and rejected edge
+cases. The capture executes the pin's envelope and version switch with schema
+readers replaced by field recorders. It compares the exact diagnostic or the
+revision, selected motion version and all remaining decoded fields (using the
+same number and string encoding as the unique JSON reader).
+
+```sh
+pin=$(mktemp -d)
+git archive bcadf86277e53c6a4e93072bcd96c33810129f5c src/authoring | tar -x -C "$pin"
+bun oracle/rust-core/capture-file-envelope.ts "$pin" > "$pin/file-envelope-reference.jsonl"
+diff -u oracle/rust-core/file-envelope-reference.jsonl "$pin/file-envelope-reference.jsonl"
+rm -rf "$pin"
+```
+
+For the negative control, move the `track` rejection in
+`src/authoring/rust/src/envelope.rs` after the file revision check. The first
+command must fail at `track-before-revision-and-version`: it reports an
+unsupported file revision instead of rejecting Kex2D. Restore the check order,
+rerun the first command, then run the whole suite:
+
+```sh
+timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
+  --test json_envelope file_envelope_precedence -- --exact
+timeout 15s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml --test json_envelope
+```
+
+This tests native dispatch, not schema validation, canonical output or release
+WASM. Production callers still use the existing decoder.
+
 ## Native prescription regions
 
 `region-cases.ts` supplies normalized lanes directly, without document parsing or
