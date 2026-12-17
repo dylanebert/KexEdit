@@ -1,4 +1,7 @@
-//! Spatial station preparation from the packed signed-distance lane.
+//! Spatial stations and poses from packed trajectory ticks.
+
+use super::{rotate, Quat, Vec3, FORWARD};
+use libm::{acos, sin, sqrt};
 
 /// Fill cumulative travel by tick and record the starting tick of each moving span.
 /// The caller provides one sigma slot per tick and one span slot per interval.
@@ -20,6 +23,85 @@ pub(crate) fn walk(distance: impl Fn(usize) -> f32, sigma: &mut [f64], spans: &m
 #[inline]
 pub(crate) fn station(i: usize, spacing: f64, length: f64) -> f64 {
     (i as f64 * spacing).min(length)
+}
+
+fn slerp(p: Quat, q: Quat, u: f64) -> Quat {
+    let mut dot = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3];
+    let sign = if dot < 0.0 { -1.0 } else { 1.0 };
+    dot *= sign;
+    let mut a = 1.0 - u;
+    let mut b = u * sign;
+    if dot < 1.0 - 1e-9 {
+        let theta = acos(dot);
+        let s = sin(theta);
+        a = sin((1.0 - u) * theta) / s;
+        b = (sin(u * theta) / s) * sign;
+    }
+    let r = [
+        a * p[0] + b * q[0],
+        a * p[1] + b * q[1],
+        a * p[2] + b * q[2],
+        a * p[3] + b * q[3],
+    ];
+    let norm = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3]);
+    [r[0] / norm, r[1] / norm, r[2] / norm, r[3] / norm]
+}
+
+/// Walk prepared moving spans in order, emitting binary32 poses without allocating.
+pub(crate) fn interpolate(
+    sigma: &[f64],
+    spans: &[u32],
+    stations: impl Iterator<Item = f64>,
+    frame: impl Fn(usize) -> (Vec3, Quat),
+    distance: impl Fn(usize) -> f32,
+    mut write: impl FnMut(usize, [f32; 3], [f32; 4]),
+) {
+    if spans.is_empty() {
+        for (i, _) in stations.enumerate() {
+            let (p, q) = frame(0);
+            write(i, p.map(|x| x as f32), q.map(|x| x as f32));
+        }
+        return;
+    }
+    let span = |k: usize| spans[k] as usize;
+    let end_sigma = |k: usize| sigma[span(k) + 1];
+    let last = spans.len() - 1;
+    let mut k = 0;
+    for (i, s) in stations.enumerate() {
+        while k < last && end_sigma(k) < s {
+            k += 1;
+        }
+        // At a stationary turn use the departing frame. Start/end holds lie outside the moving spans.
+        if k < last && end_sigma(k) == s && span(k + 1) > span(k) + 1 {
+            k += 1;
+        }
+        let j = span(k);
+        let s0 = sigma[j];
+        let h = sigma[j + 1] - s0;
+        let u = ((s - s0) / h).max(0.0).min(1.0);
+        let dd = f64::from(distance(j + 1)) - f64::from(distance(j));
+        let direction = (if dd > 0.0 {
+            1.0
+        } else if dd < 0.0 {
+            -1.0
+        } else {
+            0.0
+        }) * h;
+        let (p0, q0) = frame(j);
+        let (p1, q1) = frame(j + 1);
+        let m0 = rotate(q0, FORWARD);
+        let m1 = rotate(q1, FORWARD);
+        let u2 = u * u;
+        let u3 = u2 * u;
+        let h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+        let h10 = (u3 - 2.0 * u2 + u) * direction;
+        let h01 = -2.0 * u3 + 3.0 * u2;
+        let h11 = (u3 - u2) * direction;
+        let p = core::array::from_fn(|c| {
+            (h00 * p0[c] + h10 * m0[c] + h01 * p1[c] + h11 * m1[c]) as f32
+        });
+        write(i, p, slerp(q0, q1, u).map(|x| x as f32));
+    }
 }
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
@@ -51,6 +133,24 @@ mod owned {
 
         pub fn stations(&self) -> impl ExactSizeIterator<Item = f64> + '_ {
             (0..self.count).map(|i| station(i, self.spacing, self.length))
+        }
+
+        /// Visit each pose in station order. Read frames and distances from the same
+        /// packed ticks used to prepare these stations, with position and quaternion widened to f64.
+        pub fn resample(
+            &self,
+            frame: impl Fn(usize) -> (super::Vec3, super::Quat),
+            distance: impl Fn(usize) -> f32,
+            write: impl FnMut(usize, [f32; 3], [f32; 4]),
+        ) {
+            super::interpolate(
+                &self.sigma,
+                &self.spans,
+                self.stations(),
+                frame,
+                distance,
+                write,
+            );
         }
     }
 

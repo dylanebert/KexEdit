@@ -1,9 +1,8 @@
 //! Shared-memory march and resample ABI. `execution.ts` supplies the tick and pose
 //! layout from the TypeGPU schemas. The chunk boundaries use f64 storage.
 
-use super::{rotate, spatial, step, Input, Quat, State, Vec3, FORWARD};
+use super::{spatial, step, Input, State, Vec3};
 use core::ptr::addr_of_mut;
-use libm::{acos, sin, sqrt};
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -41,17 +40,6 @@ static mut LAYOUT: Layout = Layout {
     pose_w: 0,
     pose_rotation: 0,
 };
-
-struct Job {
-    ticks: *const f32,
-    sigma: *const f64,
-    spans: *const u32,
-    span_count: usize,
-    poses: *mut f32,
-    spacing: f64,
-    length: f64,
-    pose_count: usize,
-}
 
 fn layout() -> Layout {
     unsafe { LAYOUT }
@@ -179,91 +167,6 @@ pub unsafe extern "C" fn resamplePrepare(ticks: *const f32, count: u32, sigma: *
     spatial::walk(distance, sigma, spans) as u32
 }
 
-fn slerp(p: Quat, q: Quat, u: f64) -> Quat {
-    let mut dot = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3];
-    let sign = if dot < 0.0 { -1.0 } else { 1.0 };
-    dot *= sign;
-    let mut a = 1.0 - u;
-    let mut b = u * sign;
-    if dot < 1.0 - 1e-9 {
-        let theta = acos(dot);
-        let s = sin(theta);
-        a = sin((1.0 - u) * theta) / s;
-        b = (sin(u * theta) / s) * sign;
-    }
-    let r = [a * p[0] + b * q[0], a * p[1] + b * q[1], a * p[2] + b * q[2], a * p[3] + b * q[3]];
-    let norm = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3]);
-    [r[0] / norm, r[1] / norm, r[2] / norm, r[3] / norm]
-}
-
-/// Walk the nonzero-distance spans in order, resampling the whole path on the caller.
-unsafe fn resample_all(job: &Job) {
-    let l = layout();
-    let tf = l.tick_floats;
-    let vec3 = |i: usize, lane: usize| {
-        let o = job.ticks.add(i * tf + lane);
-        [*o as f64, *o.add(1) as f64, *o.add(2) as f64]
-    };
-    let quat = |i: usize| {
-        let o = job.ticks.add(i * tf + l.rotation);
-        [*o as f64, *o.add(1) as f64, *o.add(2) as f64, *o.add(3) as f64]
-    };
-    let distance = |i: usize| *job.ticks.add(i * tf + l.distance) as f64;
-    let span = |k: usize| *job.spans.add(k) as usize;
-    let end_sigma = |k: usize| *job.sigma.add(span(k) + 1);
-    let write = |i: usize, p: Vec3, q: Quat| {
-        let o = job.poses.add(i * l.pose_floats);
-        for c in 0..3 {
-            *o.add(l.pose_position + c) = p[c] as f32;
-        }
-        *o.add(l.pose_w) = 0.0;
-        for c in 0..4 {
-            *o.add(l.pose_rotation + c) = q[c] as f32;
-        }
-    };
-    if job.span_count == 0 {
-        for i in 0..job.pose_count {
-            write(i, vec3(0, l.position), quat(0));
-        }
-        return;
-    }
-    let last = job.span_count - 1;
-    let mut k = 0;
-    for i in 0..job.pose_count {
-        let s = spatial::station(i, job.spacing, job.length);
-        while k < last && end_sigma(k) < s {
-            k += 1;
-        }
-        // Only a gap between spans makes the departing frame distinct at a shared knot.
-        if k < last && end_sigma(k) == s && span(k + 1) > span(k) + 1 {
-            k += 1;
-        }
-        let j = span(k);
-        let s0 = *job.sigma.add(j);
-        let h = *job.sigma.add(j + 1) - s0;
-        let u = ((s - s0) / h).max(0.0).min(1.0);
-        let dd = distance(j + 1) - distance(j);
-        let direction = (if dd > 0.0 { 1.0 } else if dd < 0.0 { -1.0 } else { 0.0 }) * h;
-        let q0 = quat(j);
-        let q1 = quat(j + 1);
-        let p0 = vec3(j, l.position);
-        let p1 = vec3(j + 1, l.position);
-        let m0 = rotate(q0, FORWARD);
-        let m1 = rotate(q1, FORWARD);
-        let u2 = u * u;
-        let u3 = u2 * u;
-        let h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
-        let h10 = (u3 - 2.0 * u2 + u) * direction;
-        let h01 = -2.0 * u3 + 3.0 * u2;
-        let h11 = (u3 - u2) * direction;
-        let mut p = [0.0; 3];
-        for c in 0..3 {
-            p[c] = h00 * p0[c] + h10 * m0[c] + h01 * p1[c] + h11 * m1[c];
-        }
-        write(i, p, slerp(q0, q1, u));
-    }
-}
-
 /// Resample the prepared spans into the caller's complete pose buffer.
 #[no_mangle]
 pub unsafe extern "C" fn resample(
@@ -276,15 +179,43 @@ pub unsafe extern "C" fn resample(
     length: f64,
     pose_count: u32,
 ) {
-    let job = Job {
-        ticks,
-        sigma,
-        spans,
-        span_count: span_count as usize,
-        poses,
-        spacing,
-        length,
-        pose_count: pose_count as usize,
+    if pose_count == 0 {
+        return;
+    }
+    let l = layout();
+    let spans = if span_count == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(spans, span_count as usize)
     };
-    resample_all(&job);
+    let sigma = match spans.last() {
+        Some(&last) => core::slice::from_raw_parts(sigma, last as usize + 2),
+        None => &[],
+    };
+    let frame = |i: usize| {
+        let p = ticks.add(i * l.tick_floats + l.position);
+        let q = ticks.add(i * l.tick_floats + l.rotation);
+        (
+            [*p as f64, *p.add(1) as f64, *p.add(2) as f64],
+            [
+                *q as f64,
+                *q.add(1) as f64,
+                *q.add(2) as f64,
+                *q.add(3) as f64,
+            ],
+        )
+    };
+    let distance = |i: usize| *ticks.add(i * l.tick_floats + l.distance);
+    let write = |i: usize, p: [f32; 3], q: [f32; 4]| {
+        let o = poses.add(i * l.pose_floats);
+        for (c, v) in p.into_iter().enumerate() {
+            *o.add(l.pose_position + c) = v;
+        }
+        *o.add(l.pose_w) = 0.0;
+        for (c, v) in q.into_iter().enumerate() {
+            *o.add(l.pose_rotation + c) = v;
+        }
+    };
+    let stations = (0..pose_count as usize).map(|i| spatial::station(i, spacing, length));
+    spatial::interpolate(sigma, spans, stations, frame, distance, write);
 }
