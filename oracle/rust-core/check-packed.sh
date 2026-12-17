@@ -6,7 +6,6 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export scratch
 kernel=src/trajectory/kernel
-export kernel
 
 # An isolated copy and target keep the mutation out of the candidate build.
 mkdir "$scratch/mutant"
@@ -29,7 +28,8 @@ time timeout 5s bash -euo pipefail -c '
     cargo build --quiet --locked --manifest-path "$scratch/mutant/Cargo.toml" \
         --target-dir "$scratch/mutant-target" --release --features policy-test --example packed_prefix
     status=0
-    output=$(bun oracle/rust-core/packed-native.check.ts "$scratch/mutant-target/release/examples/packed_prefix" changing 2>&1) || status=$?
+    output=$(KEXEDIT_PACKED_NATIVE_BINARY="$scratch/mutant-target/release/examples/packed_prefix" \
+        bun test ./oracle/rust-core/packed-native.check.ts -t "native packed changing$" 2>&1) || status=$?
     printf "%s\n" "$output" | grep -F "native changing: tick 1 lane omega"
     test "$status" -eq 1
 '
@@ -51,13 +51,10 @@ time timeout 5s bash -euo pipefail -c '
     cargo build --quiet --locked --manifest-path "$scratch/header-swap/Cargo.toml" \
         --target-dir "$scratch/header-swap-target" --release --features policy-test --example packed_prefix
     status=0
-    output=$(bun oracle/rust-core/packed-native.check.ts "$scratch/header-swap-target/release/examples/packed_prefix" changing 2>&1) || status=$?
+    output=$(KEXEDIT_PACKED_NATIVE_BINARY="$scratch/header-swap-target/release/examples/packed_prefix" \
+        bun test ./oracle/rust-core/packed-native.check.ts -t "native packed changing$" 2>&1) || status=$?
     printf "%s\n" "$output" | grep -F "native changing: header"
     test "$status" -eq 1
 '
 
-time timeout 20s bash -euo pipefail -c '
-    cargo build --quiet --locked --manifest-path "$kernel/Cargo.toml" \
-        --target-dir "$scratch/candidate-target" --release --features policy-test --example packed_prefix
-    bun oracle/rust-core/packed-native.check.ts "$scratch/candidate-target/release/examples/packed_prefix"
-'
+time timeout 20s bun test ./oracle/rust-core/packed-native.check.ts

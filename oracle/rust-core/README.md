@@ -23,10 +23,10 @@ Run `bash oracle/rust-core/check-packed.sh` from the repository root. The first
 release build shifts attribution without changing the states and must report
 `native changing: tick 1 lane omega` within 5 seconds. A second isolated build
 swaps the distinct friction and drag header fields and must report a header
-mismatch within 5 seconds. The separate candidate
-build compares the header, native row layout against the TypeGPU schema, and
-every packed word within 20 seconds. These fixtures do not qualify validation,
-WASM publication, or browser execution capacity.
+mismatch within 5 seconds. The candidate suite, `bun test ./oracle/rust-core/packed-native.check.ts`,
+builds its own release producer and compares the header, native row layout
+against the TypeGPU schema, and every packed word within 20 seconds. These fixtures
+do not qualify validation, WASM publication, or browser execution capacity.
 
 ## Native unique JSON reader
 
