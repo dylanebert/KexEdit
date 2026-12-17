@@ -1,0 +1,33 @@
+# id	op	argument	rows (acceleration values)	reason
+uninitialized-gap	edit	1	1
+empty-before-gap	edit	9	-
+bootstrap	edit	0	1,2
+initial	initial	2
+initial-prefix	march
+seed	set	6	1,2,3,4,5,6	stalled
+seed-prefix	march
+late-overwrite	edit	5	7
+empty-past-end	edit	20	-
+gap-before-capacity	edit	7	8,9
+capacity	edit	6	8,9
+capacity-at-zero	edit	0	1,2,3,4,5,6,7,8
+fractional-end	set	0.5	1	complete
+mismatch-before-empty	set	1	-	complete
+mismatch-before-capacity	set	7	1,2,3,4,5,6,7,8	complete
+exact-append	edit	6	8
+boundary-row	edit	3	10
+later-keeps-restart	edit	6	9
+boundary-prefix	march
+after-boundary	edit	4	11
+reset-initial	initial	3
+reset-prefix	march
+shrink	set	2	12,13	unsatisfiable
+shrunk-prefix	march
+extend-overwrite	edit	1	14,15,16,17
+extended-prefix	march
+row-zero	edit	0	18
+row-zero-prefix	march
+empty-replacement	set	0	-	complete
+recover	edit	0	19
+recovered-prefix	march
+oversized-replacement	set	8	1,2,3,4,5,6,7,8	complete

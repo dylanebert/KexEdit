@@ -1,0 +1,32 @@
+uninitialized-gap	ride inputs: row 1 leaves a gap after -1	0	0	complete	0
+empty-before-gap	ride inputs: expected at least one row	0	0	complete	0
+bootstrap	ok	3	0	complete	0
+initial	ok	3	0	complete	0
+initial-prefix	0:2:1,2	3	0	complete	0
+seed	ok	7	6	stalled	0
+seed-prefix	0:2:1,2,3,4,5,6	7	6	stalled	1
+late-overwrite	ok	7	6	stalled	1
+empty-past-end	ride inputs: expected at least one row	7	6	stalled	1
+gap-before-capacity	ride inputs: row 7 leaves a gap after 6	7	6	stalled	1
+capacity	ride capacity: 9 ticks exceed 8	7	6	stalled	1
+capacity-at-zero	ride capacity: 9 ticks exceed 8	7	6	stalled	1
+fractional-end	ride inputs: endTick 0.5 does not match count 2	7	6	stalled	1
+mismatch-before-empty	ride inputs: endTick 1 does not match count 1	7	6	stalled	1
+mismatch-before-capacity	ride inputs: endTick 7 does not match count 9	7	6	stalled	1
+exact-append	ok	8	6	stalled	1
+boundary-row	ok	8	6	stalled	0
+later-keeps-restart	ok	8	6	stalled	0
+boundary-prefix	0:2:1,2,3,10,5,7,9	8	6	stalled	1
+after-boundary	ok	8	6	stalled	1
+reset-initial	ok	8	6	stalled	0
+reset-prefix	0:3:1,2,3,10,11,7,9	8	6	stalled	1
+shrink	ok	3	2	unsatisfiable	0
+shrunk-prefix	0:3:12,13	3	2	unsatisfiable	0
+extend-overwrite	ok	6	2	unsatisfiable	0
+extended-prefix	0:3:12,14,15,16,17	6	2	unsatisfiable	1
+row-zero	ok	6	2	unsatisfiable	0
+row-zero-prefix	0:3:18,14,15,16,17	6	2	unsatisfiable	1
+empty-replacement	ride inputs: expected at least one row	0	2	unsatisfiable	0
+recover	ok	2	2	unsatisfiable	0
+recovered-prefix	0:3:19	2	2	unsatisfiable	0
+oversized-replacement	ride capacity: 9 ticks exceed 8	0	2	unsatisfiable	0

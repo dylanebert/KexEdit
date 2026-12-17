@@ -482,6 +482,27 @@ check on the shipped shared-memory browser module in Bun. It does not change
 that module or qualify browser rendering, document-to-policy integration, or path
 publication from the Rust policy.
 
+## Resolved-input edit state
+
+`restart-edit-reference.tsv` records the pinned `createRide` edit sequence.
+Recapture with `bun oracle/rust-core/capture-restart-edits.ts /absolute/pin`
+using a checkout of the inventory pin with dependencies installed. The
+`march` cases record restart, initial speed, and the active input accelerations
+read from packed ticks. The native stage-1 test substitutes a read of the
+stored inputs and clears pending work in the test; it does not run a Rust restart.
+
+```sh
+timeout 5s cargo test --offline --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib execution::tests::exact_append_metadata -- --exact
+timeout 20s cargo test --offline --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib execution::tests
+```
+
+The sequence checks guard precedence, rejected direct edits, exact fit,
+replacement shrink, and edits on either side of a chunk boundary. For nonempty
+input, native `endTick` is `count - 1` (see the stale append exception below).
+Extension keeps the caller's end reason. Failed replacements with a matching
+endpoint clear the active rows but retain the prior endpoint and reason, as
+at the pin; only rejected direct edits are required to preserve the rows.
+
 ## Reusing the cases
 
 `adapter.ts` defaults to `reference.ts`. Set `KEX_ORACLE_ADAPTER` to the absolute path of a Bun-loadable shim and run `bun test oracle/rust-core` to use the same cases and expectations against another target. The shim supplies the calls exported by `reference.ts`; the cases own the inputs, comparison rules and bounds. The CLI callback returns stdout, stderr and exit code. Scene-free calls expose logical packed streams and publication metadata, not native addresses. Exact incremental bytes are compared against a fresh solve **on the same target**, not against the reference's scratch memory. Only the pinned byte-capacity layout and stale append metadata characterizations are reference-only. The wider source suites still test the pin even when the adapter is overridden.
@@ -506,7 +527,7 @@ The right column is executable reference evidence, not a set of adapter cases. A
 
   ```sh
   KEX_ORACLE_ADAPTER="$PWD/oracle/rust-core/reference.ts" \
-    timeout 10s bun test oracle/rust-core/execution.test.ts -t 'direct edit append fits exactly'
+    timeout 5s bun test oracle/rust-core/execution.test.ts -t 'direct edit append fits exactly'
   ```
 
   This must fail with `exact-append trajectory.header.endTick: expected 7, got 6`.
