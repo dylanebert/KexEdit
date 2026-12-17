@@ -92,6 +92,14 @@ fn compare_pinned(only: Option<&str>) {
         let (expected_name, expected): (String, Value) = serde_json::from_str(reference).unwrap();
         assert_eq!(name, expected_name);
         let actual = decode(&text);
+        if name == "unequal-vector-at-nonzero-tick" && actual[0] == "ok" {
+            let path = "/1/lanes/speed/2/accelerationLimit";
+            assert_eq!(
+                actual.pointer(path).expect("actual accelerationLimit"),
+                expected.pointer(path).expect("pinned accelerationLimit"),
+                "{name}: lanes.speed[2].accelerationLimit"
+            );
+        }
         assert!(
             actual == expected,
             "{name}: expected {}, got {}",
@@ -105,6 +113,11 @@ fn compare_pinned(only: Option<&str>) {
 #[test]
 fn coverage_gap_keeps_lane_region_and_tick() {
     compare_pinned(Some("coverage-gap"));
+}
+
+#[test]
+fn nonzero_speed_region_keeps_limit_order() {
+    compare_pinned(Some("unequal-vector-at-nonzero-tick"));
 }
 
 #[test]
