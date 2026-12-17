@@ -508,7 +508,33 @@ boundary tick's position, rotation, speed, and distance widened to f64. Run
 its first differing packed tick is 5 after restarting at tick 4. The native
 sequence compares packed rows and f64 checkpoints against a fresh march after
 each pass. It validates nonempty prefixes with the native trajectory reader.
-Release-target restart and path publication are outside this check.
+### Release execution restart
+
+From the repository root, with `wasm32-unknown-unknown` installed, run in order:
+
+```sh
+bash oracle/rust-core/check-execution-restart.sh
+timeout 60s bun test ./oracle/rust-core/execution-targets.check.ts
+```
+
+The first command gives the perturbation 10 seconds. It builds a temporary
+kernel with its own Cargo target directory and forces the boundary fixture to
+restart at chunk 2 instead of 1. Both targets must report tick 2048 as the
+first packed tick differing from fresh. A build error or timeout does not count.
+
+The release corpus calls Rust through native FFI and standalone WASM. In each
+call Rust sets the resolved inputs, marches, edits, marches again, and compares
+packed tick bits and all f64 checkpoint bits to a fresh march on that target.
+Each edit must change the packed output first at its destination tick. The
+transition counter observes actual calls to the integrator step: on the
+5,000-row varying-acceleration fixture, row 3500 integrates 1,928 steps and
+row 2047 integrates 3,976, versus 5,000 fresh. A full recomputation with the
+right bytes and a plausible restart index still fails the work assertion.
+The exact-fit append retains its stalled reason and publishes count 8 and
+endTick 7; Bun passes the returned packed rows and metadata to `readTrajectory`.
+
+This qualifies resolved execution, not document resolution, path publication,
+production browser integration or wall-clock speedup.
 
 ## Reusing the cases
 

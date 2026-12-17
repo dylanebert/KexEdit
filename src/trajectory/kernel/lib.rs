@@ -9,6 +9,9 @@ mod wasm;
 pub mod execution;
 
 #[cfg(feature = "policy-test")]
+mod execution_oracle;
+
+#[cfg(feature = "policy-test")]
 pub mod policy;
 
 #[cfg(feature = "policy-test")]
@@ -104,6 +107,8 @@ fn exp_map(r: Vec3) -> Quat {
 
 /// `integrator.ts` `step`: exponential map in rotation, exact chord in position.
 fn step(state: &State, Input { omega, a }: Input, dt: f64) -> State {
+    #[cfg(feature = "policy-test")]
+    execution_oracle::STEPS.with(|steps| steps.set(steps.get() + 1));
     let body = [omega[0], omega[1], -omega[2]];
     let r = [body[0] * dt, body[1] * dt, body[2] * dt];
     let theta = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
