@@ -1,6 +1,7 @@
 use kexedit_authoring::{
-    KeyEase, LegacyKey, LegacySpan, LegacyV2Document, MotionVersion, RideState, TargetShape,
-    read_legacy_v1_document, read_legacy_v2_document, read_ride_envelope,
+    Energy, HandoffParameters, KeyEase, LegacyKey, LegacySpan, LegacyV2Document, LegacyV3Document,
+    LegacyV4Document, MotionVersion, RideState, TargetShape, read_legacy_v1_document,
+    read_legacy_v2_document, read_legacy_v3_document, read_legacy_v4_document, read_ride_envelope,
 };
 use serde_json::{Value, json};
 
@@ -11,7 +12,7 @@ fn bits(n: f64) -> String {
     format!("{:016x}", n.to_bits())
 }
 
-fn encode_base(version: f64, state: &RideState, spans: &[LegacySpan]) -> Value {
+fn encode_state(version: f64, state: &RideState) -> Value {
     let i = &state.initial;
     let c = &state.constants;
     let mut constants = json!({
@@ -21,6 +22,13 @@ fn encode_base(version: f64, state: &RideState, spans: &[LegacySpan]) -> Value {
     if let Some(offset) = c.heart_to_rail {
         constants["heartToRail"] = json!(bits(offset));
     }
+    json!({
+        "version": bits(version), "initial": { "position": i.position.map(bits),
+        "rotation": i.rotation.map(bits), "speed": bits(i.speed) }, "constants": constants,
+    })
+}
+
+fn encode_base(version: f64, state: &RideState, spans: &[LegacySpan]) -> Value {
     let keys = |keys: &[LegacyKey]| {
         keys.iter()
             .map(|key| {
@@ -37,11 +45,9 @@ fn encode_base(version: f64, state: &RideState, spans: &[LegacySpan]) -> Value {
         "lateral": keys(&span.lateral), "roll": keys(&span.roll), "target": keys(&span.target),
         "accel": keys(&span.accel),
     })).collect::<Vec<_>>();
-    json!({
-        "version": bits(version), "initial": { "position": i.position.map(bits),
-        "rotation": i.rotation.map(bits), "speed": bits(i.speed) }, "constants": constants,
-        "spans": spans,
-    })
+    let mut base = encode_state(version, state);
+    base["spans"] = json!(spans);
+    base
 }
 
 fn encode_v2(doc: &LegacyV2Document) -> Value {
@@ -72,6 +78,49 @@ fn encode_v2(doc: &LegacyV2Document) -> Value {
     base
 }
 
+fn encode_energy(energy: Energy) -> Value {
+    match energy {
+        Energy::Free => json!({"kind": "free"}),
+        Energy::Driven { target, accel } => {
+            json!({"kind": "driven", "target": bits(target), "accel": bits(accel)})
+        }
+    }
+}
+
+fn encode_v3(doc: LegacyV3Document) -> Value {
+    let mut base = encode_state(3.0, &doc.state);
+    let span = doc.span;
+    base["span"] = json!({
+        "definition": "body-rates", "start": bits(span.start), "end": bits(span.end),
+        "parameters": {
+            "pitchRadPerSecond": bits(span.pitch_rad_per_second),
+            "yawRadPerSecond": bits(span.yaw_rad_per_second),
+            "rollRadPerSecond": bits(span.roll_rad_per_second),
+        },
+    });
+    base["energy"] = encode_energy(doc.energy);
+    base
+}
+
+fn encode_v4(doc: LegacyV4Document) -> Value {
+    let mut base = encode_state(4.0, &doc.state);
+    base["spans"] = json!(doc.spans.into_iter().map(|span| {
+        let (definition, parameters) = match span.parameters {
+            HandoffParameters::Forces { normal_g, lateral_g, roll_rad_per_second } => (
+                "forces", json!({"normalG": bits(normal_g), "lateralG": bits(lateral_g),
+                    "rollRadPerSecond": bits(roll_rad_per_second)}),
+            ),
+            HandoffParameters::Geometry { pitch_rad_per_meter, yaw_rad_per_meter, roll_rad_per_meter } => (
+                "geometry", json!({"pitchRadPerMeter": bits(pitch_rad_per_meter),
+                    "yawRadPerMeter": bits(yaw_rad_per_meter), "rollRadPerMeter": bits(roll_rad_per_meter)}),
+            ),
+        };
+        json!({"definition": definition, "start": bits(span.start), "end": bits(span.end), "parameters": parameters})
+    }).collect::<Vec<_>>());
+    base["energy"] = encode_energy(doc.energy);
+    base
+}
+
 fn printable(result: &Value) -> String {
     if result[0] == "error" {
         let units: Vec<u16> = serde_json::from_value(result[1].clone()).unwrap();
@@ -88,13 +137,20 @@ fn compare(version: MotionVersion, only: Option<&str>) {
             include_str!("../../../../oracle/rust-core/legacy-v2-cases.jsonl"),
             include_str!("../../../../oracle/rust-core/legacy-v2-reference.jsonl"),
         ),
+        MotionVersion::V3 | MotionVersion::V4 => (
+            include_str!("../../../../oracle/rust-core/legacy-v3-v4-cases.jsonl"),
+            include_str!("../../../../oracle/rust-core/legacy-v3-v4-reference.jsonl"),
+        ),
         _ => unreachable!(),
     };
     assert_eq!(cases.lines().count(), reference.lines().count());
     let mut matched = 0;
     for (row, reference) in cases.lines().zip(reference.lines()) {
         let (name, text): (String, String) = serde_json::from_str(row).unwrap();
-        if only.is_some_and(|only| only != name) {
+        if only.is_some_and(|only| only != name)
+            || (version == MotionVersion::V3 && !name.starts_with("v3-"))
+            || (version == MotionVersion::V4 && !name.starts_with("v4-"))
+        {
             continue;
         }
         matched += 1;
@@ -108,6 +164,8 @@ fn compare(version: MotionVersion, only: Option<&str>) {
             MotionVersion::V2 => {
                 read_legacy_v2_document(&envelope.fields).map(|doc| encode_v2(&doc))
             }
+            MotionVersion::V3 => read_legacy_v3_document(&envelope.fields).map(encode_v3),
+            MotionVersion::V4 => read_legacy_v4_document(&envelope.fields).map(encode_v4),
             _ => unreachable!(),
         };
         let actual = match result {
@@ -128,6 +186,17 @@ fn compare(version: MotionVersion, only: Option<&str>) {
                     actual.pointer(&path),
                     Some(expected.pointer(&path).unwrap()),
                     "{name}: spans[0].{channel} keys must be preserved"
+                );
+            }
+        }
+        if name == "v4-handoffs" {
+            for (i, span) in expected[1]["spans"].as_array().unwrap().iter().enumerate() {
+                let want = span["definition"].as_str().unwrap();
+                let got = actual[1]["spans"][i]["definition"].as_str();
+                assert!(
+                    got == Some(want),
+                    "{name}: spans[{i}].definition: expected {want}, got {}",
+                    got.map(str::to_owned).unwrap_or_else(|| printable(&actual))
                 );
             }
         }
@@ -159,4 +228,15 @@ fn rejects_shared_transition_endpoint() {
 #[test]
 fn legacy_v2_matches_pin() {
     compare(MotionVersion::V2, None);
+}
+
+#[test]
+fn preserves_handoff_definitions() {
+    compare(MotionVersion::V4, Some("v4-handoffs"));
+}
+
+#[test]
+fn legacy_v3_v4_match_pin() {
+    compare(MotionVersion::V3, None);
+    compare(MotionVersion::V4, None);
 }

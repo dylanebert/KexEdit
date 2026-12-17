@@ -290,6 +290,29 @@ timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
 
 These checks do not exercise sampling, saving, or WASM.
 
+## Native legacy v3 and v4 document readers
+
+`legacy-v3-v4-cases.jsonl` compares original file text against pinned authored
+fields by binary64 bits and rejections by exact UTF-16 diagnostics. It covers
+body rates, force–geometry–force handoffs, ride-wide free and driven energy,
+and competing schema errors. A geometry span with free energy is accepted by
+the reader; geometry's driven-cruise restriction belongs to motion evaluation.
+Recapture with `bun oracle/rust-core/capture-legacy-v3-v4.ts /absolute/pin`.
+
+In a separate source tree and with a separate `CARGO_TARGET_DIR`, return
+`HandoffParameters::Forces` from the geometry branch while retaining the same
+three numeric values. The focused check must report
+`v4-handoffs: spans[1].definition: expected geometry, got forces`.
+Then run the focused and full native checks on the unmodified candidate:
+
+```sh
+timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
+  --test legacy_document preserves_handoff_definitions -- --exact
+timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
+```
+
+These checks validate documents only; they do not exercise motion, saving, or WASM.
+
 ## Native legacy key sampling
 
 The [legacy key corpus](legacy-keys.md) compares the decoded-key sampler with

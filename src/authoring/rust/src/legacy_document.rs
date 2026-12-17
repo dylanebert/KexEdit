@@ -1,5 +1,6 @@
+use crate::lane_document::read_energy;
 use crate::state::{Record, fields, finite, invalid, member, named, tick};
-use crate::{Json, Node, RideState, StateError, Value, read_state};
+use crate::{Energy, Json, Node, RideState, StateError, Value, read_state};
 
 #[derive(Debug)]
 pub struct LegacyV1Document {
@@ -71,6 +72,50 @@ pub enum KeyEase {
     Linear,
 }
 
+#[derive(Debug)]
+pub struct LegacyV3Document {
+    pub state: RideState,
+    pub span: BodyRateSpan,
+    pub energy: Energy,
+}
+
+#[derive(Debug)]
+pub struct BodyRateSpan {
+    pub start: f64,
+    pub end: f64,
+    pub pitch_rad_per_second: f64,
+    pub yaw_rad_per_second: f64,
+    pub roll_rad_per_second: f64,
+}
+
+#[derive(Debug)]
+pub struct LegacyV4Document {
+    pub state: RideState,
+    pub spans: Vec<HandoffSpan>,
+    pub energy: Energy,
+}
+
+#[derive(Debug)]
+pub struct HandoffSpan {
+    pub start: f64,
+    pub end: f64,
+    pub parameters: HandoffParameters,
+}
+
+#[derive(Debug)]
+pub enum HandoffParameters {
+    Forces {
+        normal_g: f64,
+        lateral_g: f64,
+        roll_rad_per_second: f64,
+    },
+    Geometry {
+        pitch_rad_per_meter: f64,
+        yaw_rad_per_meter: f64,
+        roll_rad_per_meter: f64,
+    },
+}
+
 const BASE_FIELDS: &[&str] = &["version", "initial", "constants", "spans"];
 
 /// Validate the v1 schema of a decoded envelope without evaluating motion.
@@ -138,6 +183,159 @@ pub fn read_legacy_v2_document(json: &Json) -> Result<LegacyV2Document, StateErr
         target_transitions,
         roll_transitions,
     })
+}
+
+const SPAN_FIELDS: &[&str] = &["definition", "start", "end", "parameters"];
+
+/// Validate the v3 schema of a decoded envelope without evaluating motion.
+pub fn read_legacy_v3_document(json: &Json) -> Result<LegacyV3Document, StateError> {
+    let root = fields(
+        json,
+        Some(json.root()),
+        "root",
+        &["version", "initial", "constants", "span", "energy"],
+        &[],
+    )?;
+    if !matches!(
+        json.get(member(root, "version").unwrap()),
+        Value::Number(3.0)
+    ) {
+        return Err(invalid("version", "expected 3"));
+    }
+    let state = read_state(json)?;
+    let span = fields(json, member(root, "span"), "span", SPAN_FIELDS, &[])?;
+    if !named(json.get(member(span, "definition").unwrap()), "body-rates") {
+        return Err(invalid("span.definition", "expected body-rates"));
+    }
+    // This schema tests equality with zero, not tick validity, and retains -0.
+    let Value::Number(start @ 0.0) = *json.get(member(span, "start").unwrap()) else {
+        return Err(invalid("span.start", "expected tick 0"));
+    };
+    let end = tick(json, member(span, "end").unwrap(), "span.end")?;
+    if end == 0.0 {
+        return Err(invalid("span.end", "expected end after start"));
+    }
+    let [
+        pitch_rad_per_second,
+        yaw_rad_per_second,
+        roll_rad_per_second,
+    ] = read_parameters(
+        json,
+        span,
+        "span",
+        ["pitchRadPerSecond", "yawRadPerSecond", "rollRadPerSecond"],
+    )?;
+    let energy = read_energy(json, member(root, "energy").unwrap())?;
+    Ok(LegacyV3Document {
+        state,
+        span: BodyRateSpan {
+            start,
+            end,
+            pitch_rad_per_second,
+            yaw_rad_per_second,
+            roll_rad_per_second,
+        },
+        energy,
+    })
+}
+
+/// Validate the v4 schema of a decoded envelope without evaluating handoffs.
+pub fn read_legacy_v4_document(json: &Json) -> Result<LegacyV4Document, StateError> {
+    let root = fields(
+        json,
+        Some(json.root()),
+        "root",
+        &["version", "initial", "constants", "spans", "energy"],
+        &[],
+    )?;
+    if !matches!(
+        json.get(member(root, "version").unwrap()),
+        Value::Number(4.0)
+    ) {
+        return Err(invalid("version", "expected 4"));
+    }
+    let state = read_state(json)?;
+    let Value::Array(items) = json.get(member(root, "spans").unwrap()) else {
+        return Err(invalid("spans", "expected at least one span"));
+    };
+    if items.is_empty() {
+        return Err(invalid("spans", "expected at least one span"));
+    }
+    let mut spans = Vec::with_capacity(items.len());
+    let mut next_start = 0.0;
+    for (i, &item) in items.iter().enumerate() {
+        let at = format!("spans[{i}]");
+        let span = fields(json, Some(item), &at, SPAN_FIELDS, &[])?;
+        let start = tick(json, member(span, "start").unwrap(), &format!("{at}.start"))?;
+        let end = tick(json, member(span, "end").unwrap(), &format!("{at}.end"))?;
+        if start != next_start {
+            return Err(invalid(
+                &format!("{at}.start"),
+                &format!("expected {next_start}"),
+            ));
+        }
+        if end <= start {
+            return Err(invalid(&format!("{at}.end"), "expected end after start"));
+        }
+        let definition = json.get(member(span, "definition").unwrap());
+        let parameters = if named(definition, "forces") {
+            let [normal_g, lateral_g, roll_rad_per_second] =
+                read_parameters(json, span, &at, ["normalG", "lateralG", "rollRadPerSecond"])?;
+            HandoffParameters::Forces {
+                normal_g,
+                lateral_g,
+                roll_rad_per_second,
+            }
+        } else if named(definition, "geometry") {
+            let [pitch_rad_per_meter, yaw_rad_per_meter, roll_rad_per_meter] = read_parameters(
+                json,
+                span,
+                &at,
+                ["pitchRadPerMeter", "yawRadPerMeter", "rollRadPerMeter"],
+            )?;
+            HandoffParameters::Geometry {
+                pitch_rad_per_meter,
+                yaw_rad_per_meter,
+                roll_rad_per_meter,
+            }
+        } else {
+            return Err(invalid(
+                &format!("{at}.definition"),
+                "expected forces or geometry",
+            ));
+        };
+        spans.push(HandoffSpan {
+            start,
+            end,
+            parameters,
+        });
+        next_start = end;
+    }
+    let energy = read_energy(json, member(root, "energy").unwrap())?;
+    Ok(LegacyV4Document {
+        state,
+        spans,
+        energy,
+    })
+}
+
+fn read_parameters(
+    json: &Json,
+    span: &Record,
+    at: &str,
+    names: [&str; 3],
+) -> Result<[f64; 3], StateError> {
+    let path = format!("{at}.parameters");
+    let record = fields(json, member(span, "parameters"), &path, &names, &[])?;
+    let mut values = [0.0; 3];
+    for (slot, name) in values.iter_mut().zip(names) {
+        *slot = finite(
+            json,
+            member(record, name).unwrap(),
+            &format!("{path}.{name}"),
+        )?;
+    }
+    Ok(values)
 }
 
 fn read_transitions<T>(

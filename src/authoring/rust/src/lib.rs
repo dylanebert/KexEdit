@@ -13,9 +13,10 @@ pub use lane_document::{
     Energy, Lane, LaneDocument, LaneSeed, Shape, Transition, read_lane_document,
 };
 pub use legacy_document::{
-    KeyEase, LegacyKey, LegacyRollTransition, LegacySpan, LegacyTargetKey, LegacyTargetTransition,
-    LegacyV1Document, LegacyV2Document, TargetShape, read_legacy_v1_document,
-    read_legacy_v2_document,
+    BodyRateSpan, HandoffParameters, HandoffSpan, KeyEase, LegacyKey, LegacyRollTransition,
+    LegacySpan, LegacyTargetKey, LegacyTargetTransition, LegacyV1Document, LegacyV2Document,
+    LegacyV3Document, LegacyV4Document, TargetShape, read_legacy_v1_document,
+    read_legacy_v2_document, read_legacy_v3_document, read_legacy_v4_document,
 };
 pub use sampled_document::{
     AccelerationLimit, RegionSamples, SampledDocument, SampledRegion, read_sampled_document,

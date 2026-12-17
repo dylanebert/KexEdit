@@ -157,7 +157,7 @@ fn read_transition(
     })
 }
 
-fn read_energy(json: &Json, node: Node) -> Result<Energy, StateError> {
+pub(crate) fn read_energy(json: &Json, node: Node) -> Result<Energy, StateError> {
     let record = object(json, Some(node), "energy")?;
     let kind = member(record, "kind").map(|node| json.get(node));
     if kind.is_some_and(|kind| named(kind, "free")) {
