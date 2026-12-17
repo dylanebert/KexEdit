@@ -23,8 +23,12 @@ select_checks() {
             src/trajectory/*.test.ts|src/path/*.test.ts) focus=focus ;;
             src/*.test.ts) application=application ;;
             src/path/*.fixture.ts) benchmark=benchmark; focus=focus ;;
-            src/trajectory/kernel.wasm.ts|src/trajectory/*.ts|src/path/path.ts)
+            src/trajectory/kernel.wasm.ts)
                 benchmark=benchmark; kernel=kernel; focus=focus; browser=${browser:-browser-smoke} ;;
+            src/trajectory/observe.ts|src/trajectory/train.ts)
+                application=application; gpu=gpu; browser=browser ;;
+            src/trajectory/*.ts|src/path/path.ts)
+                benchmark=benchmark; kernel=kernel; application=application; gpu=gpu; browser=browser ;;
             tests/*.e2e.ts|tests/ride-fixture.ts|playwright.config.ts) browser=browser ;;
             src/authoring/first-drop.kex)
                 benchmark=benchmark; application=application; gpu=gpu; browser=browser ;;

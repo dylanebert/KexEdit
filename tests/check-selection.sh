@@ -70,9 +70,21 @@ expect 'kernel authoring-rust application gpu' "$oracle" "$preload"
 put src/authoring/first-drop.kex
 fixture=$(commit)
 expect 'benchmark application gpu browser' "$preload" "$fixture"
+put src/trajectory/observe.ts
+observe=$(commit)
+expect 'application gpu browser' "$fixture" "$observe"
+put src/trajectory/train.ts
+train=$(commit)
+expect 'application gpu browser' "$observe" "$train"
+put src/path/path.ts
+path=$(commit)
+expect 'benchmark kernel application gpu browser' "$train" "$path"
+put src/trajectory/kernel.wasm.ts
+mixed=$(commit)
+expect 'benchmark kernel application gpu browser' "$fixture" "$mixed"
 put .github/workflows/other.yml
 unknown=$(commit)
-expect "$full" "$fixture" "$unknown"
+expect "$full" "$mixed" "$unknown"
 
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
 mkdir bin

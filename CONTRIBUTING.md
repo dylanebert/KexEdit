@@ -70,7 +70,7 @@ Run `bun run kexedit capture "$ride" --output "$dir/drop.png"`, or replace `"$ri
 - Run `bash pre-land.sh BASE` to check the committed changes since the merge base with the branch you intend to land on. With no argument it uses the configured upstream; with no usable base it runs all tiers.
 - Before release, require a green full run on the release candidate: `bash pre-land.sh --full` locally or run the `test` workflow manually on that ref. A selective green is not release qualification.
 - Rust checks need Cargo and `wasm32-unknown-unknown` for the default toolchain. The kernel tier also needs the nightly in `src/trajectory/kernel/nightly` with `rust-src` and the WASM target. It compares the shipped WASM to a release build without regenerating it.
-- `checks.sh` selects the same tiers locally and in CI. Kernel source changes check the shipped bytes and run focused trajectory and oracle tests. Changes to the shipped module or its trajectory client also solve a saved ride in the built Chromium page. Editor changes run the full interaction suite.
+- `checks.sh` selects the same tiers locally and in CI. Kernel Rust changes check the shipped bytes and run focused trajectory and oracle tests. A shipped WASM update also solves a saved ride in the built Chromium page. Hand-written trajectory or path implementation changes run the project typechecks, application and CLI contracts, Dawn, and the full browser interaction suite.
 
 ## Shallot
 
