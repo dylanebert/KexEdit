@@ -26,14 +26,20 @@ time timeout 5s bash -euo pipefail -c '
     printf "%s\n" "$output"
     grep -Fq "gap station 2 (1 m) rotation" <<< "$output"
     test "$status" -eq 101
+    cargo build --quiet --locked --manifest-path "$1/Cargo.toml" \
+        --target-dir "$2" --example spatial_poses
+    status=0
+    output=$(KEXEDIT_SPATIAL_POSES_BINARY="$2/debug/examples/spatial_poses" \
+        bun test ./oracle/rust-core/spatial-poses.check.ts --test-name-pattern "native gap" 2>&1) || status=$?
+    printf "%s\n" "$output"
+    grep -Fq "native gap station 2 (1 m) rotation[2]" <<< "$output"
+    test "$status" -eq 1
 ' _ "$mutant" "$scratch/mutant-target"
 
 time timeout 30s bash -euo pipefail -c '
     cargo test --quiet --locked --manifest-path "$1/Cargo.toml" \
         --target-dir "$2" --test spatial_poses --test spatial_preparation
-    cargo build --quiet --locked --manifest-path "$1/Cargo.toml" \
-        --target-dir "$2" --example spatial_poses
-    bun oracle/rust-core/spatial-poses.check.ts "$2/debug/examples/spatial_poses"
+    bun test ./oracle/rust-core/spatial-poses.check.ts
     bun src/trajectory/kernel/build.ts --check
     bun test src/trajectory/execution.test.ts src/trajectory/wasm.test.ts
 ' _ "$kernel" "$scratch/candidate-target"

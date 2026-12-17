@@ -1,8 +1,13 @@
+import { beforeAll, test } from "bun:test";
 import assert from "node:assert/strict";
 import { PATH_VERSION, POSE_FLOATS, POSE_LANES, poseAt, readPath, type PathHeader } from "../../src/path/path";
 import { helixPosition, layout } from "./capture-spatial-poses";
+import { buildPublicationExample } from "./publication-native";
 
-const executable = process.argv[2];
+let executable: string;
+beforeAll(() => {
+    executable = buildPublicationExample("spatial_poses", process.env.KEXEDIT_SPATIAL_POSES_BINARY);
+}, 20_000);
 const reference = await Bun.file(new URL("./spatial-poses-reference.jsonl", import.meta.url)).text();
 const floats = (words: number[]) => new Float32Array(Uint32Array.from(words).buffer);
 const gap = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((v, i) => v - b[i]));
@@ -13,10 +18,14 @@ function near(actual: number, expected: number, bound: number, where: string) {
     assert.ok(Math.abs(actual - expected) <= bound, `${where}: ${actual} vs ${expected} (bound ${bound})`);
 }
 
+type Reference = { name: string; layout: typeof layout; ticks: number[]; poses: number[]; header: PathHeader };
+
 for (const line of reference.trim().split("\n")) {
-    const pin = JSON.parse(line) as {
-        name: string; layout: typeof layout; ticks: number[]; poses: number[]; header: PathHeader;
-    };
+    const pin = JSON.parse(line) as Reference;
+    test(`native ${pin.name} poses match the pin and path contract`, () => checkPoses(pin));
+}
+
+function checkPoses(pin: Reference) {
     assert.deepEqual(layout, pin.layout, `${pin.name}: TypeGPU layout changed`);
     const input = [...layout.tick, ...layout.pose, pin.header.count, pin.header.spacing, ...pin.ticks];
     const run = Bun.spawnSync([executable], { stdin: new TextEncoder().encode(input.join(" ")) });
@@ -77,5 +86,4 @@ for (const line of reference.trim().split("\n")) {
             }
         }
     }
-    console.log(`native ${pin.name}: ${count} poses match pin and pass readPath`);
 }
