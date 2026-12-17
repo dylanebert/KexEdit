@@ -5,7 +5,16 @@ import { run } from "../../src/trajectory/policies";
 import { bits, cases, compareRows, headerWords, word } from "./packed-cases";
 
 for (const c of cases) {
-    const { trajectory, history } = run(c.initial, c.intents, c.rate, c.constants);
+    const result = (() => {
+        try {
+            return run(c.initial, c.intents, c.rate, c.constants);
+        } catch (error) {
+            if (c.id !== "empty-intents" || !(error instanceof Error)) throw error;
+            console.log(JSON.stringify({ id: c.id, error: error.message }));
+        }
+    })();
+    if (!result) continue;
+    const { trajectory, history } = result;
     const rows = bits(trajectory.ticks);
     if (c.id === "changing") {
         // Keep every state intact; attach the following input to interior rows.

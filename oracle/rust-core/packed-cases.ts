@@ -12,7 +12,7 @@ const forces: Intent = { shape: { kind: "forces", normal: -2, lateral: 0, roll: 
 const stopped = { ...initial, speed: -0 };
 
 export const cases = [
-    { id: "changing", initial, rate: 2, constants: { ...constants, heartToRail: -0 },
+    { id: "changing", initial, rate: 2, constants: { ...constants, heartToRail: -0, friction: 0.03125, drag: 0.0001220703125 },
         intents: [driven(9, 0.25), driven(8, -0.5), driven(8, 0.125)] },
     { id: "stalled-prefix", initial: { ...initial, speed: 1 }, rate: 2,
         constants: { ...constants, heartToRail: -1.25 }, intents: [driven(0), free, driven(8)] },
@@ -20,6 +20,7 @@ export const cases = [
     { id: "initial-stall", initial: stopped, rate: 100, constants, intents: [free, driven(8)] },
     { id: "initial-force-refusal", initial: stopped, rate: 100, constants, intents: [forces, driven(8)] },
     { id: "stationary-complete", initial: stopped, rate: 100, constants, intents: [driven(0)] },
+    { id: "empty-intents", initial, rate: 100, constants, intents: [] },
 ];
 
 export function headerWords(h: TrajectoryHeader): readonly (number | string)[] {

@@ -18,21 +18,27 @@ const source = selected.map(({ id, initial: s, constants: c, rate, intents }) =>
 const result = Bun.spawnSync([binary], { stdin: Buffer.from(source), stderr: "inherit" });
 assert.equal(result.exitCode, 0, "native packed prefix process");
 const output = result.stdout.toString().trimEnd().split("\n");
-assert.equal(output.length, selected.length * 3, "native packed prefix record count");
+let lineIndex = 0;
 const refs = (await Bun.file(`${import.meta.dir}/packed-reference.jsonl`).text()).trim().split("\n")
-    .map(line => JSON.parse(line) as { id: string; header: string[]; rows: number[] });
+    .map(line => JSON.parse(line) as { id: string } & ({ header: string[]; rows: number[] } | { error: string }));
 const bytes = Float32Array.BYTES_PER_ELEMENT;
 const schemaLayout = Object.entries(TICK_LANES).map(([name, offset]) =>
     `${name}:${offset * bytes}:${LANE_WIDTHS[name as Lane] * bytes}`).sort();
-for (const [i, c] of selected.entries()) {
+for (const c of selected) {
     const ref = refs.find(r => r.id === c.id);
     assert(ref, `${c.id}: missing pinned record`);
-    const [id, ...header] = output[i * 3].split(" ");
+    const line = output[lineIndex++] ?? "";
+    if ("error" in ref) {
+        assert.equal(line, `${c.id} error ${ref.error}`, `native ${c.id}: entry diagnostic`);
+        continue;
+    }
+    const [id, ...header] = line.split(" ");
     assert.equal(id, c.id);
     assert.deepEqual(header, ref.header, `native ${id}: header`);
-    const [stride, ...layout] = output[i * 3 + 1].split(" ");
+    const [stride, ...layout] = output[lineIndex++].split(" ");
     assert.equal(Number(stride), TICK_BYTES, `native ${id}: row stride`);
     assert.deepEqual(layout.sort(), schemaLayout, `native ${id}: row field layout`);
-    compareRows(`native ${id}`, output[i * 3 + 2].trim().split(" ").map(Number), ref.rows);
+    compareRows(`native ${id}`, output[lineIndex++].trim().split(" ").map(Number), ref.rows);
 }
+assert.equal(lineIndex, output.length, "native packed prefix record count");
 console.log(`native packed prefixes: ${selected.length} matched`);
