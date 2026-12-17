@@ -1,8 +1,9 @@
-//! Test-only bridge for sampled intents. Read rate, g, heart-to-COM and nine
-//! initial state fields, then `rates|geometry|forces x y z driven TARGET LIMIT`
+//! Test-only bridge for sampled intents. Read rate, g, COM offset, rail offset
+//! (zero if absent), friction, drag, mass and nine initial state fields, then
+//! `rates|geometry|forces x y z driven TARGET LIMIT`
 //! (or `... free`) per tick.
 use kexedit_trajectory_kernel::{
-    policy::{advance, Constants, Energy, Shape, Stop},
+    policy::{advance, Constants, Energy, Lane, Shape, Stop},
     State,
 };
 use std::io::{self, Read};
@@ -30,6 +31,10 @@ fn main() -> io::Result<()> {
     let constants = Constants {
         g: read(),
         heart_to_com: read(),
+        heart_to_rail: read(),
+        friction: read(),
+        drag: read(),
+        mass: read(),
     };
     let mut state = State {
         position: [read(), read(), read()],
@@ -75,13 +80,14 @@ fn main() -> io::Result<()> {
                 break;
             }
             Err(Stop::Refused(refusal)) => {
-                println!(
-                    "refusal {} unsatisfiable forces {} {} {}",
-                    refusal.tick,
-                    refusal.need,
-                    refusal.have,
-                    refusal.quantity.label()
-                );
+                let (tick, need, have) = (refusal.tick, refusal.need, refusal.have);
+                match &refusal.lane {
+                    Lane::Forces(quantity) => println!(
+                        "refusal {tick} unsatisfiable forces {need} {have} {}",
+                        quantity.label()
+                    ),
+                    Lane::Energy => println!("refusal {tick} stalled energy {need} {have}"),
+                }
                 if let Some(error) = refusal.evaluation_error() {
                     println!("error {error}");
                 }

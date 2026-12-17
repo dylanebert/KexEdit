@@ -1,11 +1,11 @@
-# Driven and force policy checks
+# Native motion policy checks
 
 From the repository root:
 
 ```sh
 timeout 5s bun test tests/driven-policy/reference.test.ts
-timeout 15s bun test ./tests/driven-policy/native.check.ts ./tests/driven-policy/reference.test.ts \
-  ./oracle/rust-core/policy.test.ts ./oracle/rust-core/documents.test.ts
+timeout 20s bun test ./tests/driven-policy/native.check.ts ./tests/driven-policy/reference.test.ts \
+  ./oracle/rust-core/policy.test.ts ./oracle/rust-core/documents.test.ts ./src/trajectory/policies.test.ts
 ```
 
 The reference and native checks share independent fixtures for accepted inputs
@@ -32,3 +32,18 @@ timeout 5s bun test ./tests/driven-policy/native.check.ts -t 'force refusal afte
 
 It must fail at `refusal.tick` with `expected 1, got 2`. Restore the tick before
 the wider check.
+
+`free-prefix.json` records unpacked histories and refusals from `policies.run`
+at reference pin `bcadf86277e53c6a4e93072bcd96c33810129f5c`, captured before the
+Rust port. `"-0"` preserves signed zero. The banking cases also check independent
+per-tick and cumulative work; matching the pin alone does not prove energy balance.
+
+For the free-motion negative control, temporarily replace `const C = g * offset`
+with `const C = 0` in `src/trajectory/policies.ts:freeRoll` and run:
+
+```sh
+timeout 5s bun test ./tests/driven-policy/reference.test.ts -t 'banking work with rail -1.5'
+```
+
+The first tick must fail at `work balance` with a discrepancy of about
+0.0468 J/kg. Restore the reference before running the wider check.

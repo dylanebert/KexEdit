@@ -1,10 +1,12 @@
 import { beforeAll, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Input, State } from "../../src/trajectory/integrator";
+import type { RideConstants } from "../../src/trajectory/trajectory";
 import { check } from "../../oracle/rust-core/compare";
 import { cases, constants, rate, verify } from "./cases";
 import type { Refusal } from "../../src/trajectory/policies";
 import { forceCases } from "./forces";
+import { freeCases, verifyFree } from "./free";
 
 const kernel = resolve(import.meta.dir, "../../src/trajectory/kernel");
 const binary = resolve(kernel, "target/release/examples/driven_trace");
@@ -16,9 +18,9 @@ beforeAll(() => {
     check("native policy build", "exit code", result.exitCode, 0);
 }, 10_000);
 
-for (const fixture of [...cases, ...forceCases]) test(`native: ${fixture.id}`, () => {
+function trace(fixture: (typeof cases | typeof freeCases)[number]) {
     const { position, rotation, speed, distance } = fixture.initial;
-    const { g, heartToCom } = fixture.constants ?? constants;
+    const c: RideConstants = fixture.constants ?? constants;
     const intents = fixture.intents.map(({ shape, energy }) => {
         const vector = shape.kind === "rates" ? shape.omega : shape.kind === "geometry"
             ? shape.radiansPerMeter : [shape.normal, shape.lateral, shape.roll];
@@ -26,7 +28,8 @@ for (const fixture of [...cases, ...forceCases]) test(`native: ${fixture.id}`, (
             ...(energy.kind === "driven" ? [format(energy.target), format(energy.accel)] : [])].join(" ");
     });
     const result = Bun.spawnSync([binary], {
-        stdin: Buffer.from([[rate, g, heartToCom, ...position, ...rotation, speed, distance].map(format).join(" "), ...intents].join("\n")),
+        stdin: Buffer.from([[rate, c.g, c.heartToCom, c.heartToRail ?? 0, c.friction, c.drag, c.mass,
+            ...position, ...rotation, speed, distance].map(format).join(" "), ...intents].join("\n")),
     });
     const id = `native ${fixture.id}`;
     check(id, "exit code", result.exitCode, 0);
@@ -53,7 +56,9 @@ for (const fixture of [...cases, ...forceCases]) test(`native: ${fixture.id}`, (
             case "refusal": {
                 const [tick, , , need, have] = n;
                 const quantity = fields.slice(5).join(" ");
-                refusal = { tick, reason: fields[1], lane: fields[2], need, have, quantity } as Refusal;
+                refusal = fields[2] === "energy"
+                    ? { tick, reason: fields[1], lane: fields[2], need, have } as Refusal
+                    : { tick, reason: fields[1], lane: fields[2], need, have, quantity } as Refusal;
                 break;
             }
             case "error":
@@ -62,5 +67,13 @@ for (const fixture of [...cases, ...forceCases]) test(`native: ${fixture.id}`, (
             default: throw new Error(`${id}: unexpected trace row ${row}`);
         }
     }
-    verify(id, fixture, { inputs, states, diagnostic, refusal });
+    return { inputs, states, diagnostic, refusal };
+}
+
+for (const fixture of [...cases, ...forceCases]) test(`native: ${fixture.id}`, () => {
+    verify(`native ${fixture.id}`, fixture, trace(fixture));
+});
+
+for (const fixture of freeCases) test(`native: ${fixture.id}`, () => {
+    verifyFree(`native ${fixture.id}`, fixture, trace(fixture));
 });
