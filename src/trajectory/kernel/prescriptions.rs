@@ -37,7 +37,7 @@ pub enum Quantity {
 }
 
 impl Quantity {
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::NormalG => "normalG",
             Self::LateralG => "lateralG",
