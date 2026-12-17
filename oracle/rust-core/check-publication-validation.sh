@@ -29,5 +29,29 @@ time timeout 5s bash -euo pipefail -c '
     test "$status" -eq 1
 '
 
-# No positional file arguments: check default discovery of both publication suites.
-time timeout 20s bun test -t '^native (packed|validation) '
+mkdir "$scratch/reserved-mutant"
+tar -C "$kernel" --exclude=target -cf - . | tar -C "$scratch/reserved-mutant" -xf -
+python3 - "$scratch/reserved-mutant/publication.rs" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+source = path.read_text()
+anchor = 'if x != 0.0 || y != 0.0 {'
+assert source.count(anchor) == 1
+path.write_text(source.replace(anchor, 'if y != 0.0 {'))
+PY
+
+time timeout 5s bash -euo pipefail -c '
+    cargo build --quiet --locked --manifest-path "$scratch/reserved-mutant/Cargo.toml" \
+        --target-dir "$scratch/reserved-target" --release --features policy-test --example validate_prefix
+    status=0
+    output=$(KEXEDIT_VALIDATE_NATIVE_BINARY="$scratch/reserved-target/release/examples/validate_prefix" \
+        bun test ./oracle/rust-core/publication-validation.check.ts -t "reserved lane$" 2>&1) || status=$?
+    printf "%s\n" "$output" | grep -F "(fail) native validation first reserved lane"
+    printf "%s\n" "$output" | grep -F "trajectory reserved: tick 0 reserved lanes are 3, 0"
+    printf "%s\n" "$output" | grep -F "(pass) native validation second reserved lane"
+    test "$status" -eq 1
+'
+
+time timeout 20s bun test ./oracle/rust-core/{packed-native,publication-validation}.check.ts

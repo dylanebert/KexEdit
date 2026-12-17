@@ -39,7 +39,8 @@ capture("finite field order", {}, { [lanes.position + 1]: -Infinity, [lanes.spee
 capture("float32 overflow before norm", {}, { [lanes.rotation + 3]: 0, [lanes.a]: 2 ** 128 });
 capture("norm before w", {}, { [lanes.rotation + 3]: 0, [lanes.w]: 1 });
 capture("w before reserved", {}, { [lanes.w]: -1, [lanes.reserved]: 3 });
-capture("reserved before next tick's finite scan", {}, { [lanes.reserved + 1]: -2, [TICK_FLOATS + lanes.distance]: NaN });
+capture("first reserved lane", {}, { [lanes.reserved]: 3 });
+capture("second reserved lane", {}, { [lanes.reserved + 1]: -2, [TICK_FLOATS + lanes.distance]: NaN });
 capture("second tick lanes", {}, { [TICK_FLOATS + lanes.omega + 2]: NaN });
 capture("second tick rotation", {}, { [TICK_FLOATS + lanes.rotation + 3]: 2 });
 // Consecutive f32 values bracketing each f64 norm threshold.

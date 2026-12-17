@@ -40,10 +40,15 @@ counts and values other than a Float32 stream are not Rust inputs.
 
 Run `bash oracle/rust-core/check-publication-validation.sh` from the repository
 root. A release publisher with stale end-tick metadata must report the exact
-`endTick` diagnostic within 5 seconds. Then the native release comparisons
-cover malformed and valid prefixes, including byte-size bounds without large
-allocations, under a 20-second limit. Both publication checks are also found by
-Bun's default test discovery through `publication.test.ts`.
+`endTick` diagnostic within 5 seconds. A second isolated mutation ignores the
+first reserved lane and must fail the `[3, 0]` case while still rejecting
+`[0, -2]`, also within 5 seconds. Then the native release comparisons cover
+malformed and valid prefixes, including byte-size bounds without large
+allocations, under a 20-second limit.
+
+Run the clean suites directly with
+`bun test ./oracle/rust-core/{packed-native,publication-validation}.check.ts`.
+They use Cargo's normal build cache and are excluded from ordinary Bun discovery.
 
 ## Native unique JSON reader
 

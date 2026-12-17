@@ -1,28 +1,16 @@
-import { afterAll, beforeAll, test } from "bun:test";
+import { beforeAll, test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
 import { TICK_BYTES } from "../../src/trajectory/trajectory";
+import { buildPublicationExample } from "./publication-native";
 
 interface Case { id: string; input: string; diagnostic: string }
 const cases: Case[] = (await Bun.file(`${import.meta.dir}/publication-validation-reference.jsonl`).text())
     .trim().split("\n").map(line => JSON.parse(line));
 let binary: string;
-let target: string | undefined;
 
 beforeAll(() => {
-    target = mkdtempSync(join(tmpdir(), "kexedit-validation-native-"));
-    const kernel = resolve(import.meta.dir, "../../src/trajectory/kernel");
-    const build = Bun.spawnSync(["cargo", "build", "--quiet", "--locked", "--release", "--features", "policy-test",
-        "--example", "validate_prefix", "--target-dir", target], { cwd: kernel, stderr: "inherit", stdout: "inherit" });
-    assert.equal(build.exitCode, 0, "native validation release build");
-    binary = join(target, "release", "examples", process.platform === "win32" ? "validate_prefix.exe" : "validate_prefix");
+    binary = buildPublicationExample("validate_prefix", process.env.KEXEDIT_VALIDATE_NATIVE_BINARY);
 }, 20_000);
-
-afterAll(() => {
-    if (target) rmSync(target, { recursive: true, force: true });
-});
 
 function validate(input: string) {
     const result = Bun.spawnSync([binary], { stdin: Buffer.from(input), stderr: "inherit" });

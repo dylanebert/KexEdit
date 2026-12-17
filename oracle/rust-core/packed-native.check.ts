@@ -1,13 +1,11 @@
-import { afterAll, beforeAll, test } from "bun:test";
+import { beforeAll, test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
 import { LANE_WIDTHS, TICK_BYTES, TICK_LANES, type Lane } from "../../src/trajectory/trajectory";
 import { cases, compareRows, word } from "./packed-cases";
 
+import { buildPublicationExample } from "./publication-native";
+
 let binary: string;
-let target: string | undefined;
 let refs: Map<string, { header: string[]; rows: number[] } | { error: string }>;
 
 beforeAll(async () => {
@@ -16,22 +14,8 @@ beforeAll(async () => {
         const record = JSON.parse(line);
         return [record.id, record];
     }));
-    const override = process.env.KEXEDIT_PACKED_NATIVE_BINARY;
-    if (override) {
-        binary = resolve(override);
-        return;
-    }
-    target = mkdtempSync(join(tmpdir(), "kexedit-packed-native-"));
-    const kernel = resolve(import.meta.dir, "../../src/trajectory/kernel");
-    const build = Bun.spawnSync(["cargo", "build", "--quiet", "--locked", "--release", "--features", "policy-test",
-        "--example", "packed_prefix", "--target-dir", target], { cwd: kernel, stderr: "inherit", stdout: "inherit" });
-    assert.equal(build.exitCode, 0, "native packed prefix release build");
-    binary = join(target, "release", "examples", process.platform === "win32" ? "packed_prefix.exe" : "packed_prefix");
+    binary = buildPublicationExample("packed_prefix", process.env.KEXEDIT_PACKED_NATIVE_BINARY);
 }, 20_000);
-
-afterAll(() => {
-    if (target) rmSync(target, { recursive: true, force: true });
-});
 
 const bytes = Float32Array.BYTES_PER_ELEMENT;
 const schemaLayout = Object.entries(TICK_LANES).map(([name, offset]) =>
