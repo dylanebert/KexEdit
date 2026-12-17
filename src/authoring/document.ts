@@ -247,18 +247,6 @@ export function readRollTransition(value: unknown, at: string): RollTransition {
     return { start, end, destination: finite(entry.destination, `${at}.destination`), shape: "cubic" };
 }
 
-function readRollTransitions(value: unknown, spans: readonly RideSpan[]): RollTransition[] {
-    if (!Array.isArray(value)) invalid("rollTransitions", "expected an array");
-    let previousEnd = -1;
-    return Array.from(value, (item, i) => {
-        const at = `rollTransitions[${i}]`;
-        const entry = readRollTransition(item, at);
-        checkTransitionPlacement(entry, at, spans, "roll", previousEnd);
-        previousEnd = entry.end;
-        return entry;
-    });
-}
-
 /** Read one target entry; placement is validated against the ride separately. */
 export function readTargetTransition(value: unknown, at: string): TargetTransition {
     const names = ["start", "end", "destination"];
@@ -291,13 +279,16 @@ export function readTargetTransition(value: unknown, at: string): TargetTransiti
         ...(pins ? { keys: pins } : {}) };
 }
 
-function readTargetTransitions(value: unknown, spans: readonly RideSpan[]): TargetTransition[] {
-    if (!Array.isArray(value)) invalid("targetTransitions", "expected an array");
+function readTransitions<T extends TargetTransition | RollTransition>(doc: Record<string, unknown>,
+    spans: readonly RideSpan[], property: TransitionProperty, read: (value: unknown, at: string) => T): T[] {
+    const field = `${property}Transitions`;
+    const value = doc[field];
+    if (!Array.isArray(value)) invalid(field, "expected an array");
     let previousEnd = -1;
     return Array.from(value, (item, i) => {
-        const at = `targetTransitions[${i}]`;
-        const entry = readTargetTransition(item, at);
-        checkTransitionPlacement(entry, at, spans, "target", previousEnd);
+        const at = `${field}[${i}]`;
+        const entry = read(item, at);
+        checkTransitionPlacement(entry, at, spans, property, previousEnd);
         previousEnd = entry.end;
         return entry;
     });
@@ -441,8 +432,8 @@ export function validateRide(value: unknown): RideDocument {
             const hasRoll = Object.hasOwn(object(value, "root"), "rollTransitions");
             const doc = fields(value, "root", [...names, "targetTransitions", ...(hasRoll ? ["rollTransitions"] : [])]);
             const base = readBase(doc);
-            const targetTransitions = readTargetTransitions(doc.targetTransitions, base.spans);
-            const rollTransitions = hasRoll ? readRollTransitions(doc.rollTransitions, base.spans) : [];
+            const targetTransitions = readTransitions(doc, base.spans, "target", readTargetTransition);
+            const rollTransitions = hasRoll ? readTransitions(doc, base.spans, "roll", readRollTransition) : [];
             return { version: 2, ...base, targetTransitions, ...(hasRoll ? { rollTransitions } : {}) };
         }
         case 3: return invalid("version", "body-rates documents are not supported here; expected version 1 or 2");
