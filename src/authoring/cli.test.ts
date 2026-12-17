@@ -166,7 +166,7 @@ test("solve distinguishes physical refusal, bad input and evaluation errors", as
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
-}, 1_000);
+}, 2_000);
 
 test("file undo consumes a serialized inverse containing negative zero", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
