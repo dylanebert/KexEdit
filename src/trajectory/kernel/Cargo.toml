@@ -3,10 +3,10 @@ name = "kexedit-trajectory-kernel"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "wasm-simd128 march and resample kernels over shared memory (build.ts)"
+description = "Resolved-input march and shared-memory WASM kernels"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["rlib", "cdylib"]
 path = "lib.rs"
 
 [dependencies]
