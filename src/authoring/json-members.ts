@@ -1,7 +1,14 @@
 type Container = { path: string; members: Set<string>; name: string } | { path: string; index: number };
 
-/** Scan text already accepted by JSON.parse, where repeated names still exist. */
-export function checkJsonMembers(text: string, duplicate: (path: string, name: string) => never): void {
+/** Validate syntax before scanning the original text for repeated names. */
+export function parseUniqueJson(text: string, duplicate: (path: string, name: string) => never, malformed?: () => never): unknown {
+    let value: unknown;
+    try {
+        value = JSON.parse(text);
+    } catch (error) {
+        if (malformed) malformed();
+        throw error;
+    }
     const containers: Container[] = [];
     for (let i = 0; i < text.length; i++) {
         const parent = containers[containers.length - 1];
@@ -25,4 +32,5 @@ export function checkJsonMembers(text: string, duplicate: (path: string, name: s
             parent.name = name;
         }
     }
+    return value;
 }

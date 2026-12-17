@@ -6,7 +6,7 @@ import { bodyRates, type BodyRateSpan } from "./body-rates";
 import type { ConstantSpan } from "./constant-span";
 import { forces, type ForceSpan } from "./forces";
 import { geometry, type GeometryParameters } from "./geometry";
-import { checkJsonMembers } from "./json-members";
+import { parseUniqueJson } from "./json-members";
 import { checkShapedLanes, laneNames, type Lane, type PrescriptionLanes, type Region, resolvePrescriptions,
     type SampledLanes, sampledQuantities } from "./prescriptions";
 import { builtInShapes } from "./shape-definitions";
@@ -446,13 +446,9 @@ export function validateRide(value: unknown): RideDocument {
  * Future steps must validate the source and preserve authored parameters and
  * sampling, never promote one motion schema to another by baking samples. */
 function parseRide(text: string) {
-    let value: unknown;
-    try {
-        value = JSON.parse(text);
-    } catch {
-        invalid("JSON", "malformed JSON text");
-    }
-    checkJsonMembers(text, path => invalid(path, "duplicate JSON member"));
+    const value = parseUniqueJson(text,
+        path => invalid(path, "duplicate JSON member"),
+        () => invalid("JSON", "malformed JSON text"));
     const root = object(value, "root");
     if (Object.hasOwn(root, "track")) invalid("root.track", "Kex2D documents are not KexEdit rides");
     if (!Object.hasOwn(root, "kex")) return root;

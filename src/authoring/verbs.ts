@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { observeTrajectory } from "../trajectory/observe";
 import { feltForces, tickAt, type Trajectory } from "../trajectory/trajectory";
 import { readPrescriptions, type SavedRideDocument, saveKex, solveRide } from "./document";
-import { checkJsonMembers } from "./json-members";
+import { parseUniqueJson } from "./json-members";
 import { applyOps, type RideOp } from "./ops";
 import { accelerationLimitAt, laneNames, valueAt } from "./prescriptions";
 import { builtInShapes } from "./shape-definitions";
@@ -57,8 +57,9 @@ export const failure = (error: unknown): Result => ({ code: 1, error: message(er
 export const mutates = (verb: string) => verb === "apply" || verb === "undo";
 
 function readOps(text: string): RideOp[] {
-    const value: unknown = JSON.parse(text);
-    checkJsonMembers(text, (_path, name) => { throw new Error(`ops: duplicate JSON member ${JSON.stringify(name)}`); });
+    const value = parseUniqueJson(text, (_path, name) => {
+        throw new Error(`ops: duplicate JSON member ${JSON.stringify(name)}`);
+    });
     if (!Array.isArray(value) || value.length === 0) throw new Error("ops: expected a nonempty JSON list");
     return value;
 }
