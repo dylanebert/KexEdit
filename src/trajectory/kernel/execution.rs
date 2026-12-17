@@ -1,6 +1,6 @@
-//! Edit state for a resolved-input march. This does not resolve policies or publish poses.
+//! Restartable resolved-input march. This does not resolve policies or publish poses.
 
-use super::{Input, State};
+use super::{march, publication::Row, Input, State};
 use std::num::NonZeroUsize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,23 +13,30 @@ pub enum EndReason {
 pub struct Execution {
     tick_capacity: usize,
     chunk: NonZeroUsize,
+    dt: f64,
     initial: Option<State>,
     inputs: Vec<Input>,
     pending: usize,
     end_reason: EndReason,
     end_tick: usize,
+    ticks: Vec<Row>,
+    checkpoints: Vec<State>,
 }
 
 impl Execution {
-    pub fn new(tick_capacity: usize, chunk: NonZeroUsize) -> Self {
+    /// The tick duration is fixed for the lifetime of the checkpoints.
+    pub fn new(tick_capacity: usize, chunk: NonZeroUsize, dt: f64) -> Self {
         Self {
             tick_capacity,
             chunk,
+            dt,
             initial: None,
             inputs: Vec::new(),
             pending: 0,
             end_reason: EndReason::Complete,
             end_tick: 0,
+            ticks: Vec::new(),
+            checkpoints: Vec::new(),
         }
     }
 
@@ -114,7 +121,45 @@ impl Execution {
     }
 
     pub fn restart_chunk(&self) -> usize {
+        // An edit at the boundary's incoming step must restart before the boundary.
         self.pending.min(self.count()).saturating_sub(1) / self.chunk.get()
+    }
+
+    /// Packed ticks from the most recent successful march.
+    pub fn ticks(&self) -> &[Row] {
+        &self.ticks
+    }
+
+    /// Full-precision states from the most recent march, at ticks 0, chunk, ...
+    pub fn checkpoints(&self) -> &[State] {
+        &self.checkpoints
+    }
+
+    /// Refresh the active tick range and return the restart chunk used.
+    pub fn march(&mut self) -> Result<usize, &'static str> {
+        let initial = self.initial.ok_or("ride march: no initial state")?;
+        let restart = self.restart_chunk();
+        let chunk = self.chunk.get();
+        let start = restart * chunk;
+        let state = if restart == 0 {
+            initial
+        } else {
+            self.checkpoints[restart]
+        };
+        self.ticks.truncate(start);
+        self.checkpoints.truncate(restart);
+        if !self.inputs.is_empty() {
+            for (offset, state) in march(state, &self.inputs[start..], self.dt).enumerate() {
+                let tick = start + offset;
+                if tick % chunk == 0 {
+                    self.checkpoints.push(state);
+                }
+                self.ticks
+                    .push(Row::pack(state, self.inputs[tick.saturating_sub(1)]));
+            }
+        }
+        self.pending = usize::MAX;
+        Ok(restart)
     }
 }
 

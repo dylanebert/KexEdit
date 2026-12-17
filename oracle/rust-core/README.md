@@ -482,17 +482,16 @@ check on the shipped shared-memory browser module in Bun. It does not change
 that module or qualify browser rendering, document-to-policy integration, or path
 publication from the Rust policy.
 
-## Resolved-input edit state
+## Resolved-input edits and restart
 
 `restart-edit-reference.tsv` records the pinned `createRide` edit sequence.
 Recapture with `bun oracle/rust-core/capture-restart-edits.ts /absolute/pin`
 using a checkout of the inventory pin with dependencies installed. The
 `march` cases record restart, initial speed, and the active input accelerations
-read from packed ticks. The native stage-1 test substitutes a read of the
-stored inputs and clears pending work in the test; it does not run a Rust restart.
+read from packed ticks. The native test marches each recorded prefix.
 
 ```sh
-timeout 5s cargo test --offline --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib execution::tests::exact_append_metadata -- --exact
+timeout 5s cargo test --offline --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib execution::tests::full_precision_restart -- --exact
 timeout 20s cargo test --offline --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib execution::tests
 ```
 
@@ -502,6 +501,14 @@ input, native `endTick` is `count - 1` (see the stale append exception below).
 Extension keeps the caller's end reason. Failed replacements with a matching
 endpoint clear the active rows but retain the prior endpoint and reason, as
 at the pin; only rejected direct edits are required to preserve the rows.
+
+For the rounded-checkpoint control, seed a nonzero restart from the packed
+boundary tick's position, rotation, speed, and distance widened to f64. Run
+`full_precision_restart` in a separate worktree with a separate Cargo target;
+its first differing packed tick is 5 after restarting at tick 4. The native
+sequence compares packed rows and f64 checkpoints against a fresh march after
+each pass. It validates nonempty prefixes with the native trajectory reader.
+Release-target restart and path publication are outside this check.
 
 ## Reusing the cases
 

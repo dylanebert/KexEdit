@@ -32,7 +32,7 @@ macro_rules! lanes {
 const LANES: [(usize, &str); 8] =
     lanes!(position, w, rotation, speed, distance, omega, a, reserved);
 
-fn floats(rows: &[Row]) -> &[f32] {
+pub(crate) fn floats(rows: &[Row]) -> &[f32] {
     // SAFETY: repr(C) Row consists only of f32 scalars and arrays of f32.
     // They have the same alignment and no padding, and share the slice lifetime.
     unsafe {
@@ -41,7 +41,7 @@ fn floats(rows: &[Row]) -> &[f32] {
 }
 
 impl Row {
-    fn pack(state: State, input: Input) -> Self {
+    pub(crate) fn pack(state: State, input: Input) -> Self {
         Self {
             position: state.position.map(|v| v as f32),
             w: 0.0,
