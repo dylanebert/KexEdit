@@ -57,7 +57,11 @@ fn diagnostic(field: &str, member: Option<&[u16]>, message: &str) -> StateError 
 
 pub(crate) type Record = [(Vec<u16>, Node)];
 
-pub(crate) fn object<'a>(json: &'a Json, node: Option<Node>, at: &str) -> Result<&'a Record, StateError> {
+pub(crate) fn object<'a>(
+    json: &'a Json,
+    node: Option<Node>,
+    at: &str,
+) -> Result<&'a Record, StateError> {
     match node.map(|node| json.get(node)) {
         Some(Value::Object(entries)) => Ok(entries),
         _ => Err(invalid(at, "expected an object")),
@@ -118,7 +122,23 @@ pub(crate) fn finite(json: &Json, node: Node, at: &str) -> Result<f64, StateErro
     }
 }
 
-pub(crate) fn tuple<const N: usize>(json: &Json, node: Node, at: &str) -> Result<[f64; N], StateError> {
+pub(crate) fn named(value: &Value, name: &str) -> bool {
+    matches!(value, Value::String(units) if units.iter().copied().eq(name.encode_utf16()))
+}
+
+pub(crate) fn tick(json: &Json, node: Node, at: &str) -> Result<f64, StateError> {
+    let n = finite(json, node, at)?;
+    if !(0.0..=9_007_199_254_740_991.0).contains(&n) || n.fract() != 0.0 {
+        return Err(invalid(at, "expected a nonnegative safe integer tick"));
+    }
+    Ok(n)
+}
+
+pub(crate) fn tuple<const N: usize>(
+    json: &Json,
+    node: Node,
+    at: &str,
+) -> Result<[f64; N], StateError> {
     let Value::Array(items) = json.get(node) else {
         return Err(invalid(at, &format!("expected {N} components")));
     };

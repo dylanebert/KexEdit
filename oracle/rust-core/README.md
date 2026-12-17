@@ -115,6 +115,30 @@ To recapture `v5-save-reference.jsonl`, run
 `bun oracle/rust-core/capture-v5-save.ts /absolute/pin` with the reference
 revision above and its dependencies installed. Do not capture from the candidate.
 
+## Native sampled v6 documents
+
+Capture `sampled-document-reference.jsonl` with
+`bun oracle/rust-core/capture-sampled-document.ts /absolute/pin` from the
+inventory revision above with its dependencies installed. The corpus compares
+validated fields by binary64 bits and first diagnostics by UTF-16 units. It
+includes independently segmented lanes, scalar and vector acceleration limits,
+competing errors, and declared sample counts above the WASM index limit.
+
+`coverage-gap` shifts the second pitch region's start from tick 2 to tick 3.
+For a negative control, temporarily report `start` instead of `cursor` in the
+reader's contiguous-coverage diagnostic. The first command must fail at
+`lanes.pitch[1].start`, showing expected tick 2 versus reported tick 3. Restore
+`cursor`, rerun the first command, then run the native authoring suite:
+
+```sh
+timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
+  --test sampled_document coverage_gap_keeps_lane_region_and_tick -- --exact
+timeout 20s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
+```
+
+This checks the native reader, not the v6 writer, release WASM, or motion
+resolution. Production callers still use the existing reader.
+
 ## Native prescription regions
 
 `region-cases.ts` supplies normalized lanes directly, without document parsing or

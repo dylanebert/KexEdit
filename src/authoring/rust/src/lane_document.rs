@@ -1,4 +1,4 @@
-use crate::state::{fields, finite, invalid, member, object, tuple};
+use crate::state::{fields, finite, invalid, member, named, object, tick, tuple};
 use crate::{Json, Node, RideState, StateError, Value, read_state};
 
 #[derive(Debug)]
@@ -22,7 +22,7 @@ pub enum Lane {
 
 impl Lane {
     pub const ALL: [Self; 4] = [Self::Pitch, Self::Yaw, Self::Roll, Self::Speed];
-    const NAMES: [&str; 4] = ["pitch", "yaw", "roll", "speed"];
+    pub(crate) const NAMES: [&str; 4] = ["pitch", "yaw", "roll", "speed"];
 
     pub fn name(self) -> &'static str {
         Self::NAMES[self as usize]
@@ -64,18 +64,6 @@ pub enum Shape {
 pub enum Energy {
     Free,
     Driven { target: f64, accel: f64 },
-}
-
-fn named(value: &Value, name: &str) -> bool {
-    matches!(value, Value::String(units) if units.iter().copied().eq(name.encode_utf16()))
-}
-
-fn tick(json: &Json, node: Node, at: &str) -> Result<f64, StateError> {
-    let n = finite(json, node, at)?;
-    if !(0.0..=9_007_199_254_740_991.0).contains(&n) || n.fract() != 0.0 {
-        return Err(invalid(at, "expected a nonnegative safe integer tick"));
-    }
-    Ok(n)
 }
 
 fn quantity(json: &Json, node: Node, lane: Lane, at: &str) -> Result<&'static str, StateError> {

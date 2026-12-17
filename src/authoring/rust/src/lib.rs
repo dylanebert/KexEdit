@@ -1,6 +1,7 @@
 mod envelope;
 mod json;
 mod lane_document;
+mod sampled_document;
 mod save;
 mod state;
 
@@ -9,6 +10,9 @@ pub use envelope::{EnvelopeError, FileRevision, MotionVersion, RideEnvelope, rea
 pub use json::{Json, Node, ReadError, Value, parse_unique_json};
 pub use lane_document::{
     Energy, Lane, LaneDocument, LaneSeed, Shape, Transition, read_lane_document,
+};
+pub use sampled_document::{
+    AccelerationLimit, RegionSamples, SampledDocument, SampledRegion, read_sampled_document,
 };
 pub use save::save_lane_document;
 pub use state::{InitialState, RideConstants, RideState, StateError, read_state};
