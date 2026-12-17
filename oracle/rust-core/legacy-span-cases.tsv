@@ -1,0 +1,9 @@
+# case / name / version / initial speed / energy (target and limit if driven)
+case	v3-rates	3	8	driven	8	1.5
+body-rates	0	2	0.125	-0.25	-0
+case	v4-both-seams	4	16	driven	16	0.75
+forces	0	2	1.25	-0.5	0.25
+geometry	2	5	0.125	-0.0625	0.25
+forces	5	7	0.75	0.5	0.25
+case	v4-free-geometry	4	8	free
+geometry	0	2	-0.125	-0	0.25

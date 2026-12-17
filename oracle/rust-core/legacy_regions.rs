@@ -2,6 +2,7 @@
 mod legacy_keys;
 #[path = "../../src/authoring/legacy_regions.rs"]
 mod legacy_regions;
+mod legacy_spans;
 
 use kexedit_trajectory_kernel::{
     policy::{Energy, Intent, Shape},
@@ -196,4 +197,5 @@ fn main() {
     }
     assert_eq!(reference.next(), None);
     println!("v1-spans and v2-seams: native regions and intents match pin");
+    legacy_spans::check();
 }

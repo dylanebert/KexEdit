@@ -81,7 +81,7 @@ publication of the composed Rust trace.
 
 The [legacy key corpus](legacy-keys.md) compares the decoded-key sampler with
 pinned values and independent interpolation formulas, without building regions.
-The [legacy region corpus](legacy-regions.md) compares decoded v1–v2 regions
+The [legacy region corpus](legacy-regions.md) compares decoded v1–v4 regions
 and resolved intents with the pin using an external native driver.
 
 ## Release v5 shaped regions

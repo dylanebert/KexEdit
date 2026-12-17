@@ -1,7 +1,10 @@
-//! Build normalized prescription lanes from decoded v1–v2 authoring data.
+//! Build normalized prescription lanes from decoded v1–v4 authoring data.
 
 use super::legacy_keys::{Ease, NonfiniteSample, Sampler, SamplingKey};
-use kexedit_trajectory_kernel::prescriptions::{Lanes, Quantity, Region, Samples, Speed};
+use kexedit_trajectory_kernel::{
+    policy::Energy,
+    prescriptions::{Lanes, Quantity, Region, Samples, Speed},
+};
 
 pub struct Span<'a> {
     pub start: u64,
@@ -79,6 +82,80 @@ impl LegacyRegions {
                     )
                 })
                 .collect(),
+        }
+    }
+}
+
+pub enum Handoff {
+    /// Normal g, lateral g, roll radians per second.
+    Forces([f64; 3]),
+    /// Pitch, yaw and roll radians per meter.
+    Geometry([f64; 3]),
+}
+
+/// Map the single validated v3 span, starting at zero. Rates are pitch, yaw
+/// and roll in radians per second.
+pub fn body_rates(end: usize, rates: [f64; 3], energy: Energy) -> LaneView<'static> {
+    use Quantity::*;
+    let mut lanes = constant_lanes(end, energy);
+    lanes.push_span(
+        0,
+        end,
+        [PitchRadPerSecond, YawRadPerSecond, RollRadPerSecond],
+        rates,
+    );
+    lanes
+}
+
+/// Map validated v4 spans, contiguous from zero and nonempty. Cruise checks
+/// depend on the tick-start state and remain in the policy.
+pub fn handoffs(spans: &[Region<Handoff>], energy: Energy) -> LaneView<'static> {
+    use Quantity::*;
+    let mut lanes = constant_lanes(spans.last().unwrap().end, energy);
+    for span in spans {
+        let (quantities, values) = match span.prescription {
+            Handoff::Forces(values) => ([NormalG, LateralG, RollRadPerSecond], values),
+            Handoff::Geometry(values) => {
+                ([PitchRadPerMeter, YawRadPerMeter, RollRadPerMeter], values)
+            }
+        };
+        lanes.push_span(span.start, span.end, quantities, values);
+    }
+    lanes
+}
+
+fn constant_lanes(end: usize, energy: Energy) -> LaneView<'static> {
+    let prescription = match energy {
+        Energy::Free => Speed::Free,
+        Energy::Driven { target, accel } => Speed::Driven {
+            target: Samples::Scalar(target),
+            accel: Samples::Scalar(accel),
+        },
+    };
+    LaneView {
+        pitch: Vec::new(),
+        yaw: Vec::new(),
+        roll: Vec::new(),
+        speed: vec![Region {
+            start: 0,
+            end,
+            prescription,
+        }],
+    }
+}
+
+impl LaneView<'_> {
+    fn push_span(&mut self, start: usize, end: usize, quantities: [Quantity; 3], values: [f64; 3]) {
+        for ((lane, quantity), value) in [&mut self.pitch, &mut self.yaw, &mut self.roll]
+            .into_iter()
+            .zip(quantities)
+            .zip(values)
+        {
+            lane.push(Region {
+                start,
+                end,
+                prescription: (quantity, Samples::Scalar(value)),
+            });
         }
     }
 }

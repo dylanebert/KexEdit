@@ -1,0 +1,32 @@
+v3-rates	2
+pitch	pitchRadPerSecond	0	2	0.125
+yaw	yawRadPerSecond	0	2	-0.25
+roll	rollRadPerSecond	0	2	-0
+speed	speedMps	0	2	8	1.5
+intent	0	rates	0.125	-0.25	-0	driven	8	1.5
+intent	1	rates	0.125	-0.25	-0	driven	8	1.5
+v4-both-seams	7
+pitch	normalG	0	2	1.25
+pitch	pitchRadPerMeter	2	5	0.125
+pitch	normalG	5	7	0.75
+yaw	lateralG	0	2	-0.5
+yaw	yawRadPerMeter	2	5	-0.0625
+yaw	lateralG	5	7	0.5
+roll	rollRadPerSecond	0	2	0.25
+roll	rollRadPerMeter	2	5	0.25
+roll	rollRadPerSecond	5	7	0.25
+speed	speedMps	0	7	16	0.75
+intent	0	forces	1.25	-0.5	0.25	driven	16	0.75
+intent	1	forces	1.25	-0.5	0.25	driven	16	0.75
+intent	2	geometry	0.125	-0.0625	0.25	driven	16	0.75
+intent	3	geometry	0.125	-0.0625	0.25	driven	16	0.75
+intent	4	geometry	0.125	-0.0625	0.25	driven	16	0.75
+intent	5	forces	0.75	0.5	0.25	driven	16	0.75
+intent	6	forces	0.75	0.5	0.25	driven	16	0.75
+v4-free-geometry	2
+pitch	pitchRadPerMeter	0	2	-0.125
+yaw	yawRadPerMeter	0	2	-0
+roll	rollRadPerMeter	0	2	0.25
+speed	free	0	2
+intent	0	geometry	-0.125	-0	0.25	free
+intent	1	geometry	-0.125	-0	0.25	free
