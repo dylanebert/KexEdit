@@ -28,7 +28,7 @@ fn compare_pinned(generated: bool) {
         matched += 1;
         let result = match parse_unique_json(&text) {
             Ok(doc) => json!(["ok", encode(&doc, doc.root())]),
-            Err(ReadError::Malformed) => json!(["malformed"]),
+            Err(ReadError::Malformed { .. }) => json!(["malformed"]),
             Err(ReadError::Duplicate { path, name }) => json!(["duplicate", path, name]),
         };
         let actual = json!([name, result]);

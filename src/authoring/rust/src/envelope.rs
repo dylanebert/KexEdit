@@ -37,7 +37,7 @@ impl EnvelopeError {
     /// The reference diagnostic, in UTF-16 to retain lone surrogates in paths.
     pub fn diagnostic(&self) -> Vec<u16> {
         let message = match self {
-            Self::Json(ReadError::Malformed) => "JSON: malformed JSON text",
+            Self::Json(ReadError::Malformed { .. }) => "JSON: malformed JSON text",
             Self::Json(ReadError::Duplicate { path, .. }) => {
                 return "ride document "
                     .encode_utf16()

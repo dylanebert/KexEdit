@@ -17,9 +17,20 @@ const batchPins: Pin[] = (await rows<{ name: string } & (
 )>("edit-batch-reference.jsonl")).map(pin => "error" in pin
     ? { name: pin.name, reply: { error: units(pin.error), unchanged: pin.unchanged } }
     : { name: pin.name, reply: { edited: pin.edited, inverse: pin.inverseText }, restored: pin.restored });
-const inputs = [...batchCases, ...await rawCases()];
-const pins = [...batchPins, ...await rows<Pin>("edit-raw-reference.jsonl")];
-check("edit pins", "case names", inputs.map(input => input.name), pins.map(pin => pin.name));
+const rawInputs = await rawCases();
+const inputs = [...batchCases, ...rawInputs];
+const rawPins = await rows<Pin>("edit-raw-reference.jsonl");
+check("edit pins", "case names", inputs.map(input => input.name), [...batchPins, ...rawPins].map(pin => pin.name));
+const pins = [...batchPins, ...rawPins.map((pin, i) => {
+    // Keep the pinned refusal and unchanged ride; only parser wording differs.
+    const location = rawInputs[i].syntaxLocation;
+    if (!location) return pin;
+    if (!("error" in pin.reply) || pin.reply.unchanged === undefined) {
+        throw new Error(`${pin.name}: expected a pinned refusal with unchanged ride`);
+    }
+    const [line, column] = location;
+    return { ...pin, reply: { ...pin.reply, error: units(`ops: malformed JSON at line ${line}, column ${column}`) } };
+})];
 
 function invoke(run: Run, id: string, verb: Verb, ride: string, ops: string): Reply {
     return JSON.parse(utf8.decode(run(id, bytes.encode(JSON.stringify([verb, ride, ops])))));

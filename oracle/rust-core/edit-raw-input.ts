@@ -8,8 +8,9 @@ export async function rawCases() {
     const source = await read("edit-batch-ride.kex");
     return Promise.all((await rows<{
         name: string; ops: string; ride?: string; rideFile?: string; verb?: Verb;
-    }>("edit-raw-cases.jsonl")).map(async ({ name, ops, ride, rideFile, verb = "apply" }) => ({
-        name, ops, verb,
+        syntaxLocation?: [line: number, column: number];
+    }>("edit-raw-cases.jsonl")).map(async ({ name, ops, ride, rideFile, verb = "apply", syntaxLocation }) => ({
+        name, ops, verb, syntaxLocation,
         ride: rideFile ? await read(rideFile) : ride === "unmarked" ? source.replace('{"kex":1,', "{") : ride ?? source,
     })));
 }

@@ -5,10 +5,12 @@ use crate::{
 use std::fmt::Write;
 
 /// Read a raw op list without losing signed zero or accepting duplicate names.
-/// Malformed syntax uses a stable diagnostic rather than a JS engine exception.
+/// Malformed syntax reports the Rust parser's line and column.
 pub fn read_edit_ops(text: &str) -> Result<Json, String> {
     let ops = parse_unique_json(text).map_err(|error| match error {
-        ReadError::Malformed => "ops: malformed JSON text".to_owned(),
+        ReadError::Malformed { line, column } => {
+            format!("ops: malformed JSON at line {line}, column {column}")
+        }
         ReadError::Duplicate { name, .. } => {
             let mut message = "ops: duplicate JSON member ".to_owned();
             quote(&mut message, &name);

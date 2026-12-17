@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
-    Malformed,
+    Malformed { line: usize, column: usize },
     Duplicate { path: Vec<u16>, name: Vec<u16> },
 }
 
@@ -110,7 +110,10 @@ enum Frame {
 pub fn parse_unique_json(text: &str) -> Result<Json, ReadError> {
     // RawValue checks the whole grammar without interpreting numbers, Unicode
     // escapes, or object members and without serde_json's value nesting limit.
-    let raw: &RawValue = serde_json::from_str(text).map_err(|_| ReadError::Malformed)?;
+    let raw: &RawValue = serde_json::from_str(text).map_err(|error| ReadError::Malformed {
+        line: error.line(),
+        column: error.column(),
+    })?;
     decode(raw.get())
 }
 
@@ -174,7 +177,7 @@ fn decode(text: &str) -> Result<Json, ReadError> {
                 {
                     i += 1;
                 }
-                Value::Number(decode_number(&text[start..i]).map_err(|_| ReadError::Malformed)?)
+                Value::Number(decode_number(&text[start..i]).expect("syntax-checked JSON number"))
             }
         };
         let node = Node(nodes.len());

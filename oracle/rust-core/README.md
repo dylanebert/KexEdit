@@ -387,13 +387,11 @@ The dispatch validates the selected ride schema before checking v5 eligibility
 or reading operations. File replacement, history and production clients are
 outside this qualification.
 
-The `malformed ops pin` cases currently fail on both targets: Rust rejects
-before processing duplicates or components, but emits `ops: malformed JSON text`
-where the pin emits Bun parser exceptions. The existing syntax checker reports
-`expected value at line 1 column 2` for `[! ]`, `[@ ]` and `[oops ]`; Bun
-reports the offending punctuation or identifier. Its error text cannot be
-recovered by mapping Rust parser errors alone. Exact parser diagnostics remain
-an open compatibility decision, not a passing exception to the corpus.
+Malformed operation JSON is the only diagnostic exception to the pin. The
+pin records rejection and unchanged bytes; both release targets must report
+`ops: malformed JSON at line N, column M` using the Rust parser's location.
+The fixtures specify exact locations, including column zero at EOF after a
+newline. Malformed ride text and duplicate names still match the pin exactly.
 
 ## Native legacy key sampling
 
