@@ -1,6 +1,8 @@
 use kexedit_authoring::{
     FileRevision, MotionVersion, Value, apply_lane_batch, read_edit_ops, read_lane_document,
-    read_ride_envelope, save_lane_document, serialize_edit_inverse,
+    read_legacy_v1_document, read_legacy_v2_document, read_legacy_v3_document,
+    read_legacy_v4_document, read_ride_envelope, read_sampled_document, save_lane_document,
+    serialize_edit_inverse,
 };
 use serde_json::{Value as Reply, json};
 
@@ -16,15 +18,25 @@ fn edit(verb: &str, ride: &str, ops: &str) -> Reply {
         Ok(envelope) => envelope,
         Err(error) => return failure(error.diagnostic()),
     };
-    if envelope.version != MotionVersion::V5 {
-        return failure(
-            format!("{verb} requires a version 5 ride")
-                .encode_utf16()
-                .collect(),
-        );
-    }
-    let document = match read_lane_document(&envelope.fields) {
-        Ok(document) => document,
+    // The verb opens the selected schema before checking whether it is editable.
+    let fields = &envelope.fields;
+    let opened = match envelope.version {
+        MotionVersion::V1 => read_legacy_v1_document(fields).map(|_| None),
+        MotionVersion::V2 => read_legacy_v2_document(fields).map(|_| None),
+        MotionVersion::V3 => read_legacy_v3_document(fields).map(|_| None),
+        MotionVersion::V4 => read_legacy_v4_document(fields).map(|_| None),
+        MotionVersion::V5 => read_lane_document(fields).map(Some),
+        MotionVersion::V6 => read_sampled_document(fields).map(|_| None),
+    };
+    let document = match opened {
+        Ok(Some(document)) => document,
+        Ok(None) => {
+            return failure(
+                format!("{verb} requires a version 5 ride")
+                    .encode_utf16()
+                    .collect(),
+            );
+        }
         Err(error) => return failure(error.diagnostic().to_vec()),
     };
     let result = read_edit_ops(ops)

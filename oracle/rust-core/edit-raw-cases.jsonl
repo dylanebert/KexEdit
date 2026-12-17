@@ -11,4 +11,19 @@
 {"name":"invalid v5 before ops","ride":"{\"kex\":1,\"version\":5}","ops":"[]"}
 {"name":"apply refuses v1 before ops","rideFile":"canonical/straight.kex","ops":"[]"}
 {"name":"undo refuses v6 before ops","rideFile":"canonical/manual.kex","verb":"undo","ops":"[]"}
+{"name":"malformed ops pin: truncated after duplicate","ops":"[{\"p\":[],\"p\":[]}"}
+{"name":"malformed ops pin: undo unrecognized token","verb":"undo","ops":"[! ]"}
+{"name":"malformed ops pin: different unrecognized token","ops":"[@ ]"}
+{"name":"malformed ops pin: empty input","ops":""}
+{"name":"malformed ops pin: truncated empty array","ops":"["}
+{"name":"malformed ops pin: trailing array comma","ops":"[1,]"}
+{"name":"malformed ops pin: missing array separator","ops":"[1 2]"}
+{"name":"malformed ops pin: invalid identifier","ops":"[oops ]"}
+{"name":"malformed ops pin: invalid string escape","ops":"[\"\\q\"]"}
+{"name":"malformed v1 before apply eligibility","ride":"{\"kex\":1,\"version\":1}","ops":"[]"}
+{"name":"malformed v6 before undo eligibility","verb":"undo","ride":"{\"kex\":1,\"version\":6}","ops":"[]"}
+{"name":"malformed v2 before eligibility and op syntax","ride":"{\"kex\":1,\"version\":2}","ops":"[! ]"}
+{"name":"malformed v3 before eligibility and op syntax","ride":"{\"version\":3}","ops":"["}
+{"name":"malformed v4 before eligibility and op syntax","verb":"undo","ride":"{\"version\":4}","ops":"[! ]"}
+{"name":"valid v6 eligibility before op syntax","rideFile":"canonical/manual.kex","ops":"[! ]"}
 {"name":"undo refuses stale inverse","verb":"undo","ops":"[{\"p\":[\"initial\",\"speed\"],\"od\":6,\"oi\":8},{\"p\":[\"initial\",\"speed\"],\"od\":9,\"oi\":6}]"}

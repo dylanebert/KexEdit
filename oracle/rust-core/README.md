@@ -383,10 +383,17 @@ signed-zero serialization in `serialize_edit_inverse` on WASM only; use a
 separate source tree and `CARGO_TARGET_DIR`. Native should pass and WASM should
 fail on the same field, after matching the edited bytes.
 
-Malformed op syntax uses a stable Rust diagnostic, not Bun's parser exception.
-Non-v5 eligibility is checked at the ride envelope; this edit check does not
-validate ineligible schemas. File replacement, history and production clients
-are outside this qualification.
+The dispatch validates the selected ride schema before checking v5 eligibility
+or reading operations. File replacement, history and production clients are
+outside this qualification.
+
+The `malformed ops pin` cases currently fail on both targets: Rust rejects
+before processing duplicates or components, but emits `ops: malformed JSON text`
+where the pin emits Bun parser exceptions. The existing syntax checker reports
+`expected value at line 1 column 2` for `[! ]`, `[@ ]` and `[oops ]`; Bun
+reports the offending punctuation or identifier. Its error text cannot be
+recovered by mapping Rust parser errors alone. Exact parser diagnostics remain
+an open compatibility decision, not a passing exception to the corpus.
 
 ## Native legacy key sampling
 

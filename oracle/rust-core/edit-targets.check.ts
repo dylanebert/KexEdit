@@ -26,6 +26,14 @@ function invoke(run: Run, id: string, verb: Verb, ride: string, ops: string): Re
 }
 
 function compareReply(id: string, actual: Reply, expected: Reply) {
+    if ("error" in expected && "error" in actual) {
+        // Check the refusal payload separately so a diagnostic mismatch cannot hide an edit.
+        const { error: got, ...actualPayload } = actual;
+        const { error: want, ...expectedPayload } = expected;
+        check(id, "refusal payload", actualPayload, expectedPayload);
+        const diagnostic = (units: number[]) => units.map(unit => String.fromCharCode(unit)).join("");
+        check(id, "diagnostic", diagnostic(got), diagnostic(want));
+    }
     if ("edited" in expected && expected.inverse !== undefined) {
         if (!("edited" in actual) || typeof actual.inverse !== "string") {
             check(id, "apply reply", actual, expected);
@@ -51,15 +59,6 @@ for (const target of targets) describe(target, () => {
         if (!("edited" in reply) || reply.inverse === undefined) throw new Error(`${id}: missing inverse`);
         const perturbed = { ...reply, inverse: reply.inverse.replace("-0", "0") };
         expect(() => compareReply(id, perturbed, pins[i].reply)).toThrow(`${id} inverse.0.oi.0: expected -0, got 0`);
-    });
-
-    test("malformed ops take precedence over duplicate names", () => {
-        const id = `${target} malformed ops`;
-        const unchanged = batchPins.find(pin => pin.name === "dependent replacements")?.restored;
-        if (unchanged === undefined) throw new Error(`${id}: missing canonical source pin`);
-        compareReply(id, invoke(run, id, "apply", source, '[{"p":[],"p":[]}'), {
-            error: units("ops: malformed JSON text"), unchanged,
-        });
     });
 
     for (const [{ name, ride, ops, verb }, pin] of inputs.map((input, i) => [input, pins[i]] as const)) {
