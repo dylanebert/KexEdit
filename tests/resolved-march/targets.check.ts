@@ -1,9 +1,17 @@
-import { test } from "bun:test";
+import { beforeAll, test } from "bun:test";
 import { check } from "../../oracle/rust-core/compare";
 import { checkOrder, error, flat, helix, initial, inputsAt, truth, varying, varyingBounds } from "../../oracle/rust-core/rk4";
 import { createRide } from "../../src/trajectory/execution";
 import type { Input, State } from "../../src/trajectory/integrator";
 import { compareTrace, nativeTrace, type Trace } from "./trace";
+
+// A cold release build does not belong in the first trace's 250 ms budget.
+beforeAll(() => {
+    const build = Bun.spawnSync(["cargo", "build", "--locked", "--release", "--example", "march_trace"], {
+        cwd: `${import.meta.dir}/../../src/trajectory/kernel`, stderr: "inherit",
+    });
+    check("native", "release march build exit code", build.exitCode, 0);
+}, 30_000);
 
 const roundoff = 1e-9;
 const uniform = (bound: number) => Array<number>(9).fill(bound);
