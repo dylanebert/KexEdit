@@ -78,6 +78,14 @@ fn compare(only: Option<&str>) {
                 "{name}: spans[0].normal[1] must be preserved; got {}",
                 printable(&actual)
             );
+            for channel in ["normal", "lateral", "roll", "target", "accel"] {
+                let path = format!("/1/spans/0/{channel}");
+                assert_eq!(
+                    actual.pointer(&path),
+                    Some(expected.pointer(&path).unwrap()),
+                    "{name}: spans[0].{channel} keys must be preserved"
+                );
+            }
         }
         assert!(
             actual == expected,
