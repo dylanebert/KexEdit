@@ -4,4 +4,6 @@
 {"id":"initial-stall","header":["1","1","100","stalled","0","10","-1","absent","0","0","500"],"rows":[2147483648,1073741824,0,0,2147483648,0,0,3212836864,2147483648,2147483648,0,0,0,0,0,0]}
 {"id":"initial-force-refusal","header":["1","1","100","unsatisfiable","0","10","-1","absent","0","0","500"],"rows":[2147483648,1073741824,0,0,2147483648,0,0,3212836864,2147483648,2147483648,0,0,0,0,0,0]}
 {"id":"stationary-complete","header":["1","2","100","complete","1","10","-1","absent","0","0","500"],"rows":[2147483648,1073741824,0,0,2147483648,0,0,3212836864,2147483648,2147483648,2147483648,0,0,0,0,0,0,1073741824,0,0,0,0,0,3212836864,0,0,2147483648,0,0,0,0,0]}
+{"id":"float32-overflow","error":"trajectory position: tick 0 float 0 is Infinity"}
+{"id":"overflow-on-refusal","error":"trajectory distance: tick 0 float 9 is -Infinity"}
 {"id":"empty-intents","error":"run intents: expected at least one intent"}

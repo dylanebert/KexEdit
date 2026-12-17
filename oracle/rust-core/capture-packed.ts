@@ -9,7 +9,7 @@ for (const c of cases) {
         try {
             return run(c.initial, c.intents, c.rate, c.constants);
         } catch (error) {
-            if (c.id !== "empty-intents" || !(error instanceof Error)) throw error;
+            if (!(error instanceof Error) || !["empty-intents", "float32-overflow", "overflow-on-refusal"].includes(c.id)) throw error;
             console.log(JSON.stringify({ id: c.id, error: error.message }));
         }
     })();

@@ -20,6 +20,10 @@ export const cases = [
     { id: "initial-stall", initial: stopped, rate: 100, constants, intents: [free, driven(8)] },
     { id: "initial-force-refusal", initial: stopped, rate: 100, constants, intents: [forces, driven(8)] },
     { id: "stationary-complete", initial: stopped, rate: 100, constants, intents: [driven(0)] },
+    { id: "float32-overflow", initial: { ...initial, position: [2 ** 128, 0, 0] }, rate: 100,
+        constants, intents: [driven(8)] },
+    { id: "overflow-on-refusal", initial: { ...stopped, distance: -(2 ** 128) }, rate: 100,
+        constants, intents: [forces] },
     { id: "empty-intents", initial, rate: 100, constants, intents: [] },
 ];
 

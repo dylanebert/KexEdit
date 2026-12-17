@@ -15,7 +15,8 @@ The first test run proves the comparisons reject a wrong refusal tick, lost sign
 ## Native packed policy prefix
 
 `packed-reference.jsonl` records the header and every Float32 bit pattern from
-`policies.run` at the pin, or the exact entry error for empty intents. To recapture, copy `capture-packed.ts` and
+`policies.run` at the pin, or the exact error for empty intents and Float32
+packing overflow. To recapture, copy `capture-packed.ts` and
 `packed-cases.ts` into `oracle/rust-core/` in a checkout of the pin with its
 locked dependencies, then run `bun oracle/rust-core/capture-packed.ts` there.
 
@@ -25,8 +26,24 @@ release build shifts attribution without changing the states and must report
 swaps the distinct friction and drag header fields and must report a header
 mismatch within 5 seconds. The candidate suite, `bun test ./oracle/rust-core/packed-native.check.ts`,
 builds its own release producer and compares the header, native row layout
-against the TypeGPU schema, and every packed word within 20 seconds. These fixtures
-do not qualify validation, WASM publication, or browser execution capacity.
+against the TypeGPU schema, and every packed word within 20 seconds. These fixtures do not qualify WASM
+publication or browser execution capacity.
+
+## Publication validation
+
+`publication-validation-reference.jsonl` records exact `readTrajectory`
+outcomes at the inventory pin. Copy `capture-publication-validation.ts` and
+`packed-cases.ts` into the pinned checkout and run
+`bun oracle/rust-core/capture-publication-validation.ts` to recapture. The
+transport preserves raw Float32 words; unknown verdicts, negative/fractional
+counts and values other than a Float32 stream are not Rust inputs.
+
+Run `bash oracle/rust-core/check-publication-validation.sh` from the repository
+root. A release publisher with stale end-tick metadata must report the exact
+`endTick` diagnostic within 5 seconds. Then the native release comparisons
+cover malformed and valid prefixes, including byte-size bounds without large
+allocations, under a 20-second limit. Both publication checks are also found by
+Bun's default test discovery through `publication.test.ts`.
 
 ## Native unique JSON reader
 

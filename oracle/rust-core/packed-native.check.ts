@@ -56,7 +56,7 @@ for (const { id, initial: s, constants: c, rate, intents } of cases) {
             assert.deepEqual(output, [`${id} error ${ref.error}`], `native ${id}: entry diagnostic`);
             return;
         }
-        assert.equal(output.length, 3, `native ${id}: record length`);
+        assert.equal(output.length, 3, `native ${id}: unexpected output: ${output.join("\n")}`);
         const [actualId, ...header] = output[0].split(" ");
         assert.equal(actualId, id);
         assert.deepEqual(header, ref.header, `native ${id}: header`);

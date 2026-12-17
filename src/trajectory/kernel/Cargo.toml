@@ -13,11 +13,16 @@ path = "lib.rs"
 name = "packed_prefix"
 required-features = ["policy-test"]
 
+[[example]]
+name = "validate_prefix"
+required-features = ["policy-test"]
+
 [features]
-policy-test = []
+policy-test = ["dep:ryu-js"]
 
 [dependencies]
 libm = "=0.2.16"
+ryu-js = { version = "=1.0.4", optional = true }
 
 [profile.release]
 opt-level = 3
