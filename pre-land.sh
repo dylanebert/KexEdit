@@ -10,7 +10,7 @@ while IFS= read -r path; do
     case "$path" in
         docs/*.md|benchmarks/rust-core/README.md) ;;
         benchmarks/rust-core/reference.ts|benchmarks/rust-core/baseline.jsonl) benchmark=true ;;
-        src/trajectory/kernel/*.rs|src/trajectory/kernel/Cargo.toml|src/trajectory/kernel/Cargo.lock|\
+        src/authoring/*.rs|src/trajectory/kernel/*.rs|src/trajectory/kernel/Cargo.toml|src/trajectory/kernel/Cargo.lock|\
         oracle/rust-core/*|tests/driven-policy/*|tests/resolved-march/*) core=true ;;
         src/trajectory/kernel/build.ts|src/trajectory/kernel.wasm.ts) core=true; full=true ;;
         *) full=true ;;
