@@ -60,7 +60,31 @@ const roll: Case = {
     }],
 };
 
-export const forceCases: Case[] = [...floor, prefix, ...discriminant, yaw, roll,
+// This banked frame maps local (X,Y,Z) to world (Y,Z,X), so the
+// upward gravity compensation is entirely local +X. With no roll,
+// the COM velocity along forward is v-h*p. At p=2 and yaw=1 this
+// gives normal acceleration 2*(8-2)=12 and lateral acceleration -6.
+// Adding gravity compensation gives loads 12/8 and (8-6)/8.
+const banked: Case = (() => {
+    const start = { ...initial, rotation: [0.5, 0.5, 0.5, 0.5] as const };
+    const k = Math.sqrt(5), theta = k / 2;
+    // Local forward is perpendicular to the rotation axis (2,1,0)/k.
+    // The axis cross forward maps to world (0,-1,2)/k. Integrate the
+    // sine and cosine components over the half-second circular arc.
+    const bend = 8 * (1 - Math.cos(theta)) / 5;
+    const c = Math.cos(theta / 2), s = Math.sin(theta / 2) / k;
+    return {
+        id: "banked force with COM offset", initial: start, constants: offset,
+        intents: [force(8, 1.5, 0.25)], curved: true,
+        inputs: [{ omega: [2, 1, 0], a: 0 }], states: [start, {
+            speed: 8, distance: 4, position: [-8 * Math.sin(theta) / k, -bend, 2 * bend],
+            // Initial quaternion times the local axis-angle increment.
+            rotation: [(c+s)/2, (c+3*s)/2, (c-s)/2, (c-3*s)/2],
+        }],
+    };
+})();
+
+export const forceCases: Case[] = [...floor, prefix, ...discriminant, yaw, roll, banked,
     { id: "force negative discriminant", initial, constants: offset, intents: [force(8, 3 + 2 ** -51)],
         inputs: [], states: [initial], refusal: refusal("normal discriminant", -(2 ** -46)) },
     { id: "force discriminant overflow", initial, constants: { ...offset, heartToCom: 1e308 }, intents: [force(8, 4)],
