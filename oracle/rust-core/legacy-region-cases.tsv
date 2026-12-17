@@ -1,0 +1,14 @@
+# Case/version; S start/end and normal, lateral, roll, target, accel keys (tick:value:ease).
+# T/R start/end/destination with optional shape, bias or seed, and pin offsets:values.
+case	v1-spans	1
+S	0	6	0:1:l,6:4:h	0:-0:h	0:0:l,2:1:h	0:12:h	0:-0:h,3:0:l,6:6:h
+S	6	10	6:2:h	6:1:l,10:-1:h	6:-1:h	6:12:l,10:16:h	6:2:l,8:2:h
+case	v2-seams	2
+S	0	17	0:1:h	0:0:l,17:0:h	0:-0:l	0:8:l	0:1:h,3:2:h,5:3:h,6:4:h,9:5:h,12:6:h,15:7:h
+S	17	26	17:2:h	17:-1:h	17:1:h,25:2:h	17:16:h,25:14:l,26:12:h	17:8:h,23:9:h
+T	1	5	12
+T	6	10	16	cubic	0.5
+T	11	15	20	custom	0:0:0.5:1:1	2:17
+T	18	22	12	linear
+R	2	6	2	cubic
+R	20	24	-1	cubic
