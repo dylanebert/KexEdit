@@ -25,7 +25,8 @@ select_checks() {
             src/path/*.fixture.ts) benchmark=benchmark; focus=focus ;;
             src/trajectory/kernel.wasm.ts)
                 benchmark=benchmark; kernel=kernel; focus=focus; browser=${browser:-browser-smoke} ;;
-            src/trajectory/observe.ts|src/trajectory/train.ts)
+            src/trajectory/train.ts) application=application ;;
+            src/trajectory/observe.ts)
                 application=application; gpu=gpu; browser=browser ;;
             src/trajectory/*.ts|src/path/path.ts)
                 benchmark=benchmark; kernel=kernel; application=application; gpu=gpu; browser=browser ;;

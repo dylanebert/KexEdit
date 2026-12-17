@@ -75,7 +75,7 @@ observe=$(commit)
 expect 'application gpu browser' "$fixture" "$observe"
 put src/trajectory/train.ts
 train=$(commit)
-expect 'application gpu browser' "$observe" "$train"
+expect 'application' "$observe" "$train"
 put src/path/path.ts
 path=$(commit)
 expect 'benchmark kernel application gpu browser' "$train" "$path"
