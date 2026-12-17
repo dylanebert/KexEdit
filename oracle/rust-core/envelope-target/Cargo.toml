@@ -1,0 +1,12 @@
+[package]
+name = "kexedit-envelope-oracle"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+kexedit-authoring = { path = "../../../src/authoring/rust" }
+serde_json = "1"

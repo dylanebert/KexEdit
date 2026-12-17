@@ -64,8 +64,29 @@ timeout 5s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml \
 timeout 15s cargo test --locked --manifest-path src/authoring/rust/Cargo.toml --test json_envelope
 ```
 
-This tests native dispatch, not schema validation, canonical output or release
-WASM. Production callers still use the existing decoder.
+This checks dispatch in the native test profile and asserts that removing the
+stamp preserves source order.
+
+## Release file envelope
+
+With `wasm32-unknown-unknown` installed, run from the repository root:
+
+```sh
+timeout 10s bun test ./oracle/rust-core/envelope-targets.check.ts -t 'sign perturbation'
+timeout 60s bun test ./oracle/rust-core/envelope-targets.check.ts
+```
+
+The first check feeds `-0` and then `0` to each release decoder. The comparison
+against the pinned `-0` must reject the second reply and name the target and
+`fields.sample`. The corpus adds malformed documents, escaped duplicates,
+legacy and stamped files, and million-digit numbers in both preserved fields
+and the motion version.
+
+The driver reads fixture descriptions and decoder replies as JSON. It sends
+original document bytes to native stdin and WASM linear memory without parsing
+the document, and neither target falls back to a host decoder. The oracle
+ends at schema selection; it does not qualify validation, canonical output,
+or editing, and production callers still use the existing decoder.
 
 ## Native prescription regions
 

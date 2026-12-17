@@ -1,36 +1,10 @@
-use kexedit_authoring::{
-    FileRevision, Json, MotionVersion, Node, ReadError, Value, parse_unique_json,
-    read_ride_envelope,
-};
+#[path = "../../../../oracle/rust-core/envelope-target/src/wire.rs"]
+mod wire;
+
+use kexedit_authoring::{ReadError, Value, parse_unique_json, read_ride_envelope};
 use serde_json::{Value as Wire, json};
 use std::path::Path;
-
-fn encode(doc: &Json, node: Node) -> Wire {
-    match doc.get(node) {
-        Value::Null => Wire::Null,
-        Value::Bool(value) => json!(value),
-        Value::Number(value) => json!(["number", format!("{:016x}", value.to_bits())]),
-        Value::String(units) => json!(["string", units]),
-        Value::Array(items) => json!([
-            "array",
-            items
-                .iter()
-                .map(|&node| encode(doc, node))
-                .collect::<Vec<_>>()
-        ]),
-        Value::Object(entries) => {
-            let mut entries: Vec<_> = entries.iter().collect();
-            entries.sort_by(|(a, _), (b, _)| a.cmp(b));
-            json!([
-                "object",
-                entries
-                    .iter()
-                    .map(|(key, node)| json!([key, encode(doc, *node)]))
-                    .collect::<Vec<_>>()
-            ])
-        }
-    }
-}
+use wire::{encode, envelope};
 
 const CASES: &str = include_str!("../../../../oracle/rust-core/json-envelope-cases.jsonl");
 const REFERENCE: &str = include_str!("../../../../oracle/rust-core/json-envelope-reference.jsonl");
@@ -90,35 +64,18 @@ fn compare_file_envelopes(only: Option<&str>) {
         matched += 1;
         let text = match input {
             Wire::String(text) => text,
+            _ if input.get("zeros").is_some() => {
+                let (prefix, count, suffix): (String, usize, String) =
+                    serde_json::from_value(input["zeros"].clone()).unwrap();
+                format!("{prefix}{}{suffix}", "0".repeat(count))
+            }
             _ => {
                 let file = input["file"].as_str().unwrap();
                 std::fs::read_to_string(root.join(file))
                     .unwrap_or_else(|err| panic!("{file}: {err}"))
             }
         };
-        let result = match read_ride_envelope(&text) {
-            Ok(ride) => {
-                let revision = match ride.revision {
-                    FileRevision::Unmarked => 0,
-                    FileRevision::Stamped => 1,
-                };
-                let version = match ride.version {
-                    MotionVersion::V1 => 1,
-                    MotionVersion::V2 => 2,
-                    MotionVersion::V3 => 3,
-                    MotionVersion::V4 => 4,
-                    MotionVersion::V5 => 5,
-                    MotionVersion::V6 => 6,
-                };
-                json!([
-                    "ok",
-                    revision,
-                    version,
-                    encode(&ride.fields, ride.fields.root())
-                ])
-            }
-            Err(err) => json!(["error", err.diagnostic()]),
-        };
+        let result = envelope(&text);
         let (expected_name, expected): (String, Wire) = serde_json::from_str(expected).unwrap();
         assert_eq!(name, expected_name);
         let printable = |value: &Wire| {

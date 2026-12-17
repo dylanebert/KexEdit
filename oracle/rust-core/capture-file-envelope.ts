@@ -2,6 +2,7 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { encode, units } from "./encode-json";
+import { envelopeBytes, type Input } from "./file-envelope-input";
 
 const pin = resolve(process.argv[2]!);
 const source = await Bun.file(resolve(pin, "src/authoring/document.ts")).text();
@@ -27,9 +28,8 @@ const open = new Function("parseUniqueJson", "validateRide", "readBodyRateDocume
 
 const cases = await Bun.file(new URL("./file-envelope-cases.jsonl", import.meta.url)).text();
 for (const line of cases.trimEnd().split("\n")) {
-    const [name, input] = JSON.parse(line) as [string, string | { file: string }];
-    const text = typeof input === "string" ? input : await Bun.file(
-        resolve(input.file.startsWith("src/") ? pin : ".", input.file)).text();
+    const [name, input] = JSON.parse(line) as [string, Input];
+    const text = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true }).decode(await envelopeBytes(input, pin));
     let result;
     try {
         const [version, fields] = open(text);
