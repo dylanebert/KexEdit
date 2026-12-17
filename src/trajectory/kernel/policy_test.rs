@@ -1,8 +1,11 @@
-//! Unpacked trace ABI for the oracle only. Not linked into the browser kernel.
+//! Policy oracle ABIs. Not linked into the browser kernel.
+use super::policy::Refusal;
 use super::policy::{advance, Constants, Energy, ForceQuantity, Intent, Lane, Shape, Stop};
 use super::prescriptions::{resolve, Lanes, Quantity, Region, Samples, Speed};
+use super::publication::{publish, Error as PublicationError, Row, Verdict, VERSION};
 use super::State;
 use core::fmt::{self, Write};
+use core::mem::{offset_of, size_of, size_of_val};
 
 fn store_state(row: &mut [f64], state: State) {
     row[..3].copy_from_slice(&state.position);
@@ -52,27 +55,42 @@ pub unsafe extern "C" fn policyTrace(
     message.1 as u32
 }
 
+fn decode_header(source: &[f64], has_rail: bool) -> (State, f64, Constants) {
+    let rate = source[0];
+    let constants = Constants {
+        g: source[1],
+        heart_to_com: source[2],
+        heart_to_rail: has_rail.then_some(source[3]),
+        friction: source[4],
+        drag: source[5],
+        mass: source[6],
+    };
+    let state = State {
+        position: source[7..10].try_into().unwrap(),
+        rotation: source[10..14].try_into().unwrap(),
+        speed: source[14],
+        distance: source[15],
+    };
+    (state, rate, constants)
+}
+
+fn refusal_words(refusal: &Refusal) -> [f64; 4] {
+    let tag = match refusal.lane {
+        Lane::Energy => 1.0,
+        Lane::Forces(ForceQuantity::SpeedMagnitude) => 2.0,
+        Lane::Forces(ForceQuantity::NormalDiscriminant) => 3.0,
+        Lane::Forces(ForceQuantity::LateralDenominator) => 4.0,
+    };
+    [tag, refusal.tick as f64, refusal.need, refusal.have]
+}
+
 fn march_trace(
     source: &[f64],
     intents: impl Iterator<Item = Intent>,
     trace: &mut [f64],
     message: &mut Diagnostic<'_>,
 ) {
-    let rate = source[0];
-    let constants = Constants {
-        g: source[1],
-        heart_to_com: source[2],
-        heart_to_rail: Some(source[3]),
-        friction: source[4],
-        drag: source[5],
-        mass: source[6],
-    };
-    let mut state = State {
-        position: source[7..10].try_into().unwrap(),
-        rotation: source[10..14].try_into().unwrap(),
-        speed: source[14],
-        distance: source[15],
-    };
+    let (mut state, rate, constants) = decode_header(source, true);
     let (header, rows) = trace.split_at_mut(14);
     header[..5].fill(0.0);
     store_state(&mut header[5..], state);
@@ -93,13 +111,7 @@ fn march_trace(
                 break;
             }
             Err(Stop::Refused(refusal)) => {
-                header[1] = match refusal.lane {
-                    Lane::Energy => 1.0,
-                    Lane::Forces(ForceQuantity::SpeedMagnitude) => 2.0,
-                    Lane::Forces(ForceQuantity::NormalDiscriminant) => 3.0,
-                    Lane::Forces(ForceQuantity::LateralDenominator) => 4.0,
-                };
-                header[2..5].copy_from_slice(&[refusal.tick as f64, refusal.need, refusal.have]);
+                header[1..5].copy_from_slice(&refusal_words(&refusal));
                 if let Some(error) = refusal.evaluation_error() {
                     write!(message, "{error}").unwrap();
                 }
@@ -107,6 +119,84 @@ fn march_trace(
             }
         }
     }
+}
+
+/// Like policyTrace, with a rail-presence flag and packed byte capacity
+/// before the intent rows.
+/// Output: status, publication header (with rail presence), refusal, row
+/// stride and eight offset/width pairs, followed by Rust's packed row bytes.
+/// On error only the status and diagnostic are written.
+/// Buffers follow policyTrace's safety contract. If the rows do not fit the
+/// advertised capacity, only the header and layout are written.
+#[no_mangle]
+pub unsafe extern "C" fn policyPublication(
+    source: *const f64,
+    len: u32,
+    output: *mut f64,
+    message: *mut u8,
+) -> u32 {
+    let source = core::slice::from_raw_parts(source, 18 + 7 * len as usize);
+    let (initial, rate, constants) = decode_header(source, source[16] == 1.0);
+    let intents: Vec<_> = source[18..].chunks_exact(7).map(decode_intent).collect();
+    let publication = match publish(initial, &intents, rate, constants) {
+        Ok(publication) => publication,
+        Err(error) => {
+            *output = match error {
+                PublicationError::EmptyIntents => 1.0,
+                PublicationError::Evaluation(_) => 2.0,
+                PublicationError::Publication(_) => 3.0,
+            };
+            let mut diagnostic = Diagnostic(core::slice::from_raw_parts_mut(message, 256), 0);
+            diagnostic.write_str(error.diagnostic()).unwrap();
+            return diagnostic.1 as u32;
+        }
+    };
+    let (reason, refusal) = match &publication.verdict {
+        Verdict::Complete => (0.0, [0.0; 4]),
+        Verdict::Stalled(refusal) => (1.0, refusal_words(refusal)),
+        Verdict::Unsatisfiable(refusal) => (2.0, refusal_words(refusal)),
+    };
+    let c = publication.constants;
+    let first = &publication.rows[0];
+    macro_rules! layout {
+        ($($field:ident),+ $(,)?) => { [$(
+            offset_of!(Row, $field) as f64, size_of_val(&first.$field) as f64,
+        )+] };
+    }
+    let layout = layout!(position, w, rotation, speed, distance, omega, a, reserved);
+    let header = [
+        0.0,
+        VERSION as f64,
+        publication.rows.len() as f64,
+        publication.rate,
+        reason,
+        publication.end_tick() as f64,
+        c.g,
+        c.heart_to_com,
+        u8::from(c.heart_to_rail.is_some()) as f64,
+        c.heart_to_rail.unwrap_or(0.0),
+        c.friction,
+        c.drag,
+        c.mass,
+    ];
+    output.copy_from_nonoverlapping(header.as_ptr(), header.len());
+    output
+        .add(header.len())
+        .copy_from_nonoverlapping(refusal.as_ptr(), refusal.len());
+    let stride = output.add(header.len() + refusal.len());
+    *stride = size_of::<Row>() as f64;
+    stride
+        .add(1)
+        .copy_from_nonoverlapping(layout.as_ptr(), layout.len());
+    let bytes = size_of_val(publication.rows.as_slice());
+    if bytes <= source[17] as usize {
+        // repr(C) Row is entirely initialized f32 fields, with no padding.
+        stride
+            .add(1 + layout.len())
+            .cast::<u8>()
+            .copy_from_nonoverlapping(publication.rows.as_ptr().cast(), bytes);
+    }
+    0
 }
 
 fn decode_intent(row: &[f64]) -> Intent {

@@ -2,7 +2,7 @@ import { dlopen, suffix } from "bun:ffi";
 import { resolve } from "node:path";
 import type { State } from "../../src/trajectory/integrator";
 import type { Intent, Refusal } from "../../src/trajectory/policies";
-import type { RideConstants } from "../../src/trajectory/trajectory";
+import { TICK_BYTES, TICK_LANES, type RideConstants } from "../../src/trajectory/trajectory";
 import type { Trace } from "../../tests/driven-policy/cases";
 import { check } from "./compare";
 import type { PrescriptionLanes } from "../../src/authoring/prescriptions";
@@ -20,14 +20,14 @@ const loadTarget = (target: Target) => loadTransfers(target, kernel, "kexedit_tr
     ["policyTrace", "regionTrace", "shapedTrace"], ["--features", "policy-test"]);
 
 export async function loadTransfers<T extends string>(target: Target, cwd: string, artifact: string,
-    symbols: readonly T[], flags: string[] = []): Promise<Record<T, Transfer>> {
+    symbols: readonly T[], flags: string[] = [], buildDir = targetDir): Promise<Record<T, Transfer>> {
     const wasm = target === "wasm";
     const result = Bun.spawnSync(["cargo", "rustc", "--locked", "--release", "--lib", ...flags,
-        "--target-dir", targetDir, "--crate-type", "cdylib",
+        "--target-dir", buildDir, "--crate-type", "cdylib",
         ...(wasm ? ["--target", "wasm32-unknown-unknown"] : [])],
     { cwd, stdout: "inherit", stderr: "inherit" });
     check(target, `release ${artifact} build exit code`, result.exitCode, 0);
-    const root = wasm ? `${targetDir}/wasm32-unknown-unknown/release` : `${targetDir}/release`;
+    const root = wasm ? `${buildDir}/wasm32-unknown-unknown/release` : `${buildDir}/release`;
     if (wasm) {
         const bytes = await Bun.file(`${root}/${artifact}.wasm`).arrayBuffer();
         const { instance } = await WebAssembly.instantiate(bytes);
@@ -44,9 +44,11 @@ export async function loadTransfers<T extends string>(target: Target, cwd: strin
             const rows = start + source.byteLength, text = rows + output.byteLength;
             try {
                 new Float64Array(memory.buffer, start, source.length).set(source);
+                const outputBytes = new Uint8Array(output.buffer, output.byteOffset, output.byteLength);
+                new Uint8Array(memory.buffer, rows, output.byteLength).set(outputBytes);
                 const len = call(start, count, rows, text);
                 // Rust can grow memory during the call. Read from the new buffer.
-                output.set(new Float64Array(memory.buffer, rows, output.length));
+                outputBytes.set(new Uint8Array(memory.buffer, rows, output.byteLength));
                 message.set(new Uint8Array(memory.buffer, text, message.length));
                 return len;
             } finally {
@@ -73,14 +75,36 @@ function header(initial: State, rate: number, c: RideConstants) {
 export async function loadPolicy(target: Target) {
     const { policyTrace } = await loadTarget(target);
     return (id: string, initial: State, intents: readonly Intent[], rate: number, c: RideConstants): PolicyTrace => {
-        const source = Float64Array.from([...header(initial, rate, c), ...intents.flatMap(({ shape, energy }) => {
-                const vector = shape.kind === "rates" ? [0, ...shape.omega] : shape.kind === "geometry"
-                    ? [1, ...shape.radiansPerMeter] : [2, shape.normal, shape.lateral, shape.roll];
-                return [...vector, ...(energy.kind === "free" ? [0, 0, 0] : [1, energy.target, energy.accel])];
-            })]);
+        const source = Float64Array.from([...header(initial, rate, c), ...intentWords(intents)]);
         const output = new Float64Array(14 + intents.length * 13), message = new Uint8Array(256);
         const length = policyTrace(source, intents.length, output, message);
         return decodeTrace(id, intents.length, output, decodeMessage(id, length, message));
+    };
+}
+
+function intentWords(intents: readonly Intent[]) {
+    return intents.flatMap(({ shape, energy }) => {
+        const vector = shape.kind === "rates" ? [0, ...shape.omega] : shape.kind === "geometry"
+            ? [1, ...shape.radiansPerMeter] : [2, shape.normal, shape.lateral, shape.roll];
+        return [...vector, ...(energy.kind === "free" ? [0, 0, 0] : [1, energy.target, energy.accel])];
+    });
+}
+
+export async function loadPublication(target: Target, sourceDir = kernel, buildDir = targetDir) {
+    const { policyPublication } = await loadTransfers(target, sourceDir, "kexedit_trajectory_kernel",
+        ["policyPublication"], ["--features", "policy-test"], buildDir);
+    return (id: string, initial: State, intents: readonly Intent[], rate: number, c: RideConstants) => {
+        const capacity = (intents.length + 1) * TICK_BYTES;
+        const source = Float64Array.from([...header(initial, rate, c), Number(c.heartToRail !== undefined), capacity,
+            ...intentWords(intents)]);
+        const metadata = 18 + 2 * Object.keys(TICK_LANES).length;
+        const output = new Float64Array(metadata + capacity / Float64Array.BYTES_PER_ELEMENT);
+        const rows = new Uint32Array(output.buffer, metadata * Float64Array.BYTES_PER_ELEMENT);
+        // Detect any write outside the published prefix, even a zero fill.
+        rows.fill(0xffffffff);
+        const message = new Uint8Array(256);
+        const length = policyPublication(source, intents.length, output, message);
+        return { metadata: output.subarray(0, metadata), rows, diagnostic: decodeMessage(id, length, message) };
     };
 }
 

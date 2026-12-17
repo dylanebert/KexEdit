@@ -458,6 +458,30 @@ Both release producers call the same Rust default policy. Bun calls the native s
 
 The capacity check exercises the shipped browser module's shared-memory allocation in Bun: exact fit at 256 MiB and refusal of one additional pose slot. The policy test feature is not enabled in that module. These checks do not qualify browser rendering, document parsing or packed publication from the Rust policy.
 
+## Release packed policy publication
+
+Run `bash oracle/rust-core/check-publication-targets.sh` from the repository root
+with Rust and `wasm32-unknown-unknown` installed. The 10-second check builds
+isolated native and WASM release mutants that change only an interior packed
+roll-rate lane. Both must match the full endpoint row and report the target,
+tick and lane of the mismatch. The 60-second check uses the normal Cargo cache.
+
+Bun calls the release native library via FFI and instantiates the release WASM
+oracle directly. Both call `publication::publish` and copy its packed row bytes;
+the host neither repacks the output nor falls back to TypeScript. The corpus
+compares the complete header, refusal payload, TypeGPU layout and every lane
+word against `publication-targets-reference.jsonl`. Independent driven-straight
+and quarter-roll checks use closed forms. Entry, evaluation and publication
+errors must leave row storage untouched, including overflow on an otherwise
+publishable refusal. To recapture, copy `capture-publication-targets.ts`,
+`publication-cases.ts` and `packed-cases.ts` to `oracle/rust-core/` at the inventory
+pin and run `bun oracle/rust-core/capture-publication-targets.ts` there.
+
+The corpus also runs the existing 256 MiB exact-fit and one-slot-over capacity
+check on the shipped shared-memory browser module in Bun. It does not change
+that module or qualify browser rendering, document-to-policy integration, or path
+publication from the Rust policy.
+
 ## Reusing the cases
 
 `adapter.ts` defaults to `reference.ts`. Set `KEX_ORACLE_ADAPTER` to the absolute path of a Bun-loadable shim and run `bun test oracle/rust-core` to use the same cases and expectations against another target. The shim supplies the calls exported by `reference.ts`; the cases own the inputs, comparison rules and bounds. The CLI callback returns stdout, stderr and exit code. Scene-free calls expose logical packed streams and publication metadata, not native addresses. Exact incremental bytes are compared against a fresh solve **on the same target**, not against the reference's scratch memory. Only the pinned byte-capacity layout and stale append metadata characterizations are reference-only. The wider source suites still test the pin even when the adapter is overridden.
