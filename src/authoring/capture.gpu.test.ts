@@ -13,6 +13,12 @@ function run(...args: string[]) {
     return { code: exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
 }
 
+// Dawn reports adapter limit reductions on the rendering process's native stderr.
+const dawnLimitWarning = /^Warning: maxDynamic(?:Uniform|Storage)BuffersPerPipelineLayout artificially reduced from \d+ to \d+ to fit dynamic offset allocation limit\.$/;
+function unexpectedRenderStderr(stderr: string) {
+    return stderr.trimEnd().split(/\r?\n/).filter(line => !dawnLimitWarning.test(line)).join("\n");
+}
+
 interface Receipt {
     output: string;
     width: number;
@@ -87,6 +93,7 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
     const bytes = await readFile(join(import.meta.dir, "first-drop.kex"), "utf8");
     await writeFile(ride, bytes);
     const host = Bun.spawn([process.execPath, cli, "host", ride, "--target", target], { stderr: "pipe" });
+    const hostStderr = new Response(host.stderr).text();
     const local = (verb: string, ...args: string[]) => run(verb, ride, ...args);
     const remote = (verb: string, ...args: string[]) => run(verb, "--target", target, ...args);
     try {
@@ -97,6 +104,7 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
 
         const direct = local("capture", "--output", output);
         expect(direct.code, direct.stderr).toBe(0);
+        expect(unexpectedRenderStderr(direct.stderr)).toBe("");
         const receipt: Receipt = JSON.parse(direct.stdout);
         const png = await readFile(output);
         const image = PNG.sync.read(png);
@@ -132,7 +140,9 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
         expect(remote("capture", "--output", output)).toMatchObject({ code: 1, stderr: expect.stringContaining("already exists") });
         expect(await readFile(output)).toEqual(png);
         await writeFile(output, "old artifact");
-        expect(remote("capture", "--output", output, "--replace")).toEqual(direct);
+        expect(remote("capture", "--output", output, "--replace")).toEqual({
+            code: 0, stdout: direct.stdout, stderr: "",
+        });
         expect(await readFile(output)).toEqual(png);
         expect(remote("capture", "--output", ride, "--replace")).toMatchObject({ code: 1, stderr: expect.stringContaining("cannot replace its ride") });
         expect(local("solve")).toEqual(before);
@@ -140,6 +150,9 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
         expect(remote("get").stdout).toBe(bytes);
         expect(await readFile(ride, "utf8")).toBe(bytes);
         expect(remote("stop").code).toBe(0);
+        const stderr = await hostStderr;
+        expect(await host.exited, stderr).toBe(0);
+        expect(unexpectedRenderStderr(stderr)).toBe(`host listening: ${target}`);
     } finally {
         if (host.exitCode === null) host.kill();
         await host.exited;
