@@ -1,0 +1,23 @@
+# case<TAB>keys (tick,value,ease[,bias or seed[,pins]]; ...)<TAB>tick<TAB>analytic<TAB>absolute bound (0 = exact bits)
+hold seam	2,-0,h;5,8,l;9,16,h	2	-0	0
+hold seam	2,-0,h;5,8,l;9,16,h	4	-0	0
+hold seam	2,-0,h;5,8,l;9,16,h	5	8	0
+hold seam	2,-0,h;5,8,l;9,16,h	6	10	0
+hold seam	2,-0,h;5,8,l;9,16,h	8	14	0
+last linear holds	10,-0,l	11	-0	0
+linear zero signs	0,-0,l;4,-0,h	1	0	0
+safe integer ticks	9007199254740987,0,l;9007199254740991,8,h	9007199254740990	6	0
+cubic	0,0,c;4,64,h	1	10	0
+positive bias	0,0,c,1;4,256,h	1	67	0
+negative bias	0,0,c,-1;4,256,h	1	13	0
+non-dyadic bias	0,0,c,0.25;3,1,h	1	0.2962962962962963	1.7763568394002505e-15
+quartic	0,0,s,0:0.25:0.75:0.5:1;4,256,h	1	74.5	0
+pins	2,0,s,0:0:0:0:1,4:-0|6:12;10,16,h	4	-0.4375	0
+pins	2,0,s,0:0:0:0:1,4:-0|6:12;10,16,h	6	-0	0
+pins	2,0,s,0:0:0:0:1,4:-0|6:12;10,16,h	7	5.41015625	0
+pins	2,0,s,0:0:0:0:1,4:-0|6:12;10,16,h	8	12	0
+pins	2,0,s,0:0:0:0:1,4:-0|6:12;10,16,h	9	12.84765625	0
+pins	2,0,s,0:0:0:0:1,4:-0|6:12;10,16,h	10	16	0
+opposite extremes	0,-1.7976931348623157e308,l;4,1.7976931348623157e308,h	2	0	0
+pinned overflow	0,-1.7976931348623157e308,s,0:0:0:0:1,2:-1.7976931348623157e308;4,1.7976931348623157e308,h	1	target tick 1: nonfinite prescribed speed	0
+pinned overflow	0,-1.7976931348623157e308,s,0:0:0:0:1,2:-1.7976931348623157e308;4,1.7976931348623157e308,h	2	-1.7976931348623157e308	0

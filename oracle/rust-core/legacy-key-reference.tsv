@@ -1,0 +1,22 @@
+hold seam	2	-0
+hold seam	4	-0
+hold seam	5	8
+hold seam	6	10
+hold seam	8	14
+last linear holds	11	-0
+linear zero signs	1	0
+safe integer ticks	9007199254740990	6
+cubic	1	10
+positive bias	1	67
+negative bias	1	13
+non-dyadic bias	1	0.2962962962962963
+quartic	1	74.5
+pins	4	-0.4375
+pins	6	-0
+pins	7	5.41015625
+pins	8	12
+pins	9	12.84765625
+pins	10	16
+opposite extremes	2	0
+pinned overflow	1	target tick 1: nonfinite prescribed speed
+pinned overflow	2	-1.7976931348623157e+308

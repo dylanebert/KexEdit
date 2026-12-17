@@ -6,6 +6,9 @@
 mod wasm;
 
 #[cfg(feature = "policy-test")]
+pub mod legacy_keys;
+
+#[cfg(feature = "policy-test")]
 pub mod policy;
 
 #[cfg(feature = "policy-test")]

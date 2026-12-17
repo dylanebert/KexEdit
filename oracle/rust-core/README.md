@@ -77,6 +77,11 @@ capacity check separately exercises the shipped browser module, not the oracle
 module. Neither check qualifies document parsing, browser rendering, or packed
 publication of the composed Rust trace.
 
+## Native legacy key sampling
+
+The [legacy key corpus](legacy-keys.md) compares the decoded-key sampler with
+pinned values and independent interpolation formulas, without building regions.
+
 ## Release v5 shaped regions
 
 The [shaped corpus](shaped-regions.md) qualifies decoded v5 sampling and Rust policy composition on release native and WASM, including intents after a physical refusal.
