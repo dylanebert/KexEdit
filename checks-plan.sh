@@ -26,7 +26,7 @@ select_checks() {
         esac
         # Capture shares edit state and staging; the viewer shares Get serialization.
         case "$path" in
-            scripts/build-native-cli.sh|scripts/kexedit-native.sh|tests/native-host-view.ts|\
+            scripts/build-native-cli.sh|scripts/kexedit-native.sh|scripts/native-inspection.ts|tests/native-host-view.ts|\
             src/authoring/presentation-companion.ts|src/authoring/capture.ts|src/authoring/host-view*.ts|\
             src/authoring/rust/src/bin/kexedit/main.rs|src/authoring/rust/src/bin/kexedit/live.rs|\
             src/authoring/rust/src/bin/kexedit/capture.rs|src/authoring/rust/src/bin/kexedit/viewer.rs|\

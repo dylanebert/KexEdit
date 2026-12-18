@@ -228,6 +228,42 @@ function checkSharp(location: string[]) {
     }
 }
 
+const acceleratingRoll = "accelerating-roll.kex";
+function writeAcceleratingRoll() {
+    // As in the accelerating-roll observation oracle, pitch and yaw stay
+    // zero, so only the roll angle changes the gravity projection.
+    writeFileSync(join(cwd, acceleratingRoll), JSON.stringify({
+        kex: 1, version: 6, length: 2,
+        initial: { position: [0, 0, 0], rotation: [0, 0, 0, 1], speed: 2.125 },
+        constants: { g: 8, heartToCom: 0, mass: 1, friction: 0, drag: 0 },
+        lanes: {
+            pitch: [{ start: 0, end: 2, quantity: "pitchRadPerSecond", values: [0, 0] }],
+            yaw: [{ start: 0, end: 2, quantity: "yawRadPerSecond", values: [0, 0] }],
+            roll: [{ start: 0, end: 2, quantity: "rollRadPerSecond", values: [8, 0] }],
+            speed: [{ start: 0, end: 2, quantity: "speedMps", values: [10, 10], accelerationLimit: [200, 425] }],
+        },
+    }));
+}
+function checkDisplacedRoll(location: string[]) {
+    // Constant acceleration: v = v0 + at and s = v0*t + a*t²/2.
+    // At 5 ms in step 0: v = 3.125 m/s, s = 0.013125 m, roll = 0.04 rad.
+    // At tick 2: v = 8.375 m/s and s = 0.03125 + 0.0625 = 0.09375 m.
+    const offsetMeters = 0.013125 - 0.09375;
+    const { label, output } = run(["observe", ...location, "2", "--offset", String(offsetMeters)]);
+    const { observation, ...boundary } = native ? parseObserve(output) : JSON.parse(output);
+    assert.deepEqual(boundary, { length: 2, endTick: 2, endReason: "complete", refusal: null, tick: 2, offsetMeters }, label);
+    assert(observation, `${label}: station must be realized`);
+    assert.equal(observation.speedMps, 8.375, `${label}: speed belongs to tick 2, not the station`);
+    assert.equal(observation.longitudinal, 425 / 8, `${label}: acceleration belongs to incoming step 1, not the station's step 0`);
+    // Packed endpoint distances, speeds and rates are exact here. Station
+    // interpolation starts at identity; only f64 arithmetic needs allowance.
+    for (const [field, want] of Object.entries({
+        rollRadPerSecond: 8 * 8.375 / 3.125, normal: Math.cos(0.04), lateral: -Math.sin(0.04),
+    })) {
+        assert(Math.abs(observation[field] - want) < 1e-12, `${label}: ${field} expected ${want}, got ${observation[field]}`);
+    }
+}
+
 function checkPartial(location: string[]) {
     // Two flat driven ticks at 1 m/s, then forces requiring at least 5 m/s.
     // The published distance and position are f32; the station loads are analytic.
@@ -287,6 +323,8 @@ try {
     };
     writeSharp();
     checkSharp([sharp]);
+    writeAcceleratingRoll();
+    checkDisplacedRoll([acceleratingRoll]);
     const partial = "partial.kex";
     const sampleDocument = `{
         "kex":1,"version":6,"length":4,
@@ -347,6 +385,7 @@ try {
             });
             await checkUnixSocket(partial, checkPartial);
             await checkUnixSocket(sharp, checkSharp);
+            await checkUnixSocket(acceleratingRoll, checkDisplacedRoll);
         }
         const unchecked = examples.filter(entry => !matched.has(entry) &&
             !(filesOnly && entry.command.split(" ").includes("--target")));
@@ -363,6 +402,6 @@ try {
     rmSync(cwd, { recursive: true, force: true });
     assert(!existsSync(cwd), `temporary session remains: ${cwd}`);
 }
-const cases = probe ? "sharp boundary and exact sample probe" : filesOnly ? "file cases only (Unix sockets not run)" :
+const cases = probe ? "boundary, displaced observation and exact sample probe" : filesOnly ? "file cases only (Unix sockets not run)" :
     "file and Unix socket cases; host stopped, socket and locks removed";
 console.log(`${mode} (${process.platform}): ${cases}; temporary directory removed`);

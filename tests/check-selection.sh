@@ -163,7 +163,7 @@ expect "$full" "$build_driver" "$unknown_kernel"
 
 previous=$unknown_kernel
 for input in docs/cli-contract.md tests/cli-contract.ts tests/cli-contract-results.json \
-    scripts/native-inspection.ts src/authoring/rust/src/bin/kexedit/help.rs src/authoring/rust/tests/live_socket.rs; do
+    src/authoring/rust/src/bin/kexedit/help.rs src/authoring/rust/tests/live_socket.rs; do
     put "$input"
     next=$(commit)
     expect 'native-cli' "$previous" "$next"
@@ -224,6 +224,7 @@ done
 view_input blender/check-viewport.py ''
 view_input scripts/build-native-cli.sh 'native-cli native-presentation'
 view_input scripts/kexedit-native.sh 'native-cli native-presentation'
+view_input scripts/native-inspection.ts 'native-cli native-presentation'
 # File edits own the committed capture input and the staging name for its output.
 view_input src/authoring/rust/src/bin/kexedit/file_edit.rs 'native-cli native-presentation'
 file_edit_presentation=$previous
