@@ -251,7 +251,9 @@ fn resumed_march_sequence() {
     };
     replace(&mut ride, rows.len());
     assert_eq!(ride.march(), Err("ride march: no initial state"));
-    assert!(ride.ticks().is_empty() && ride.checkpoints().is_empty());
+    assert_eq!(ride.ticks().len(), rows.len() + 1);
+    assert!(floats(ride.ticks()).iter().all(|v| v.to_bits() == 0));
+    assert!(ride.checkpoints().is_empty());
     ride.set_initial(initial());
     check(&mut ride, 0, "seed");
     check(&mut ride, 4, "no-op repeat");

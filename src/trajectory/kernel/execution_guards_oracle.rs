@@ -191,6 +191,89 @@ fn input_operation(case: u32, pinned: Option<&[f64]>) -> Result<String, String> 
     Ok(result)
 }
 
+fn raw_lifecycle(mut pin: &[f64]) -> Result<String, String> {
+    let mut exec = Execution::new(8, 4.try_into().unwrap(), 1.0);
+    exec.set_initial(INITIAL);
+    let mut snap = |name: &str, exec: &Execution| -> Result<(), String> {
+        let word_count = pin[1] as usize * 16;
+        let (expected, rest) = pin.split_at(6 + word_count);
+        pin = rest;
+        let raw = floats(exec.ticks());
+        let header = [
+            VERSION as f64,
+            exec.count() as f64,
+            1.0,
+            exec.end_tick() as f64,
+            (exec.end_reason() == EndReason::Stalled) as u32 as f64,
+            exec.restart_chunk() as f64,
+        ];
+        if header != expected[..6] || raw.len() != word_count {
+            return Err(format!(
+                "{name}: header/restart {header:?}, {} words; expected {:?}, {word_count} words",
+                raw.len(),
+                &expected[..6]
+            ));
+        }
+        if let Some(word) = raw
+            .iter()
+            .zip(&expected[6..])
+            .position(|(a, b)| a.to_bits() != *b as u32)
+        {
+            return Err(format!(
+                "{name}: tick {} lane {} changed: got {:08x}, expected {:08x}",
+                word / 16,
+                word % 16,
+                raw[word].to_bits(),
+                expected[6 + word] as u32
+            ));
+        }
+        Ok(())
+    };
+    snap("empty", &exec)?;
+    exec.set_inputs(&[Input { a: 1.0, ..ZERO }, ZERO], EndReason::Stalled, 2.0)?;
+    snap("first set", &exec)?;
+    exec.march()?;
+    snap("short march", &exec)?;
+    exec.edit_inputs(2, &[ZERO; 5])?;
+    snap("append exact fit", &exec)?;
+    exec.march()?;
+    snap("first march", &exec)?;
+    exec.set_inputs(&[ZERO; 2], EndReason::Complete, 2.0)?;
+    snap("shrink", &exec)?;
+    exec.march()?;
+    snap("shrunken march", &exec)?;
+    exec.set_inputs(&[ZERO; 7], EndReason::Complete, 7.0)?;
+    snap("regrow old slots", &exec)?;
+    exec.march()?;
+    snap("regrown march", &exec)?;
+    if exec.edit_inputs(7, &[ZERO]).err().as_deref() != Some("ride capacity: 9 ticks exceed 8") {
+        return Err("refused edit: expected capacity error".into());
+    }
+    snap("refused edit", &exec)?;
+    exec.edit_inputs(5, &[Input { a: 2.0, ..ZERO }])?;
+    snap("late edit pending", &exec)?;
+    if march(&mut exec)? != (1, 3) {
+        return Err("late restart: expected chunk 1 and 3 steps".into());
+    }
+    snap("late restart", &exec)?;
+    if exec
+        .set_inputs(&[], EndReason::Complete, 0.0)
+        .err()
+        .as_deref()
+        != Some("ride inputs: expected at least one row")
+    {
+        return Err("failed replacement: expected empty-batch error".into());
+    }
+    snap("failed replacement", &exec)?;
+    exec.march()?;
+    snap("empty march", &exec)?;
+    exec.set_inputs(&[ZERO; 7], EndReason::Complete, 7.0)?;
+    snap("regrow after failure", &exec)?;
+    exec.march()?;
+    snap("recovery march", &exec)?;
+    Ok("ok".into())
+}
+
 fn raw_overflow() -> Result<String, String> {
     let rate = 1e40;
     let mut ride = PathExecution::new(Execution::new(2, 4.try_into().unwrap(), 1.0 / rate), 4, 0.5);
@@ -246,6 +329,7 @@ unsafe extern "C" fn executionGuard(
         12 => Ok(capacities(*source as usize, *source.add(1), 0.5)
             .map(|(ticks, poses)| format!("{ticks} ticks, {poses} poses"))
             .unwrap_or_else(|error| error)),
+        14 => raw_lifecycle(std::slice::from_raw_parts(source.add(1), *source as usize)),
         _ => Err("unknown execution guard".into()),
     };
     copy_diagnostic(

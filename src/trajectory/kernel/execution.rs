@@ -115,6 +115,10 @@ impl Execution {
         let overwrite = (self.inputs.len() - from).min(rows.len());
         self.inputs[from..from + overwrite].copy_from_slice(&rows[..overwrite]);
         self.inputs.extend_from_slice(&rows[overwrite..]);
+        // New slots start zeroed; inactive slots retain their last packed bytes.
+        if next > self.ticks.len() {
+            self.ticks.resize_with(next, Row::default);
+        }
         self.end_tick = self.inputs.len();
         // Tick zero carries row zero as well as tick one. Other rows first appear
         // in their outgoing step's destination tick.
@@ -145,10 +149,9 @@ impl Execution {
         self.unpublished = usize::MAX;
     }
 
-    /// Packed ticks from the last march, limited to the current active count.
-    /// Input changes do not refresh these bytes until the next march.
+    /// Active raw slots: zero until first written, then retained until marched again.
     pub fn ticks(&self) -> &[Row] {
-        &self.ticks[..self.ticks.len().min(self.count())]
+        &self.ticks[..self.count()]
     }
 
     /// Full-precision states from the most recent march, at ticks 0, chunk, ...
@@ -167,16 +170,20 @@ impl Execution {
         } else {
             self.checkpoints[restart]
         };
-        self.ticks.truncate(start);
         self.checkpoints.truncate(restart);
-        if !self.inputs.is_empty() {
-            for (offset, state) in march(state, &self.inputs[start..], self.dt).enumerate() {
+        let count = self.count();
+        if count != 0 {
+            let slots = &mut self.ticks[start..count];
+            for (offset, (slot, state)) in slots
+                .iter_mut()
+                .zip(march(state, &self.inputs[start..], self.dt))
+                .enumerate()
+            {
                 let tick = start + offset;
                 if tick % chunk == 0 {
                     self.checkpoints.push(state);
                 }
-                self.ticks
-                    .push(Row::pack(state, self.inputs[tick.saturating_sub(1)]));
+                *slot = Row::pack(state, self.inputs[tick.saturating_sub(1)]);
             }
         }
         self.pending = usize::MAX;

@@ -7,6 +7,7 @@ use std::mem::{offset_of, size_of, size_of_val};
 pub const VERSION: u32 = 1;
 
 /// Contiguous native-endian floats. Compatibility with external schemas is checked at the boundary.
+#[derive(Default)]
 #[repr(C)]
 pub struct Row {
     pub position: [f32; 3],

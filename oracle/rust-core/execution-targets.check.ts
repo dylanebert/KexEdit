@@ -5,6 +5,13 @@ import { END_REASONS, readTrajectory, TICK_BYTES } from "../../src/trajectory/tr
 import { loadPolicyTransfers, targets } from "./policy-targets";
 import pinnedViews from "./execution-views-reference.json";
 
+const lifecycle = (await Bun.file(new URL("execution-lifecycle-reference.jsonl", import.meta.url)).text())
+    .trimEnd().split("\n").flatMap((line) => {
+        const [name, words]: [string, number[]] = JSON.parse(line);
+        // Preserve the captured stale endpoint; qualify the documented Rust repair.
+        if (name === "append exact fit" || name === "first march") words[3] = words[1] - 1;
+        return words;
+    });
 const mutant = process.env.KEXEDIT_EXECUTION_MUTANT;
 const fixtures = [
     { name: "boundary", row: 2047, header: [1, 5001, 100, 5000, 0], work: [1, 3976, 5000] },
@@ -34,6 +41,8 @@ const capacity = [
     ["logical exact page fit", 1, 2087935, "1024 ticks, 4175872 poses"],
     ["logical first excess pose chunk", 1, 2087935.5, "ride capacity: 268481176 bytes exceeds the kernel's 268435456"],
     ["last stationary tick fit", 2472959, 0, "2472960 ticks, 1024 poses"],
+    ["last authored tick fit with two pose chunks", 2472959, 1023, "2472960 ticks, 2048 poses"],
+    ["third pose chunk at last authored tick", 2472959, 1023.5, "ride capacity: 268499336 bytes exceeds the kernel's 268435456"],
     ["first excess authored tick", 2472960, 0, "ride capacity: 268478928 bytes exceeds the kernel's 268435456"],
 ] as const;
 
@@ -53,6 +62,8 @@ for (const target of targets) {
         () => guard(name, index, views[name] ?? [], expected), 30_000));
     test(`${target} execution valid shrink before march`,
         () => guard("valid shrink before march", 13, pinnedViews["valid shrink before march"], "ok"), 30_000);
+    test(`${target} execution raw view lifecycle`,
+        () => guard("raw view lifecycle", 14, [lifecycle.length, ...lifecycle], "ok"), 30_000);
     for (const [name, length, travel, expected] of capacity) test(`${target} execution capacity ${name}`,
         () => guard(name, 12, [length, travel], expected), 30_000);
     for (const fixture of fixtures) test(`${target} execution ${fixture.name}`, async () => {

@@ -582,7 +582,11 @@ replacement, the full view after direct capacity refusal, and the old prefix
 at the new count after valid shrink. Checkpoints and the published path are
 untouched before march. An empty march clears checkpoints and a valid
 replacement recovers. Reproduce the header and float-count capture with
-`bun oracle/rust-core/capture-execution-views.ts /path/to/bcadf862`.
+`bun oracle/rust-core/capture-execution-views.ts /path/to/bcadf862`. Add
+`lifecycle` to capture every visible word and the pending restart through first
+set, exact-fit append, shrink/march/regrow, refusal, late restart and recovery.
+The release check compares raw words exactly and repairs only the captured
+stale append endpoint when comparing Rust metadata.
 
 The overflow probe passes a finite `1e40` speed through direct path execution
 at `1e40` Hz: one metre of travel publishes a path, the raw rows expose infinite
