@@ -1,11 +1,19 @@
 use std::{
-    ffi::OsString,
-    fs::{self, DirBuilder, OpenOptions},
+    fs,
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process,
     sync::atomic::{AtomicU64, Ordering},
 };
+
+#[cfg(unix)]
+use super::directory::{Directory, OwnedDir, name, same_file};
+#[cfg(not(unix))]
+use std::fs::OpenOptions;
+#[cfg(unix)]
+use std::{ffi::CString, io::Read as _, sync::Arc};
+#[cfg(any(not(unix), test))]
+use std::{ffi::OsString, path::Path};
 
 use kexedit_authoring::{
     ComponentRefusal, FileRevision, Json, LaneBatchError, Node, SavedRide, Value,
@@ -26,28 +34,100 @@ pub enum Ops<'a> {
 
 pub struct Writer {
     file: PathBuf,
-    _lock: PrivateDir,
+    _lock: Lock,
+    #[cfg(unix)]
+    parent: Arc<Directory>,
+    #[cfg(unix)]
+    name: CString,
+    #[cfg(unix)]
+    ride: fs::File,
 }
+
+#[cfg(unix)]
+type Lock = OwnedDir;
+#[cfg(not(unix))]
+type Lock = PrivateDir;
 
 impl Writer {
     pub fn open(path: &str) -> Result<Self, String> {
         let file = fs::canonicalize(path).map_err(|err| format!("{path}: {err}"))?;
+        Self::acquire(file).map_err(|err| {
+        if err.kind() == io::ErrorKind::AlreadyExists {
+            format!("{path}: ride is locked by another writer. Stop the host or wait for the edit to finish.")
+        } else {
+            format!("{path}: cannot lock ride: {err}")
+        }
+        })
+    }
+
+    #[cfg(unix)]
+    fn acquire(file: PathBuf) -> io::Result<Self> {
+        let parent = Arc::new(Directory::open(
+            file.parent().expect("canonical file has a parent"),
+        )?);
+        let leaf = file
+            .file_name()
+            .ok_or_else(|| io::Error::other("expected a ride filename"))?;
+        let mut lock_name = leaf.to_os_string();
+        lock_name.push(".kexedit-lock");
+        let lock = OwnedDir::create(parent.clone(), name(&lock_name)?)?;
+        let name = name(leaf)?;
+        let ride = parent.read(&name)?;
+        if !ride.metadata()?.is_file() {
+            return Err(io::Error::other("expected a regular ride file"));
+        }
+        let writer = Self {
+            file,
+            _lock: lock,
+            parent,
+            name,
+            ride,
+        };
+        writer.ensure_current()?;
+        Ok(writer)
+    }
+
+    #[cfg(not(unix))]
+    fn acquire(file: PathBuf) -> io::Result<Self> {
         let mut lock = OsString::from(file.as_os_str());
         lock.push(".kexedit-lock");
-        let lock = PathBuf::from(lock);
-        let lock = PrivateDir::create(lock).map_err(|err| {
-        if err.kind() == io::ErrorKind::AlreadyExists {
-            format!("{}: ride is locked by another writer. Stop the host or wait for the edit to finish.", file.display())
-        } else {
-            format!("{}: cannot lock ride: {err}", file.display())
-        }
-    })?;
-
+        let lock = PrivateDir::create(PathBuf::from(lock))?;
         Ok(Self { file, _lock: lock })
     }
 
-    pub fn load(&self) -> Result<SavedRide, String> {
-        super::load(&self.file)
+    fn load(&self) -> Result<SavedRide, String> {
+        #[cfg(not(unix))]
+        return super::load(&self.file);
+        #[cfg(unix)]
+        {
+            let mut text = String::new();
+            (&self.ride)
+                .read_to_string(&mut text)
+                .map_err(|err| format!("{}: {err}", self.file.display()))?;
+            kexedit_authoring::open_saved_ride(&text).map_err(|err| String::from_utf16_lossy(&err))
+        }
+    }
+
+    #[cfg(unix)]
+    fn ensure_current(&self) -> io::Result<()> {
+        let check = || -> io::Result<bool> {
+            let parent =
+                fs::symlink_metadata(self.file.parent().expect("canonical file has a parent"))?;
+            if !same_file(&parent, &self.parent.metadata()?) || !self._lock.in_place()? {
+                return Ok(false);
+            }
+            let ride = self.parent.read(&self.name)?;
+            Ok(same_file(&ride.metadata()?, &self.ride.metadata()?))
+        };
+        match check() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(io::Error::other(
+                "ride ownership changed; stop this host and open the current ride",
+            )),
+            Err(err) => Err(io::Error::other(format!(
+                "cannot verify ride ownership: {err}"
+            ))),
+        }
     }
 }
 
@@ -102,7 +182,7 @@ impl Session {
         &mut self,
         edit: Edit,
         input: Option<Ops<'_>>,
-        replace: impl FnOnce(&Path, &str) -> Result<(), ReplaceError>,
+        replace: impl FnOnce(&mut Writer, &str) -> Result<(), ReplaceError>,
     ) -> Result<String, String> {
         let SavedRide::Shaped(document) = &self.ride else {
             let verb = if edit == Edit::Apply { "apply" } else { "undo" };
@@ -124,8 +204,9 @@ impl Session {
         let (next, inverse) = apply_lane_batch_detailed(document, &ops, components)
             .map_err(|err| refusal(err, &ops, components.len()))?;
         let bytes = save_lane_document(&next, FileRevision::Stamped);
+        let result = replace(&mut self.writer, &bytes);
         let path = self.writer.file.display();
-        let durability = match replace(&self.writer.file, &bytes) {
+        let durability = match result {
             Ok(()) => Ok(()),
             Err(ReplaceError::NotReplaced(err)) => {
                 return Err(format!(
@@ -215,32 +296,27 @@ fn refusal(error: LaneBatchError, ops: &Json, count: usize) -> String {
     }
 }
 
-struct PrivateDir(PathBuf, bool);
+#[cfg(any(not(unix), test))]
+struct PrivateDir(PathBuf);
 
+#[cfg(any(not(unix), test))]
 impl PrivateDir {
     fn create(path: PathBuf) -> io::Result<Self> {
-        let mut builder = DirBuilder::new();
+        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
         }
         builder.create(&path)?;
-        Ok(Self(path, true))
-    }
-
-    fn remove(&mut self) -> io::Result<()> {
-        if self.1 {
-            fs::remove_dir(&self.0)?;
-            self.1 = false;
-        }
-        Ok(())
+        Ok(Self(path))
     }
 }
 
+#[cfg(any(not(unix), test))]
 impl Drop for PrivateDir {
     fn drop(&mut self) {
-        let _ = self.remove();
+        let _ = fs::remove_dir(&self.0);
     }
 }
 
@@ -251,36 +327,82 @@ enum ReplaceError {
     Replaced(io::Error),
 }
 
-fn replace(file: &Path, bytes: &str) -> Result<(), ReplaceError> {
+fn replace(writer: &mut Writer, bytes: &str) -> Result<(), ReplaceError> {
     #[cfg(unix)]
-    return replace_with_sync(file, bytes, fs::File::sync_all);
+    return replace_with_sync(writer, bytes, fs::File::sync_all);
     #[cfg(not(unix))]
-    stage_and_rename(
-        file.parent().expect("canonical file has a parent"),
-        file,
-        bytes,
-    )
-    .map_err(ReplaceError::NotReplaced)
+    stage_and_rename(&writer.file, bytes).map_err(ReplaceError::NotReplaced)
+}
+
+fn staging_name() -> String {
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
+    format!(".kexedit-{}-{serial}", process::id())
 }
 
 #[cfg(unix)]
 fn replace_with_sync(
-    file: &Path,
+    writer: &mut Writer,
     bytes: &str,
     sync: impl FnOnce(&fs::File) -> io::Result<()>,
 ) -> Result<(), ReplaceError> {
-    let parent = file.parent().expect("canonical file has a parent");
-    let directory = fs::File::open(parent).map_err(ReplaceError::NotReplaced)?;
-    stage_and_rename(parent, file, bytes).map_err(ReplaceError::NotReplaced)?;
-    sync(&directory).map_err(ReplaceError::Replaced)
+    writer.ensure_current().map_err(ReplaceError::NotReplaced)?;
+    let permissions = writer
+        .ride
+        .metadata()
+        .map_err(ReplaceError::NotReplaced)?
+        .permissions();
+    writer.ride = stage_and_rename(&writer.parent, &writer.name, bytes, permissions, || {
+        writer.ensure_current()
+    })
+    .map_err(ReplaceError::NotReplaced)?;
+    sync(writer.parent.file()).map_err(ReplaceError::Replaced)
 }
 
-fn stage_and_rename(parent: &Path, file: &Path, bytes: &str) -> io::Result<()> {
-    let permissions = fs::metadata(file)?.permissions();
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
+#[cfg(unix)]
+fn stage_and_rename(
+    parent: &Arc<Directory>,
+    name: &std::ffi::CStr,
+    bytes: &str,
+    permissions: fs::Permissions,
+    before_rename: impl FnOnce() -> io::Result<()>,
+) -> io::Result<fs::File> {
     let staging = loop {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        match PrivateDir::create(parent.join(format!(".kexedit-{}-{serial}", process::id()))) {
+        let leaf = CString::new(staging_name()).expect("staging name has no NUL");
+        match OwnedDir::create(parent.clone(), leaf) {
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            result => break result?,
+        }
+    };
+    let mut output = staging.directory.create_file(c"ride")?;
+    let result = (|| {
+        write_staged(&mut output, bytes, permissions)?;
+        before_rename()?;
+        // Never resolve the old canonical pathname again for the write.
+        staging.directory.rename_to(c"ride", parent, name)
+    })();
+    if result.is_err() {
+        let _ = staging.directory.remove_file(c"ride");
+    }
+    result.map(|()| output)
+}
+
+fn write_staged(
+    output: &mut fs::File,
+    bytes: &str,
+    permissions: fs::Permissions,
+) -> io::Result<()> {
+    output.write_all(bytes.as_bytes())?;
+    output.set_permissions(permissions)?;
+    output.sync_all()
+}
+
+#[cfg(not(unix))]
+fn stage_and_rename(file: &Path, bytes: &str) -> io::Result<()> {
+    let permissions = fs::metadata(file)?.permissions();
+    let parent = file.parent().expect("canonical file has a parent");
+    let staging = loop {
+        match PrivateDir::create(parent.join(staging_name())) {
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
             result => break result?,
         }
@@ -291,9 +413,7 @@ fn stage_and_rename(parent: &Path, file: &Path, bytes: &str) -> io::Result<()> {
             .write(true)
             .create_new(true)
             .open(&next)?;
-        output.write_all(bytes.as_bytes())?;
-        output.set_permissions(permissions)?;
-        output.sync_all()?;
+        write_staged(&mut output, bytes, permissions)?;
         drop(output);
         fs::rename(&next, file)
     })();
@@ -472,6 +592,97 @@ mod tests {
         assert_eq!(dir.entries(), ["alias.kex", "ride.kex"]);
     }
 
+    #[test]
+    fn file_edit_load_error_releases_its_own_lock() {
+        let dir = Scratch::new("load-error");
+        let ride = dir.path().join("ride.kex");
+        fs::write(&ride, "{").unwrap();
+        let diagnostic =
+            commit(ride.to_str().unwrap(), Edit::Apply, Ops::Inline(EDIT)).unwrap_err();
+        assert!(diagnostic.contains("malformed JSON"), "{diagnostic}");
+        assert_eq!(dir.entries(), ["ride.kex"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_edit_error_and_drop_leave_a_replaced_lock_owned_by_the_new_writer() {
+        let dir = Scratch::new("replaced-lock");
+        let ride = dir.path().join("ride.kex");
+        let lock = dir.path().join("ride.kex.kexedit-lock");
+        let path = ride.to_str().unwrap();
+        fs::write(&ride, RIDE).unwrap();
+        let mut old = Session::open(path).unwrap();
+        fs::remove_dir(&lock).unwrap();
+        let mut new = Session::open(path).unwrap();
+        let error = old.edit(Edit::Apply, Some(Ops::Inline(EDIT))).unwrap_err();
+        assert!(error.contains("ride ownership changed"), "{error}");
+        assert_eq!(fs::read_to_string(&ride).unwrap(), RIDE);
+        drop(old);
+        assert!(
+            commit(path, Edit::Apply, Ops::Inline(EDIT))
+                .unwrap_err()
+                .contains("ride is locked")
+        );
+        assert_eq!(
+            new.edit(Edit::Apply, Some(Ops::Inline(EDIT))).unwrap(),
+            INVERSE
+        );
+        new.close().unwrap();
+        assert_eq!(dir.entries(), ["ride.kex"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_edit_refuses_a_replacement_ride_even_with_its_original_lock() {
+        let dir = Scratch::new("replaced-ride");
+        let ride = dir.path().join("ride.kex");
+        let original = dir.path().join("original.kex");
+        fs::write(&ride, RIDE).unwrap();
+        let mut session = Session::open(ride.to_str().unwrap()).unwrap();
+        fs::rename(&ride, &original).unwrap();
+        fs::write(&ride, RIDE).unwrap();
+        let error = session
+            .edit(Edit::Apply, Some(Ops::Inline(EDIT)))
+            .unwrap_err();
+        assert!(error.contains("ride ownership changed"), "{error}");
+        assert_eq!(fs::read_to_string(&ride).unwrap(), RIDE);
+        session.close().unwrap();
+        assert_eq!(dir.entries(), ["original.kex", "ride.kex"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_stays_in_the_owned_parent_after_the_last_ownership_check() {
+        let dir = Scratch::new("rename-parent");
+        let parent = dir.path().join("rides");
+        let moved = dir.path().join("moved");
+        fs::create_dir(&parent).unwrap();
+        let ride = parent.join("ride.kex");
+        fs::write(&ride, RIDE).unwrap();
+        let writer = Writer::open(ride.to_str().unwrap()).unwrap();
+        stage_and_rename(
+            &writer.parent,
+            &writer.name,
+            "edited",
+            writer.ride.metadata().unwrap().permissions(),
+            || {
+                writer.ensure_current()?;
+                fs::rename(&parent, &moved)?;
+                fs::create_dir(&parent)?;
+                fs::write(&ride, RIDE)
+            },
+        )
+        .unwrap();
+        drop(writer);
+        assert_eq!(fs::read_to_string(&ride).unwrap(), RIDE);
+        assert_eq!(
+            fs::read_to_string(moved.join("ride.kex")).unwrap(),
+            "edited"
+        );
+        assert!(!moved.join("ride.kex.kexedit-lock").exists());
+        assert_eq!(fs::read_dir(moved).unwrap().count(), 1);
+    }
+
     #[cfg(unix)]
     #[test]
     fn live_history_follows_rename_even_when_directory_sync_fails() {
@@ -479,7 +690,7 @@ mod tests {
         let path = dir.path().join("ride.kex");
         fs::write(&path, RIDE).unwrap();
         let mut session = Session::open(path.to_str().unwrap()).unwrap();
-        let fail_sync = |file: &Path, bytes: &str| {
+        let fail_sync = |file: &mut Writer, bytes: &str| {
             replace_with_sync(file, bytes, |_| {
                 Err(io::Error::other("injected sync failure"))
             })
@@ -516,10 +727,18 @@ mod tests {
         fs::create_dir(&destination).unwrap();
         let previous = destination.join("original");
         fs::write(&previous, RIDE).unwrap();
-        assert!(matches!(
-            replace(&destination, "replacement\n"),
-            Err(ReplaceError::NotReplaced(_))
-        ));
+        #[cfg(unix)]
+        let result = stage_and_rename(
+            &Arc::new(Directory::open(dir.path()).unwrap()),
+            c"destination",
+            "replacement\n",
+            fs::metadata(&previous).unwrap().permissions(),
+            || Ok(()),
+        )
+        .map(drop);
+        #[cfg(not(unix))]
+        let result = stage_and_rename(&destination, "replacement\n");
+        assert!(result.is_err());
         assert_eq!(fs::read_to_string(previous).unwrap(), RIDE);
         assert_eq!(dir.entries(), ["destination"]);
     }

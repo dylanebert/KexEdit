@@ -150,6 +150,78 @@ fn writer_alias_and_existing_endpoints_are_protected() {
 }
 
 #[test]
+fn moved_parent_keeps_the_new_host_lock_when_the_old_host_stops() {
+    let case = Case::new();
+    let rides = case.0.join("rides");
+    let moved = case.0.join("moved");
+    fs::create_dir(&rides).unwrap();
+    fs::write(rides.join("ride.kex"), RIDE).unwrap();
+    let spawn = |target| {
+        Host(
+            case.cmd(&["host", "rides/ride.kex", "--target", target])
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let mut old = spawn("sock");
+    assert_eq!(reply(case.request(&["get"]))["stdout"], RIDE);
+    fs::rename(&rides, &moved).unwrap();
+    fs::create_dir(&rides).unwrap();
+    fs::write(rides.join("ride.kex"), RIDE).unwrap();
+    let mut new = spawn("new.sock");
+    let start = Instant::now();
+    while !case.0.join("new.sock").exists() {
+        assert!(start.elapsed() < WAIT, "replacement host did not bind");
+        thread::sleep(Duration::from_millis(5));
+    }
+    let excluded = || {
+        let result = case.run(&[
+            "apply",
+            "rides/ride.kex",
+            r#"[{"p":["length"],"od":650,"oi":651}]"#,
+        ]);
+        assert_eq!(
+            result.status.code(),
+            Some(1),
+            "replacement ride lost its writer lock"
+        );
+        assert!(String::from_utf8_lossy(&result.stderr).contains("ride is locked"));
+    };
+    excluded();
+    let stale = reply(case.request(&["apply", EDIT]));
+    assert_eq!(reply(case.request(&["stop"])), json!({"stdout": ""}));
+    assert!(old.0.wait().unwrap().success());
+    excluded();
+    assert_eq!(
+        stale["code"], 1,
+        "old host edited the replacement ride: {stale:?}"
+    );
+    assert!(!moved.join("ride.kex.kexedit-lock").exists());
+    assert!(!case.0.join("sock").exists());
+    assert_eq!(fs::read_to_string(moved.join("ride.kex")).unwrap(), RIDE);
+    assert_eq!(fs::read_to_string(rides.join("ride.kex")).unwrap(), RIDE);
+    assert!(
+        case.run(&["apply", "--target", "new.sock", EDIT])
+            .status
+            .success()
+    );
+    assert!(case.run(&["stop", "--target", "new.sock"]).status.success());
+    assert!(new.0.wait().unwrap().success());
+    assert!(!rides.join("ride.kex.kexedit-lock").exists());
+    assert!(!case.0.join("new.sock").exists());
+    assert!(
+        case.run(&[
+            "undo",
+            "rides/ride.kex",
+            r#"[{"p":["initial","speed"],"od":0,"oi":6.7}]"#
+        ])
+        .status
+        .success()
+    );
+    assert_eq!(fs::read_to_string(rides.join("ride.kex")).unwrap(), RIDE);
+}
+
+#[test]
 fn cleanup_does_not_remove_a_replacement_endpoint() {
     let case = Case::new();
     let mut host = case.start();

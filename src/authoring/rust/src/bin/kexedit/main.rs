@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod directory;
 mod file_edit;
 mod help;
 mod inspect;
