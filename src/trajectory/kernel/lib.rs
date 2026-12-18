@@ -41,6 +41,9 @@ mod policy_test;
 pub mod publication;
 
 #[cfg(feature = "policy-test")]
+pub mod observation;
+
+#[cfg(feature = "policy-test")]
 pub use policy_test::decoded_trace;
 
 #[cfg(feature = "policy-test")]
@@ -109,6 +112,18 @@ fn rotate(q: Quat, v: Vec3) -> Vec3 {
         v[1] + w * ty + (z * tx - x * tz),
         v[2] + w * tz + (x * ty - y * tx),
     ]
+}
+
+#[cfg(feature = "policy-test")]
+fn gravity_lift([x, y, z, w]: Quat, g: f64) -> Vec3 {
+    rotate([-x, -y, -z, w], [0.0, g, 0.0])
+}
+
+/// Lateral and normal specific force at the heart, in g. Roll about the
+/// forward axis does not accelerate the heart along either transverse axis.
+#[cfg(feature = "policy-test")]
+fn transverse_load(v: f64, omega: Vec3, lift: Vec3, g: f64) -> [f64; 2] {
+    [(-v * omega[1] + lift[0]) / g, (v * omega[0] + lift[1]) / g]
 }
 
 fn sinc(x: f64) -> f64 {

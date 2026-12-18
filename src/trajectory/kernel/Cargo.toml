@@ -17,6 +17,10 @@ required-features = ["policy-test"]
 name = "validate_prefix"
 required-features = ["policy-test"]
 
+[[example]]
+name = "observe_reference"
+required-features = ["policy-test"]
+
 [features]
 policy-test = ["dep:ryu-js"]
 

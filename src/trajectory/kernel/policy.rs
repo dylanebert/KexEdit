@@ -1,6 +1,6 @@
 //! Default sampled motion policy, not enabled in the production kernel.
 
-use super::{rotate, step, Input, State, Vec3};
+use super::{gravity_lift, rotate, step, transverse_load, Input, State, Vec3};
 use core::fmt;
 use libm::sqrt;
 
@@ -145,8 +145,7 @@ fn forces(
     if !(v.abs() >= FORCE_FLOOR) {
         return Err(reject(ForceQuantity::SpeedMagnitude, FORCE_FLOOR, v.abs()));
     }
-    let [x, y, z, w] = state.rotation;
-    let lift = rotate([-x, -y, -z, w], [0.0, g, 0.0]);
+    let lift = gravity_lift(state.rotation, g);
     let wz = -roll;
     // Keep the reference's operation order. Reassociation changes both the
     // threshold rounding and the reachable overflow branches.
@@ -259,12 +258,8 @@ fn free_roll(
 
     // Coulomb load is at the heart, not the COM. Drag uses v0*v1 and
     // v1 = 2*travel*rate - v0, contributing to both polynomial coefficients.
-    let [x, y, z, w] = state.rotation;
-    let lift = rotate([-x, -y, -z, w], [0.0, c.g, 0.0]);
-    let load = work_norm(
-        (v0 * omega[0] + lift[1]) / c.g,
-        (-v0 * omega[1] + lift[0]) / c.g,
-    );
+    let [lateral, normal] = transverse_load(v0, omega, gravity_lift(state.rotation, c.g), c.g);
+    let load = work_norm(normal, lateral);
     let rail = c.heart_to_rail.unwrap_or(0.0);
     let (rolling, coulomb) = if truthy(rail) {
         (c.friction * c.g * load, 0.0)
