@@ -18,24 +18,32 @@ const examples = [...guide.matchAll(/^```console\n([\s\S]*?)^```$/gm)].flatMap((
         const newline = entry.indexOf("\n");
         return { command: entry.slice(2, newline), output: entry.slice(newline + 1) };
     }));
-function lookup(command: string, occurrence = 0) {
-    const entry = examples.filter(entry => entry.command === command)[occurrence];
-    assert(entry, `Missing example: ${command} (${occurrence + 1})`);
+const matched = new Set<(typeof examples)[number]>();
+function lookup(argv: string[], { redirect, occurrence = 0 }: { redirect?: string; occurrence?: number } = {}) {
+    // Only the inline JSON operand needs quoting in these examples. Never execute the prompt.
+    const prompt = argv.map(arg => arg.startsWith("[") ? `'${arg}'` : arg).join(" ") +
+        (redirect === undefined ? "" : ` > ${redirect}`);
+    const entry = examples.filter(entry => entry.command === prompt)[occurrence];
+    assert(entry, `Missing example: ${prompt} (${occurrence + 1})`);
+    matched.add(entry);
     return entry.output;
 }
+const cliExample = (args: string[], options?: Parameters<typeof lookup>[1]) => lookup(["kexedit", ...args], options);
 
-const sample = JSON.parse(lookup("kexedit sample drop.kex 325 --json"));
-const edit = lookup("cat edit.json").trimEnd();
-const inverse = JSON.parse(lookup("cat inverse.json"));
-const liveInverse = JSON.parse(lookup(`kexedit apply --target ride.sock '${edit}'`));
-assert.deepEqual(liveInverse, inverse, "file and live examples must undo the same edit");
-const completeText = lookup("kexedit solve drop.kex");
-const refusalText = lookup("kexedit solve drop.kex", 1);
-const staleText = native ? lookup("kexedit apply drop.kex --ops-file edit.json") : 'op 0: stale old value at ["initial","speed"]\n';
+const file = ["drop.kex"], target = ["--target", "ride.sock"];
+const solve = (location: string[]) => ["solve", ...location];
+const sampleAt325 = (location: string[]) => ["sample", ...location, "325"];
+const observeAt325 = (location: string[]) => ["observe", ...location, "325"];
+const editFile = "edit.json", inverseFile = "inverse.json";
+const jsonArgs = (args: string[]) => [...args, "--json"];
+const sample = JSON.parse(cliExample(jsonArgs(sampleAt325(file))));
+const edit = lookup(["cat", editFile]).trimEnd();
+const inverse = JSON.parse(lookup(["cat", inverseFile]));
+const completeText = cliExample(solve(file));
 
 const original = readFileSync(join(root, "src/authoring/first-drop.kex"), "utf8");
 const cwd = mkdtempSync(join(tmpdir(), "kex-cli-"));
-const socket = join(cwd, "ride.sock");
+const socket = join(cwd, target[1]);
 const hostLock = join(cwd, "live.kex.kexedit-lock");
 const fileLock = join(cwd, "drop.kex.kexedit-lock");
 let host: ReturnType<typeof Bun.spawn> | undefined;
@@ -69,7 +77,7 @@ function json(args: string[], value: unknown) {
     }
 }
 function readArgs(args: string[]) {
-    return native ? [...args, "--json"] : args;
+    return native ? jsonArgs(args) : args;
 }
 function diagnostic(args: string[], status: number, pattern: RegExp) {
     const actual = run(args, status);
@@ -81,60 +89,76 @@ function bytes(file: string, contents: string) {
 }
 
 function inspect(location: string[]) {
-    json(readArgs(["solve", ...location]), expected.complete);
-    json(readArgs(["sample", ...location, "325"]), sample);
+    json(readArgs(solve(location)), expected.complete);
+    json(readArgs(sampleAt325(location)), sample);
     const { length, endTick, endReason, refusal } = expected.complete;
-    json(readArgs(["observe", ...location, "325"]), {
+    json(readArgs(observeAt325(location)), {
         length, endTick, endReason, refusal, tick: 325, offsetMeters: 0, observation: expected.observation,
     });
+    const sampleText = cliExample(sampleAt325(file));
+    const observationText = cliExample(observeAt325(target));
     if (native) {
-        text(["solve", ...location], completeText);
-        text(["sample", ...location, "325"], lookup("kexedit sample drop.kex 325"));
-        text(["observe", ...location, "325"], lookup("kexedit observe --target ride.sock 325"));
+        text(solve(location), completeText);
+        text(sampleAt325(location), sampleText);
+        text(observeAt325(location), observationText);
     }
 }
 
-function editRide(file: string, location: string[], live: boolean) {
+function editRide(ride: string, location: string[], live: boolean) {
     text(["get", ...location], original);
-    const apply = ["apply", ...location, ...(live ? [edit] : ["--ops-file", "edit.json"])];
+    const applyFromFile = (location: string[]) => ["apply", ...location, "--ops-file", editFile];
+    const apply = live ? ["apply", ...location, edit] : applyFromFile(location);
+    const redirect = live ? undefined : inverseFile;
+    const applyOutput = cliExample(apply, { redirect });
     const applied = run(apply);
-    assert.deepEqual(JSON.parse(applied.output), live ? liveInverse : inverse, `${applied.label}: inverse JSON`);
-    if (!live) writeFileSync(join(cwd, "inverse.json"), applied.output);
+    assert.deepEqual(JSON.parse(applied.output), inverse, `${applied.label}: inverse JSON`);
+    if (redirect) {
+        assert.equal(applyOutput, "", "redirected apply displays no stdout");
+        writeFileSync(join(cwd, redirect), applied.output);
+    } else {
+        assert.deepEqual(JSON.parse(applyOutput), inverse, "live example inverse JSON");
+    }
     const changed = original.replace('"speed": 6.7', '"speed": 0');
-    bytes(file, changed);
+    bytes(ride, changed);
     text(["get", ...location], changed);
-    text(["apply", ...location, "--ops-file", "edit.json"], staleText, 1);
-    bytes(file, changed);
-    json(readArgs(["solve", ...location]), expected.refused);
-    if (native) text(["solve", ...location], refusalText);
+    const staleText = cliExample(applyFromFile(file));
+    text(applyFromFile(location), native ? staleText : 'op 0: stale old value at ["initial","speed"]\n', 1);
+    bytes(ride, changed);
+    const refusalText = cliExample(solve(file), { occurrence: 1 });
+    json(readArgs(solve(location)), expected.refused);
+    if (native) text(solve(location), refusalText);
     const { length, endTick, endReason, refusal } = expected.refused;
     json(readArgs(["observe", ...location, "0"]), {
         length, endTick, endReason, refusal, tick: 0, offsetMeters: 0, observation: null,
     });
-    text(["undo", ...location, ...(live ? [] : ["--ops-file", "inverse.json"])], original);
-    bytes(file, original);
+    const undo = ["undo", ...location, ...(live ? [] : ["--ops-file", inverseFile])];
+    assert.equal(cliExample(undo, { redirect: "/dev/null" }), "", "redirected undo displays no stdout");
+    text(undo, original);
+    bytes(ride, original);
     text(["get", ...location], original);
-    json(readArgs(["solve", ...location]), expected.complete);
-    if (native) text(["solve", ...location], completeText);
+    json(readArgs(solve(location)), expected.complete);
+    if (native) text(solve(location), completeText);
     if (live) {
-        diagnostic(["undo", ...location], 1, /no edit in history|nothing to undo|history is empty/i);
-        bytes(file, original);
+        diagnostic(undo, 1, /no edit in history|nothing to undo|history is empty/i);
+        bytes(ride, original);
     }
 }
 
 try {
-    writeFileSync(join(cwd, "drop.kex"), original);
-    if (native) text(["--help"], lookup("kexedit --help"));
+    writeFileSync(join(cwd, file[0]), original);
+    const discovery = (args: string[], status = 0) => {
+        const output = cliExample(args);
+        if (native) text(args, output, status);
+    };
+    discovery(["--help"]);
     if (probe) {
-        json(readArgs(["sample", "drop.kex", "325"]), sample);
+        json(readArgs(sampleAt325(file)), sample);
     } else {
-        if (native) {
-            text(["slove"], lookup("kexedit slove"), 1);
-            for (const verb of ["solve", "sample", "apply"]) text([verb, "--help"], lookup(`kexedit ${verb} --help`));
-        }
-        writeFileSync(join(cwd, "edit.json"), `${edit}\n`);
-        inspect(["drop.kex"]);
-        editRide("drop.kex", ["drop.kex"], false);
+        discovery(["slove"], 1);
+        for (const verb of ["solve", "sample", "apply"]) discovery([verb, "--help"]);
+        writeFileSync(join(cwd, editFile), `${edit}\n`);
+        inspect(file);
+        editRide(file[0], file, false);
         assert(!existsSync(fileLock), "file writer lock remains after undo");
 
         writeFileSync(join(cwd, "bad.kex"), "{");
@@ -145,7 +169,7 @@ try {
         diagnostic(readArgs(["solve", "evaluation-error.ride.json"]), 2, /normal discriminant/i);
 
         writeFileSync(join(cwd, "live.kex"), original);
-        const process = Bun.spawn([...command, "host", "live.kex", "--target", "ride.sock"], {
+        const process = Bun.spawn([...command, "host", "live.kex", ...target], {
             cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe",
         });
         host = process;
@@ -153,7 +177,6 @@ try {
         const deadline = performance.now() + 3000;
         while (!existsSync(socket) && host.exitCode === null && performance.now() < deadline) await Bun.sleep(10);
         assert(existsSync(socket) && lstatSync(socket).isSocket(), "host did not bind ride.sock");
-        const target = ["--target", "ride.sock"];
         inspect(target);
         editRide("live.kex", target, true);
         bytes("drop.kex", original);
@@ -166,6 +189,8 @@ try {
         assert(!existsSync(socket), "host socket remains after stop");
         assert(!existsSync(hostLock), "host writer lock remains after stop");
         stopped = true;
+        assert.deepEqual(examples.filter(entry => !matched.has(entry)).map(entry => entry.command), [],
+            "Unchecked console prompts");
     }
 } finally {
     if (host && !stopped) {
