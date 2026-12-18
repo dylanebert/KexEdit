@@ -12,6 +12,12 @@ KexEdit is a Vite and Svelte app using Shallot as a library. The project owns `i
 
 Chrome and canvas are not page content: no text selection, tap highlight, drag, long-press callout or keyboard focus. Passive chrome uses the default cursor. Editor bindings own keyboard access. Enabled text fields, including readonly fields, retain focus and selection; other copyable content, such as diagnostics, retains selection.
 
+## CLI migration
+
+The [executable examples](docs/cli-contract.md) specify the native CLI. `solve`, `sample` and `observe` show concise text by default. Scripts request the complete result with `--json`, whether stdout is a terminal or a pipe. `get`, `apply` and `undo` always print reusable JSON. Use the same result for both presentations and for files and live targets.
+
+The Bun commands below still emit JSON for inspection without `--json`. Run the examples in reference mode to check their behavior and in native mode to check the new presentation too. Switch each script’s arguments when you switch its executable.
+
 ## Commands
 
 ```bash

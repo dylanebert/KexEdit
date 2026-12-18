@@ -19,8 +19,8 @@ timeout 30s bun tests/cli-contract.ts native -- /absolute/path/to/kexedit
 Supply an executable and any fixed arguments after `--`, not a shell command.
 The check runs headlessly from a temporary working directory, so use absolute
 paths for executables or arguments that name local files (or an executable on
-`PATH`). `--probe` before `--` limits the check to discovery and the first JSON
-sample; it does not qualify file editing or live sessions.
+`PATH`). Put `--probe` before `--` to check just one JSON sample and, in native
+mode, top-level help.
 
 Copy `src/authoring/first-drop.kex` to `drop.kex` and `live.kex` in a scratch
 directory and run the examples there. Start `kexedit host live.kex --target ride.sock`
@@ -140,7 +140,8 @@ Edit refused at initial.speed (op 0): expected 6.7, found 0.
 No changes written. The requested speed is already set.
 ```
 
-After the edit, solving the same file reports a physical refusal (exit 0):
+The first edit set the speed to zero. The rejected retry left it there.
+Solving now reports a physical refusal (exit 0):
 
 ```console
 $ kexedit solve drop.kex
