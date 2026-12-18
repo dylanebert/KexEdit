@@ -1,0 +1,36 @@
+{
+  "complete": {
+    "length": 650,
+    "endReason": "complete",
+    "endTick": 650,
+    "endpoint": {
+      "position": [0, -86.9980239868164, -105.8514633178711],
+      "rotation": [0.19884876906871796, 0, 0, 0.9800301790237427],
+      "speed": 41.85440444946289,
+      "distance": 159.58270263671875,
+      "omega": [0.6182672381401062, 0, 0],
+      "a": -3.7955503463745117
+    },
+    "refusal": null,
+    "extremes": {
+      "height": {"min": {"value": -91.7587890625, "tick": 595}, "max": {"value": 0, "tick": 0}},
+      "speed": {"min": {"value": 6.699999809265137, "tick": 0}, "max": {"value": 42.95576095581055, "tick": 595}},
+      "normal": {"min": {"value": -0.5173187853334096, "tick": 276}, "max": {"value": 4.597305746610901, "tick": 579}},
+      "lateral": {"min": {"value": 0, "tick": 0}, "max": {"value": 0, "tick": 0}}
+    }
+  },
+  "refused": {
+    "length": 650,
+    "endReason": "unsatisfiable",
+    "endTick": 0,
+    "endpoint": {"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "speed": 0, "distance": 0, "omega": [0, 0, 0], "a": 0},
+    "refusal": {"reason": "unsatisfiable", "tick": 0, "need": 5, "have": 0, "lane": "forces", "quantity": "speed magnitude"},
+    "extremes": {
+      "height": {"min": {"value": 0, "tick": 0}, "max": {"value": 0, "tick": 0}},
+      "speed": {"min": {"value": 0, "tick": 0}, "max": {"value": 0, "tick": 0}},
+      "normal": {"min": {"value": 1, "tick": 0}, "max": {"value": 1, "tick": 0}},
+      "lateral": {"min": {"value": 0, "tick": 0}, "max": {"value": 0, "tick": 0}}
+    }
+  },
+  "observation": {"lateral": 0, "normal": -0.25922087270271854, "longitudinal": -0.00021868705852265844, "rollRadPerSecond": 0, "speedMps": 23.770206451416016}
+}
