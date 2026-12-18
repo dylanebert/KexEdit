@@ -84,6 +84,13 @@ fn remaining_pin_cases() {
 }
 
 #[test]
+fn indeterminate_travel_is_not_pose_overflow() {
+    let distances = [0.0, f32::INFINITY, f32::INFINITY];
+    let error = prepare(distances.len(), |i| distances[i], 0.5, 4).unwrap_err();
+    assert_eq!(error, PrepareError::InvalidDistance);
+}
+
+#[test]
 fn unrepresentable_pose_count_refuses() {
     let error = prepare(2, |i| i as f32, f64::MIN_POSITIVE, usize::MAX).unwrap_err();
     assert_eq!(error, PrepareError::PoseCapacity);

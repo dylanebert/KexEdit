@@ -15,6 +15,14 @@ retained-after-shift	read
 restore-fit	edit	1	-1
 recovery	pass
 recovered	read
+finite-fast	initial	3e38
+fast-rows	set	0,0
+packed-overflow	pass
+retained-after-packed-overflow	read
+restore-speed	initial	1
+restore-rows	set	0,-1
+packed-overflow-recovery	pass
+read-after-packed-overflow-recovery	read
 stop	initial	0
 stationary	set	0,0
 stationary-pass	pass

@@ -195,12 +195,13 @@ mod owned {
         let moving = walk(distance, &mut sigma, &mut spans);
         spans.truncate(moving);
         let length = sigma[ticks - 1];
-        if !length.is_finite() {
-            return Err(Invalid(PrepareError::InvalidDistance));
-        }
         let intervals = (length / spacing).ceil();
+        // The path pass checks capacity before sampling, including infinite travel.
         if intervals >= usize::MAX as f64 {
             return Err(Overflow(intervals + 1.0));
+        }
+        if !length.is_finite() {
+            return Err(Invalid(PrepareError::InvalidDistance));
         }
         let count = intervals as usize + 1;
         if count > pose_capacity {

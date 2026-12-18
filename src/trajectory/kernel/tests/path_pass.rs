@@ -90,6 +90,10 @@ fn path_pass_matches_pin() {
                 2.0,
                 "overflow: march reached the edited endpoint"
             );
+        } else if id == "packed-overflow" {
+            let ticks = ride.execution_mut().ticks();
+            assert!(ticks[1].distance.is_finite());
+            assert_eq!(ticks[2].distance, f32::INFINITY);
         }
     }
 }
