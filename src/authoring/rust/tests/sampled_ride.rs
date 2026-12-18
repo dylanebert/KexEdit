@@ -4,7 +4,7 @@ use kexedit_authoring::{
     AccelerationLimit, Lane, RegionSamples, SampledDocument, SampledPrescription, SavedRide,
     open_saved_ride, resolve_sampled_ride, solve_sampled_ride,
 };
-use kexedit_trajectory_kernel::policy::Shape;
+use kexedit_trajectory_kernel::{observation::StationReader, policy::Shape};
 use serde_json::{Value as Json, json};
 
 #[path = "support/motion.rs"]
@@ -104,7 +104,37 @@ pub(crate) fn refused() {
     let doc = open(&p);
     resolved("v6 refused", &doc, &p);
     let ride = SavedRide::Sampled(doc);
-    motion::compare_evaluation("v6 refused", 6, &p, &ride.solve().unwrap());
+    let solved = ride.solve().unwrap();
+    let t = &solved.prefix.trajectory;
+    // From station zero at 6 m/s, the drive is limited to 1.25 m/s² for
+    // three ticks and 2 m/s² for one. Integrate each constant-acceleration
+    // interval in closed form, then apply the trajectory's f32 packing.
+    let v3 = 6.0 + 1.25 * 0.03;
+    let distance =
+        6.0 * 0.03 + 0.5 * 1.25 * 0.03_f64.powi(2) + v3 * 0.01 + 0.5 * 2.0 * 0.01_f64.powi(2);
+    let knot = f64::from(distance as f32);
+    let knot_speed = f64::from((v3 + 2.0 * 0.01) as f32);
+    let observe = |offset| {
+        StationReader::new(&t.rows, &t.verdict, t.constants.g, t.rate, offset)
+            .unwrap()
+            .read(0.0)
+    };
+    let at_knot = observe(knot)
+        .expect("v6 refused: tick 0 displaced to last good knot (tick 4) must be covered");
+    // The ending interval owns the knot. Rebase its packed roll to tick 0's
+    // speed, not the refused command's roll.
+    assert_eq!(at_knot.speed_mps, 6.0, "v6 refused displaced speed");
+    assert_eq!(
+        at_knot.roll_rad_per_second,
+        f64::from(0.4_f32) * (6.0 / knot_speed),
+        "v6 refused displaced roll at the last good knot"
+    );
+    assert!(
+        observe(knot.next_up()).is_none(),
+        "v6 refused: immediately beyond the last good knot must be uncovered"
+    );
+    // Querying neither changes the retained prefix nor the exact refusal.
+    motion::compare_evaluation("v6 refused", 6, &p, &solved);
     let SavedRide::Sampled(doc) = ride else {
         unreachable!()
     };
