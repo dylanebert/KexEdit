@@ -5,6 +5,9 @@ use super::prescriptions::{self, Lanes, Quantity, Region, Samples, Speed};
 use super::shapes::{Shape, ShapeError, ShapeParams};
 use core::fmt;
 
+// Bound eager expansion even on hosts that overcommit virtual memory.
+const EXPANSION_BYTES: usize = 128 * 1024 * 1024;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lane {
     Pitch,
@@ -41,6 +44,7 @@ pub struct Transition<'a> {
 #[derive(Debug)]
 pub enum Error<'a> {
     Overlap(usize),
+    SampleCapacity,
     Unsupported([&'a str; 4]),
     Shape {
         lane: Lane,
@@ -61,17 +65,44 @@ pub enum Error<'a> {
 impl fmt::Display for Error<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Overlap(index) => write!(f, "ride document transitions[{index}].start: overlapping transitions in the same lane"),
-            Self::Unsupported([pitch, yaw, roll, speed]) => write!(f, "tick 0: unsupported lane combination ({pitch}, {yaw}, {roll}, {speed})"),
-            Self::Shape { lane, start, end, id, cause } => {
+            Self::SampleCapacity => {
+                write!(f, "ride samples: cannot materialize shaped transitions")
+            }
+            Self::Overlap(index) => write!(
+                f,
+                "ride document transitions[{index}].start: overlapping transitions in the same lane"
+            ),
+            Self::Unsupported([pitch, yaw, roll, speed]) => write!(
+                f,
+                "tick 0: unsupported lane combination ({pitch}, {yaw}, {roll}, {speed})"
+            ),
+            Self::Shape {
+                lane,
+                start,
+                end,
+                id,
+                cause,
+            } => {
                 write!(f, "{} [{start}, {end}): ", lane.label())?;
                 match cause {
                     ShapeError::UnknownShape(_) => write!(f, "{cause}"),
-                    ShapeError::IncomingEndpoint | ShapeError::DestinationEndpoint => write!(f, "shape {id} {cause}"),
+                    ShapeError::IncomingEndpoint | ShapeError::DestinationEndpoint => {
+                        write!(f, "shape {id} {cause}")
+                    }
                     _ => write!(f, "shape {id}: {cause}"),
                 }
             }
-            Self::NonFinite { lane, start, end, id, tick } => write!(f, "{} [{start}, {end}): shape {id} is non-finite at tick {tick}", lane.label()),
+            Self::NonFinite {
+                lane,
+                start,
+                end,
+                id,
+                tick,
+            } => write!(
+                f,
+                "{} [{start}, {end}): shape {id} is non-finite at tick {tick}",
+                lane.label()
+            ),
         }
     }
 }
@@ -130,13 +161,20 @@ impl ShapedRegions {
                 },
             },
         }];
-        let mut output = vec![
+        let length = self.speed.end;
+        let capacity = || prescriptions::Error::IntentCapacity { length };
+        let mut output = Vec::new();
+        if length > EXPANSION_BYTES / size_of::<Intent>() {
+            return Err(capacity());
+        }
+        output.try_reserve_exact(length).map_err(|_| capacity())?;
+        output.resize(
+            length,
             Intent {
                 shape: MotionShape::Rates([0.0; 3]),
-                energy: Energy::Free
-            };
-            self.speed.end
-        ];
+                energy: Energy::Free,
+            },
+        );
         prescriptions::resolve(
             Lanes {
                 pitch: &pitch,
@@ -180,6 +218,14 @@ pub fn build<'a>(
     if quantities != ["normalG", "lateralG", "rollRadPerSecond", "none"] {
         return Err(Error::Unsupported(quantities));
     }
+    ordered.iter().try_fold(
+        EXPANSION_BYTES / size_of::<f64>(),
+        |remaining, (_, span)| {
+            remaining
+                .checked_sub(span.end - span.start)
+                .ok_or(Error::SampleCapacity)
+        },
+    )?;
     let regions = |lane, seed: Seed<'a>| {
         lane_regions(
             length,
@@ -240,7 +286,10 @@ where
             });
         }
         let duration = (end - start) as f64;
-        let mut values = Vec::with_capacity(end - start);
+        let mut values = Vec::new();
+        values
+            .try_reserve_exact(end - start)
+            .map_err(|_| Error::SampleCapacity)?;
         for tick in start..end {
             let u = ((tick - start) as f64 + 0.5) / duration;
             let value = shape.sample(u, from, to);

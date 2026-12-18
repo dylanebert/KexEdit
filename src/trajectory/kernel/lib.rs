@@ -52,16 +52,16 @@ mod observation_oracle;
 #[cfg(feature = "policy-test")]
 pub use policy_test::decoded_trace;
 
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 pub mod prescriptions;
 
 #[cfg(feature = "policy-test")]
 pub mod shaped_oracle;
 
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 pub mod shaped_regions;
 
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 pub mod shapes;
 
 use libm::{cos, sin, sqrt};

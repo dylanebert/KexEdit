@@ -70,6 +70,9 @@ pub struct Lanes<'a> {
 
 #[derive(Debug)]
 pub enum Error {
+    IntentCapacity {
+        length: usize,
+    },
     Missing {
         tick: usize,
         lane: &'static str,
@@ -83,6 +86,9 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::IntentCapacity { length } => {
+                write!(f, "ride intents: cannot materialize {length} ticks")
+            }
             Self::Missing { tick, lane } => write!(f, "tick {tick}: missing {lane} prescription"),
             Self::Unsupported { tick, quantities } => {
                 let [pitch, yaw, roll] = quantities.map(Quantity::label);

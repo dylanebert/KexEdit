@@ -4,6 +4,13 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+motion = ["dep:kexedit-trajectory-kernel"]
+
 [dependencies]
+kexedit-trajectory-kernel = { path = "../../trajectory/kernel", features = ["motion"], optional = true }
 ryu-js = "1.0.4"
 serde_json = { version = "1", features = ["raw_value"] }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
