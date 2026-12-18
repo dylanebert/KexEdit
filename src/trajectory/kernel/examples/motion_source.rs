@@ -1,10 +1,12 @@
 //! Native test transport for the motion-only feature.
 
 use kexedit_trajectory_kernel::{
-    motion::{evaluate_prefix, Source},
+    execution::EndReason,
+    motion::{evaluate, evaluate_prefix, Source},
+    path_execution::{PassResult, PathExecution},
     policy::{Constants, Energy, Intent, Lane, Shape},
-    publication::{Verdict, VERSION},
-    State,
+    publication::{Row, Verdict, VERSION},
+    Input, State,
 };
 use std::io::{self, Read};
 
@@ -28,6 +30,51 @@ fn words(values: impl IntoIterator<Item = f64>) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn packed_ticks(rows: &[Row]) -> String {
+    words(rows.iter().flat_map(|r| {
+        r.position
+            .into_iter()
+            .chain([r.w])
+            .chain(r.rotation)
+            .chain([r.speed, r.distance])
+            .chain(r.omega)
+            .chain([r.a])
+            .chain(r.reserved)
+            .map(f64::from)
+    }))
+}
+
+fn snapshot(ride: &PathExecution, pass: Option<PassResult>) {
+    if let Some(pass) = pass {
+        println!(
+            "pass {} {} {} {}",
+            pass.generation, pass.restart, pass.dirty.start, pass.dirty.end
+        );
+    }
+    let t = ride.execution();
+    let reason = match t.end_reason() {
+        EndReason::Complete => "complete",
+        EndReason::Stalled => "stalled",
+        EndReason::Unsatisfiable => "unsatisfiable",
+    };
+    assert_eq!(t.end_tick(), t.count() - 1);
+    println!(
+        "ticks {VERSION} {} {reason} {}",
+        t.count(),
+        packed_ticks(t.ticks())
+    );
+    let path = ride.path().unwrap();
+    let h = &path.header;
+    println!(
+        "path {} {} {} {} {}",
+        path.generation,
+        h.version,
+        h.count,
+        words([h.spacing, h.length]),
+        words(path.poses.iter().flatten().copied().map(f64::from))
+    );
 }
 
 fn main() {
@@ -56,7 +103,10 @@ fn main() {
         speed: read(),
         distance: read(),
     };
+    let spacing = header.next();
     let intents: Vec<_> = lines
+        .by_ref()
+        .take_while(|line| *line != "edits")
         .map(|line| {
             let mut fields = line.split_whitespace();
             let shape = fields.next().unwrap();
@@ -82,13 +132,53 @@ fn main() {
             Intent { shape, energy }
         })
         .collect();
-    let result = evaluate_prefix(Source {
+    let source = Source {
         length,
         rate,
         constants,
         initial,
         intents: &intents,
-    });
+    };
+    if let Some(spacing) = spacing {
+        match evaluate(source, (spacing != "default").then(|| number(spacing))) {
+            Err(error) => println!("error {}", error.diagnostic()),
+            Ok(result) => match result.execution {
+                None => println!("none"),
+                Some(mut ride) => {
+                    println!(
+                        "inputs {}",
+                        words(
+                            ride.execution()
+                                .inputs()
+                                .iter()
+                                .flat_map(|input| input.omega.into_iter().chain([input.a]))
+                        )
+                    );
+                    snapshot(&ride, None);
+                    for line in lines {
+                        let mut fields = line.split_whitespace();
+                        let from = fields.next().unwrap().parse().unwrap();
+                        let count = fields.next().unwrap().parse().unwrap();
+                        let omega = std::array::from_fn(|_| number(fields.next().unwrap()));
+                        let a = number(fields.next().unwrap());
+                        match ride
+                            .execution_mut()
+                            .edit_inputs(from, &vec![Input { omega, a }; count])
+                            .and_then(|_| ride.pass())
+                        {
+                            Ok(pass) => snapshot(&ride, Some(pass)),
+                            Err(error) => {
+                                println!("edit error {error}");
+                                snapshot(&ride, None);
+                            }
+                        }
+                    }
+                }
+            },
+        }
+        return;
+    }
+    let result = evaluate_prefix(source);
     let prefix = match result {
         Ok(prefix) => prefix,
         Err(error) => {
@@ -123,20 +213,7 @@ fn main() {
     } else {
         println!("none");
     }
-    println!(
-        "{}",
-        words(t.rows.iter().flat_map(|r| {
-            r.position
-                .into_iter()
-                .chain([r.w])
-                .chain(r.rotation)
-                .chain([r.speed, r.distance])
-                .chain(r.omega)
-                .chain([r.a])
-                .chain(r.reserved)
-                .map(f64::from)
-        }))
-    );
+    println!("{}", packed_ticks(&t.rows));
     for input in t.inputs {
         println!("{}", words(input.omega.into_iter().chain([input.a])));
     }

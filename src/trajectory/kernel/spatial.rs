@@ -4,7 +4,7 @@ use super::{rotate, Quat, Vec3, FORWARD};
 use libm::{acos, sin, sqrt};
 
 /// A published pose row: position xyz, a reserved zero, then quaternion xyzw.
-#[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "motion"))]
 pub type PackedPose = [f32; 8];
 
 /// Fill cumulative travel by tick and record the starting tick of each moving span.
@@ -108,7 +108,7 @@ pub(crate) fn interpolate(
     }
 }
 
-#[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "motion"))]
 mod owned {
     use super::{station, walk};
 
@@ -172,6 +172,13 @@ mod owned {
         spacing: f64,
         pose_capacity: usize,
     ) -> Result<PreparedStations, PrepareError> {
+        // Preserve the standalone preparer's finite-spacing contract. The ride
+        // adapter also accepts +Infinity, publishing one pose at total travel.
+        let spacing = if spacing == f64::INFINITY {
+            f64::NAN
+        } else {
+            spacing
+        };
         prepare_detailed(ticks, distance, spacing, pose_capacity).map_err(|error| match error {
             PreparationFailure::Invalid(error) => error,
             PreparationFailure::Overflow(_requested) => PrepareError::PoseCapacity,
@@ -191,7 +198,7 @@ mod owned {
         if u32::try_from(ticks).is_err() {
             return Err(Invalid(PrepareError::TickCapacity));
         }
-        if !spacing.is_finite() || spacing <= 0.0 {
+        if !(spacing > 0.0) {
             return Err(Invalid(PrepareError::InvalidSpacing));
         }
         let mut sigma = vec![0.0; ticks];
@@ -221,7 +228,7 @@ mod owned {
     }
 }
 
-#[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "motion"))]
 pub use owned::{prepare, PrepareError, PreparedStations};
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 pub(crate) use owned::{prepare_detailed, PreparationFailure};

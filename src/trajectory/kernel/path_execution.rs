@@ -45,6 +45,10 @@ impl PathExecution {
         }
     }
 
+    pub fn execution(&self) -> &Execution {
+        &self.execution
+    }
+
     /// Edit resolved inputs or march without altering the active path.
     pub fn execution_mut(&mut self) -> &mut Execution {
         &mut self.execution

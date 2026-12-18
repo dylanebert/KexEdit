@@ -26,6 +26,19 @@ timeout 5s bun test ./oracle/rust-core/motion-input-precision.control.ts
 The control builds a mutant in a temporary directory and requires the first
 mismatch at `input[0].omega[0]`. Routine kernel checks do not build the mutant.
 
+## Motion execution capacity and publication
+
+```sh
+timeout 5s bun oracle/rust-core/motion-execution-capacity.control.ts
+timeout 30s bun test ./oracle/rust-core/motion-execution.check.ts ./oracle/rust-core/motion-source.check.ts
+```
+
+The isolated mutation sizes ticks from the solved prefix and must reject an
+append the authored capacity permits. The native comparison checks both packed
+streams and the first published path, including paths after edits, against the
+[execution pin](../../docs/rust-core-inventory.md#motion-and-publication). The
+source check also verifies standalone linkage and the shipped module bytes.
+
 ## Native packed policy prefix
 
 `packed-reference.jsonl` records the header and every Float32 bit pattern from

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
+import type { RideSource } from "../../src/trajectory/ride";
 import { constants, sources, word } from "./motion-source-cases";
 
 export const kernel = resolve(import.meta.dir, "../../src/trajectory/kernel");
@@ -13,14 +14,15 @@ export function buildNative(cwd: string) {
     return resolve(target, "debug/examples/motion_source");
 }
 
-export function runNative(binary: string, id: string) {
-    const s = sources[id];
+export function runNative(binary: string, id: string, s: RideSource = sources[id], edits?: readonly string[]) {
     const { position, rotation, speed, distance } = s.initial;
     const source = [
-        [word(s.length), word(s.rate), ...constants(s.constants), ...[...position, ...rotation, speed, distance].map(word)].join(" "),
+        [word(s.length), word(s.rate), ...constants(s.constants), ...[...position, ...rotation, speed, distance].map(word),
+            ...(edits ? [s.spacing === undefined ? "default" : word(s.spacing)] : [])].join(" "),
         ...s.intents.map(({ shape, energy }) => [shape.kind, ...(shape.kind === "rates" ? shape.omega :
             shape.kind === "geometry" ? shape.radiansPerMeter : [shape.normal, shape.lateral, shape.roll]).map(word),
             energy.kind, ...(energy.kind === "driven" ? [energy.target, energy.accel].map(word) : [])].join(" ")),
+        ...(edits ? ["edits", ...edits] : []),
     ].join("\n");
     const result = Bun.spawnSync([binary], { stdin: Buffer.from(source) });
     assert.equal(result.exitCode, 0, `native ${id}: ${result.stderr}`);

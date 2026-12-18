@@ -5,7 +5,7 @@
 #[cfg(all(target_arch = "wasm32", not(feature = "motion")))]
 mod wasm;
 
-#[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "motion"))]
 pub mod spatial;
 #[cfg(all(target_arch = "wasm32", not(feature = "motion")))]
 mod spatial;
@@ -19,10 +19,10 @@ pub mod placement;
 #[cfg(feature = "policy-test")]
 mod placement_oracle;
 
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 pub mod execution;
 
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 pub mod path_execution;
 
 #[cfg(feature = "policy-test")]
