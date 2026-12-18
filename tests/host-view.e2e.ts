@@ -2,7 +2,6 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
@@ -23,6 +22,9 @@ function solveError(target: string) {
 
 test.use({ headless: true, trace: "off" });
 
+// Darwin's per-user TMPDIR can exceed sockaddr_un's limit after canonicalization.
+const socketDir = () => mkdtemp("/tmp/kex-view-");
+
 for (const isolated of [false, true]) test(`host view follows apply, undo and playback (${isolated ? "isolated" : "unisolated"})`, async ({ page, request }) => {
     if (isolated) {
         // Change only the document policy; the host still serves the actual build, session and snapshots.
@@ -33,7 +35,7 @@ for (const isolated of [false, true]) test(`host view follows apply, undo and pl
             } });
         });
     }
-    const dir = await mkdtemp(join(tmpdir(), "kexedit-view-"));
+    const dir = await socketDir();
     const ride = join(dir, "ride.kex");
     const target = join(dir, "ride.sock");
     const remote = (verb: string, ...args: string[]) =>
@@ -214,7 +216,7 @@ for (const isolated of [false, true]) test(`host view follows apply, undo and pl
 });
 
 test("host view retries WASM loading on an unchanged ride", async ({ page }) => {
-    const dir = await mkdtemp(join(tmpdir(), "kexedit-view-retry-"));
+    const dir = await socketDir();
     const ride = join(dir, "ride.kex"), target = join(dir, "ride.sock");
     try {
         await copyFile("src/authoring/first-drop.kex", ride);
@@ -273,7 +275,7 @@ test("host view recovers when the host starts on a ride that fails to solve", as
     page.on("response", response => {
         if (new URL(response.url()).pathname === "/__kexedit/ride" && response.ok()) polls++;
     });
-    const dir = await mkdtemp(join(tmpdir(), "kexedit-view-"));
+    const dir = await socketDir();
     const ride = join(dir, "ride.kex");
     const target = join(dir, "ride.sock");
     const cliRun = (...args: string[]) => execFileSync(cli, args, { encoding: "utf8" });

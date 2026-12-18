@@ -228,11 +228,11 @@ for input in tests/native-launcher.sh src/authoring/rust/tests/live_socket.rs; d
     host_input "$input" native-cli native-macos
 done
 host_input src/authoring/rust/src/bin/kexedit/live.rs 'native-cli native-presentation' 'native-macos presentation-macos'
-host_input src/authoring/rust/src/bin/kexedit/directory.rs 'native-cli native-presentation' native-macos
-for input in src/authoring/rust/src/bin/kexedit/file_edit.rs src/authoring/rust/src/bin/kexedit/main.rs \
-    src/authoring/rust/src/bin/kexedit/inspect.rs src/authoring/rust/src/bin/kexedit/offset.rs; do
-    host_input "$input" 'native-cli native-presentation' 'native-macos native-windows'
+host_input src/authoring/rust/src/bin/kexedit/directory.rs 'native-cli native-presentation' 'native-macos presentation-macos'
+for module in file_edit main offset; do
+    host_input "src/authoring/rust/src/bin/kexedit/$module.rs" 'native-cli native-presentation' 'native-macos native-windows presentation-macos'
 done
+host_input src/authoring/rust/src/bin/kexedit/inspect.rs 'native-cli native-presentation' 'native-macos native-windows'
 host_input src/authoring/rust/tests/windows_file.rs '' native-windows
 cli_only=$previous
 host_input scripts/test-named.sh '' 'native-macos native-windows'
@@ -317,6 +317,7 @@ host_input tests/ride-fixture.ts browser "$presentation_hosts"
 host_input playwright.config.ts browser "$presentation_hosts"
 host_input tests/headless-device.ts 'application gpu browser' "$presentation_hosts"
 host_input tests/headless-device.test.ts application ''
+host_input tests/check-host-browser.sh '' "$presentation_hosts"
 host_input tests/host-view.e2e.ts browser presentation-macos
 host_input src/authoring/capture.gpu.test.ts 'application gpu' presentation-macos
 host_input tests/capture-device-companion.ts gpu presentation-macos

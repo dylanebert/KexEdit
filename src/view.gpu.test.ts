@@ -16,13 +16,27 @@ import { readRide } from "./ride";
 import { createTransport } from "./transport";
 
 import { sampledFixture } from "./testing/sampled-ride";
+import { requireHostAdapter } from "../tests/headless-device";
 
 let app: App;
 let pathHandle: number;
 let carHandles: number[];
 beforeAll(async () => {
     app = await openGpuApp({ plugins: [editorWorld(() => sampledFixture(RIDE_INTENTS))] });
-    console.info("KexEdit Dawn adapter", app.world.gpu.adapter);
+    const { adapter, device } = app.world.gpu;
+    console.info("KexEdit Dawn adapter", adapter);
+    if (process.env.KEXEDIT_CAPTURE_ADAPTER) {
+        const info = device.adapterInfo;
+        const identity = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(" ");
+        const limits = { maxBindGroups: device.limits.maxBindGroups,
+            maxStorageBuffersPerShaderStage: device.limits.maxStorageBuffersPerShaderStage };
+        console.info("KexEdit Dawn rendering device", { identity, features: [...device.features], limits });
+        expect(adapter).toBeDefined();
+        requireHostAdapter(process.env.KEXEDIT_CAPTURE_ADAPTER, { ...adapter!, identity });
+        expect(device.features.has("indirect-first-instance")).toBe(true);
+        expect(limits.maxBindGroups).toBeGreaterThanOrEqual(4);
+        expect(limits.maxStorageBuffersPerShaderStage).toBeGreaterThanOrEqual(8);
+    }
     const scene = app.world.resource(EditorScene);
     const transport = createTransport();
     transport.bind(app.world);

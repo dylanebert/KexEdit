@@ -136,7 +136,12 @@ case "${1:-}" in
                     build_native
                     bun tests/native-host-view.ts "$binary"
                     if [[ $tiers != *' gpu '* ]]; then capture_checks src/authoring/capture.gpu.test.ts; fi
-                    if [[ $tiers != *' browser '* ]]; then browser_checks tests/host-view.e2e.ts; fi ;;
+                    if [[ $tiers != *' browser '* ]]; then
+                        if [[ -n ${KEXEDIT_BROWSER_ADAPTER:-} ]]; then
+                            browser_checks tests/editor.e2e.ts --grep 'built first drop renders on the granted device and accepts input @host-editor$'
+                        fi
+                        browser_checks tests/host-view.e2e.ts
+                    fi ;;
                 focus) bun test --path-ignore-patterns '**/*.gpu.test.ts' src/trajectory src/path oracle/rust-core tests/driven-policy tests/resolved-march ;;
                 application)
                     bun check

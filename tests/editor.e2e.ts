@@ -71,9 +71,7 @@ test("startup has no ride until a saved ride is opened", async ({ page }) => {
     await expect(play).toBeEnabled();
 });
 
-test("built first drop renders on the granted device and accepts input", { tag: "@host-editor" }, async ({ page, browser }, testInfo) => {
-    const errors = watchErrors(page);
-    await start(page);
+async function checkRenderingDevice(page: Page, browserVersion: string) {
     const grant = await page.evaluate(() => {
         const { adapter, device } = window.kexeditSubject!.app!.world.gpu;
         const info = device.adapterInfo as (GPUAdapterInfo & { backend?: string }) | undefined;
@@ -83,7 +81,7 @@ test("built first drop renders on the granted device and accepts input", { tag: 
             maxStorageBuffersPerShaderStage: device.limits.maxStorageBuffersPerShaderStage,
         }, backend: info?.backend ?? "not exposed" };
     });
-    console.info("KexEdit Chromium rendering device", browser.version(), JSON.stringify(grant));
+    console.info("KexEdit Chromium rendering device", browserVersion, JSON.stringify(grant));
     expect(grant.adapter).toBeDefined();
     if (process.env.KEXEDIT_BROWSER_ADAPTER) {
         const expected = process.env.KEXEDIT_BROWSER_ADAPTER;
@@ -93,7 +91,12 @@ test("built first drop renders on the granted device and accepts input", { tag: 
     expect(grant.features).toContain("indirect-first-instance");
     expect(grant.limits.maxBindGroups).toBeGreaterThanOrEqual(4);
     expect(grant.limits.maxStorageBuffersPerShaderStage).toBeGreaterThanOrEqual(8);
+}
 
+test("built first drop renders on the granted device and accepts input", { tag: "@host-editor" }, async ({ page, browser }, testInfo) => {
+    const errors = watchErrors(page);
+    await start(page);
+    await checkRenderingDevice(page, browser.version());
     const pathPixels = async (name: string) => {
         const { data } = PNG.sync.read(await page.locator("canvas").screenshot({ path: testInfo.outputPath(`${name}.png`) }));
         let count = 0;
@@ -137,9 +140,10 @@ for (const mode of ["missing adapter", "rejected device"] as const) test(`built 
     expect(await page.evaluate(() => window.kexeditSubject!.app)).toBeUndefined();
 });
 
-test("the shipped reference ABI still runs in Chromium independently of the editor", { tag: "@shipped-kernel" }, async ({ page }) => {
+test("the shipped reference ABI still runs in Chromium independently of the editor", { tag: "@shipped-kernel" }, async ({ page, browser }) => {
     const errors = watchErrors(page);
     await start(page);
+    if (process.env.KEXEDIT_BROWSER_ADAPTER) await checkRenderingDevice(page, browser.version());
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
     const boundary = await page.evaluate(({ base64, maximum }) => {
         const memory = new WebAssembly.Memory({ initial: 128, maximum, shared: true });

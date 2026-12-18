@@ -101,6 +101,8 @@ jobs:
           GPU: ${{ contains(env.PLAN, '|gpu|') }}
           BROWSER: ${{ contains(env.PLAN, '|browser|') }}
           BROWSER_SMOKE: ${{ contains(env.PLAN, '|browser-smoke|') }}
+          KEXEDIT_BROWSER_ADAPTER: swiftshader
+          KEXEDIT_CAPTURE_ADAPTER: llvmpipe
         run: |
           tiers=()
           if [[ $NATIVE_CLI == true ]]; then tiers+=(native-cli); fi
@@ -159,13 +161,15 @@ jobs:
         if: contains(env.PLAN, '|presentation-macos|')
         env:
           KEXEDIT_CAPTURE_ADAPTER: paravirtual
-        run: time -p bun test src/authoring/capture.gpu.test.ts -t 'capture shows the tick-zero train'
+        run: |
+          time -p bun test src/authoring/capture.gpu.test.ts -t '^opening capture fits all four cars on a 1\.86 m solved straight$'
+          time -p bun test src/authoring/capture.gpu.test.ts -t '^capture shows the tick-zero train, crest and trough without editing or changing solve$'
       - name: Chromium built editor and Unix host follow
         if: ${{ !cancelled() && steps.mac-browser.outcome == 'success' }}
         env:
           KEXEDIT_BROWSER_PREBUILT: '1'
           KEXEDIT_BROWSER_ADAPTER: paravirtual
-        run: time -p bunx playwright test --workers=1 tests/editor.e2e.ts tests/host-view.e2e.ts --grep '@host-editor|host view follows apply, undo and playback \(unisolated\)'
+        run: time -p bash tests/check-host-browser.sh macos
       - uses: actions/upload-artifact@v6
         if: failure() && contains(env.PLAN, '|presentation-macos|')
         with:
@@ -210,7 +214,7 @@ jobs:
         env:
           KEXEDIT_BROWSER_PREBUILT: '1'
           KEXEDIT_BROWSER_ADAPTER: warp
-        run: time -p bunx playwright test --workers=1 tests/editor.e2e.ts --grep @host-editor
+        run: time -p bash tests/check-host-browser.sh windows
       - uses: actions/upload-artifact@v6
         if: failure() && contains(env.PLAN, '|presentation-windows|')
         with:

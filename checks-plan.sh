@@ -6,7 +6,7 @@ select_checks() {
         if [[ $hosted == true ]]; then
             case "$path" in
                 index.html|vite.config.ts|package.json|bun.lock|.bun-version|playwright.config.ts|\
-                tests/editor.e2e.ts|tests/ride-fixture.ts|tests/headless-device.ts|\
+                tests/editor.e2e.ts|tests/ride-fixture.ts|tests/headless-device.ts|tests/check-host-browser.sh|\
                 scripts/build-view-wasm.sh|src/authoring/view-*.ts|\
                 src/authoring/rust/Cargo.*|src/authoring/rust/src/bin/kexedit_view.rs|\
                 src/authoring/first-drop.kex|src/*.svelte|src/*.css|\
@@ -18,7 +18,9 @@ select_checks() {
                 tests/capture-device-companion.ts|src/authoring/capture*.ts|src/authoring/host-view*.ts|\
                 src/authoring/preload.ts|src/authoring/presentation-companion.ts|\
                 src/authoring/rust/src/bin/kexedit/capture.rs|src/authoring/rust/src/bin/kexedit/live.rs|\
-                src/authoring/rust/src/bin/kexedit/viewer.rs|src/authoring/rust/src/bin/kexedit/presentation.rs)
+                src/authoring/rust/src/bin/kexedit/viewer.rs|src/authoring/rust/src/bin/kexedit/presentation.rs|\
+                src/authoring/rust/src/bin/kexedit/directory.rs|src/authoring/rust/src/bin/kexedit/file_edit.rs|\
+                src/authoring/rust/src/bin/kexedit/main.rs|src/authoring/rust/src/bin/kexedit/offset.rs)
                     mac_presentation=presentation-macos ;;
             esac
             case "$path" in
@@ -140,6 +142,7 @@ select_checks() {
             tests/headless-device.test.ts) application=application ;;
             tests/headless-device.ts) application=application; gpu=gpu; browser=browser ;;
             tests/capture-device-companion.ts) gpu=gpu ;;
+            tests/check-host-browser.sh) ;; # Hosted browser entry point only
             tests/*.e2e.ts|tests/ride-fixture.ts|playwright.config.ts) browser=browser ;;
             src/authoring/first-drop.kex)
                 benchmark=benchmark; application=application; gpu=gpu; browser=browser ;;
