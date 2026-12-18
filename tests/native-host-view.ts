@@ -4,6 +4,7 @@ import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, 
 import { createConnection } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { hostViewExchange, hostViewOffsetHeader, hostViewRide } from "../src/authoring/host-view-route";
+import { parseObserve } from "../scripts/native-inspection";
 
 const [native] = Bun.argv.slice(2);
 assert(native && isAbsolute(native), "pass the absolute path to the native CLI");
@@ -107,8 +108,15 @@ try {
         assert.equal(response.headers.get(hostViewOffsetHeader), "-1");
         assert.equal(response.headers.get("cache-control"), "no-store");
         assert.equal(await response.text(), initial);
-        assert.equal(remote("observe", "14", "--json"), run("observe", ride, "14", "--offset", "-1", "--json"));
-        assert.equal(remote("observe", "14", "--offset", "0", "--json"), run("observe", ride, "14", "--json"));
+        const defaultOffset = remote("observe", "14");
+        assert.equal(defaultOffset, run("observe", ride, "14", "--offset", "-1"));
+        assert.equal(parseObserve(defaultOffset).offsetMeters, -1);
+        assert.equal(parseObserve(defaultOffset).observation, null);
+        const override = remote("observe", "14", "--offset", "-0");
+        assert.equal(override, run("observe", ride, "14", "--offset", "-0"));
+        const observed = parseObserve(override);
+        assert.equal(observed.offsetMeters, -0);
+        assert.notEqual(observed.observation, null);
         remote("apply", '[{"p":["length"],"od":650,"oi":651}]');
         const edited = remote("get");
         assert.notEqual(edited, initial);

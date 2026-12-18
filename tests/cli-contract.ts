@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import expected from "./cli-contract-results.json";
+import { parseObserve, parseSample, parseSolve } from "../scripts/native-inspection";
 
 const [mode, ...options] = Bun.argv.slice(2);
 const probe = options[0] === "--probe";
@@ -38,8 +39,7 @@ const solve = (location: string[]) => ["solve", ...location];
 const sampleAt325 = (location: string[]) => ["sample", ...location, "325"];
 const observeAt325 = (location: string[]) => ["observe", ...location, "325"];
 const editFile = "edit.json", inverseFile = "inverse.json";
-const jsonArgs = (args: string[]) => [...args, "--json"];
-const sample = JSON.parse(cliExample(jsonArgs(sampleAt325(file))));
+
 const edit = lookup(["cat", editFile]).trimEnd();
 const inverse = JSON.parse(lookup(["cat", inverseFile]));
 const completeText = cliExample(solve(file));
@@ -47,7 +47,6 @@ const completeText = cliExample(solve(file));
 const original = readFileSync(join(root, "src/authoring/first-drop.kex"), "utf8");
 const cwd = mkdtempSync(join(tmpdir(), "kex-cli-"));
 const socket = join(cwd, target[1]);
-const hostLock = join(cwd, "live.kex.kexedit-lock");
 const fileLock = join(cwd, "drop.kex.kexedit-lock");
 let host: ReturnType<typeof Bun.spawn> | undefined;
 let hostLogs: Promise<string[]> | undefined;
@@ -71,20 +70,27 @@ function text(args: string[], output: string, status = 0) {
     const actual = run(args, status);
     assert.equal(actual.output, output, `${actual.label}: ${status ? "stderr" : "stdout"}`);
 }
-function json(args: string[], value: unknown) {
-    const actual = run(args);
+function inspection(args: string[], value: unknown, transcript?: string) {
+    const { label, output } = run(args);
     try {
-        assert.deepEqual(JSON.parse(actual.output), value);
+        const actual = !native ? JSON.parse(output) : args[0] === "solve" ? parseSolve(output) :
+            args[0] === "sample" ? parseSample(output) : parseObserve(output);
+        assert.deepEqual(actual, native && args[0] === "sample" ? { tick: Number(args.at(-1)), lanes: value } : value);
+        if (native && transcript !== undefined) assert.equal(output, transcript);
+        return output;
     } catch (error) {
-        throw new Error(`${actual.label}: JSON stdout`, { cause: error });
+        throw new Error(`${label}: inspection stdout\n${output}`, { cause: error });
     }
-}
-function readArgs(args: string[]) {
-    return native ? jsonArgs(args) : args;
 }
 function diagnostic(args: string[], status: number, pattern: RegExp) {
     const actual = run(args, status);
     assert.match(actual.output, pattern, `${actual.label}: stderr`);
+}
+
+function rejectsJson(location: string[]) {
+    for (const args of [solve(location), sampleAt325(location), observeAt325(location)]) {
+        text([...args, "--json"], `${args[0]}: unexpected argument '--json'\n`, 1);
+    }
 }
 
 function bytes(file: string, contents: string) {
@@ -92,19 +98,13 @@ function bytes(file: string, contents: string) {
 }
 
 function inspect(location: string[]) {
-    json(readArgs(solve(location)), expected.complete);
-    json(readArgs(sampleAt325(location)), sample);
+    inspection(solve(location), expected.complete, completeText);
+    inspection(sampleAt325(location), expected.sample, cliExample(sampleAt325(file)));
     const { length, endTick, endReason, refusal } = expected.complete;
-    json(readArgs(observeAt325(location)), {
+    inspection(observeAt325(location), {
         length, endTick, endReason, refusal, tick: 325, offsetMeters: 0, observation: expected.observation,
-    });
-    const sampleText = cliExample(sampleAt325(file));
-    const observationText = cliExample(observeAt325(target));
-    if (native) {
-        text(solve(location), completeText);
-        text(sampleAt325(location), sampleText);
-        text(observeAt325(location), observationText);
-    }
+    }, cliExample(observeAt325(target)));
+    if (native && location === target) rejectsJson(location);
 }
 
 function editRide(ride: string, location: string[], live: boolean) {
@@ -127,29 +127,50 @@ function editRide(ride: string, location: string[], live: boolean) {
     const staleText = cliExample(applyFromFile(file));
     text(applyFromFile(location), native ? staleText : 'op 0: stale old value at ["initial","speed"]\n', 1);
     bytes(ride, changed);
-    const refusalText = cliExample(solve(file), { occurrence: 1 });
-    json(readArgs(solve(location)), expected.refused);
-    if (native) text(solve(location), refusalText);
+    inspection(solve(location), expected.refused, cliExample(solve(file), { occurrence: 1 }));
     const { length, endTick, endReason, refusal } = expected.refused;
-    json(readArgs(["observe", ...location, "0"]), {
+    inspection(["observe", ...location, "0"], {
         length, endTick, endReason, refusal, tick: 0, offsetMeters: 0, observation: null,
-    });
+    }, cliExample(["observe", ...file, "0"]));
     const undo = ["undo", ...location, ...(live ? [] : ["--ops-file", inverseFile])];
     assert.equal(cliExample(undo, { redirect: "/dev/null" }), "", "redirected undo displays no stdout");
     text(undo, original);
     bytes(ride, original);
     text(["get", ...location], original);
-    json(readArgs(solve(location)), expected.complete);
-    if (native) text(solve(location), completeText);
+    inspection(solve(location), expected.complete, completeText);
     if (live) {
         diagnostic(undo, 1, /no edit in history|nothing to undo|history is empty/i);
         bytes(ride, original);
     }
 }
 
-async function checkUnixSocket() {
-    writeFileSync(join(cwd, "live.kex"), original);
-    const process = Bun.spawn([...command, "host", "live.kex", ...target], {
+function checkPartial(location: string[]) {
+    // Two flat driven ticks at 1 m/s, then forces requiring at least 5 m/s.
+    // The published distance and position are f32; the station loads are analytic.
+    const refusal = { reason: "unsatisfiable", tick: 2, lane: "forces", quantity: "speed magnitude", need: 5, have: 1 };
+    const solved = { length: 4, endTick: 2, endReason: "unsatisfiable", refusal };
+    const extent = (value: number) => ({ min: { value, tick: 0 }, max: { value, tick: 0 } });
+    const distance = Math.fround(2 * 0.01 * 1);
+    inspection(solve(location), {
+        ...solved, endpoint: { position: [0, 0, -distance], rotation: [0, 0, 0, 1], omega: [0, 0, 0], speed: 1, distance, a: 0 },
+        extremes: { height: extent(0), speed: extent(1), normal: extent(1), lateral: extent(0) },
+    });
+    inspection(["sample", ...location, "0"], {
+        pitch: { quantity: "pitchRadPerSecond", value: 0 },
+        yaw: { quantity: "yawRadPerSecond", value: -0 },
+        roll: { quantity: "rollRadPerSecond", value: 0 },
+        speed: { quantity: "speedMps", value: 1, accelerationLimit: 2 },
+    });
+    inspection(["observe", ...location, "2", "--offset", "-0"], {
+        ...solved, tick: 2, offsetMeters: -0,
+        observation: { lateral: 0, normal: 1, longitudinal: 0, rollRadPerSecond: 0, speedMps: 1 },
+    });
+    inspection(["observe", ...location, "3"], { ...solved, tick: 3, offsetMeters: 0, observation: null });
+}
+
+async function checkUnixSocket(ride: string, check: (location: string[]) => void) {
+    stopped = false;
+    const process = Bun.spawn([...command, "host", ride, ...target], {
         cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe",
     });
     host = process;
@@ -157,9 +178,7 @@ async function checkUnixSocket() {
     const deadline = performance.now() + 3000;
     while (!existsSync(socket) && host.exitCode === null && performance.now() < deadline) await Bun.sleep(10);
     assert(existsSync(socket) && lstatSync(socket).isSocket(), "host did not bind ride.sock");
-    inspect(target);
-    editRide("live.kex", target, true);
-    bytes("drop.kex", original);
+    check(target);
     text(["stop", ...target], "");
     const exit = await Promise.race([host.exited, Bun.sleep(3000).then(() => "timeout")]);
     assert.equal(exit, 0, "host exit after stop");
@@ -167,7 +186,7 @@ async function checkUnixSocket() {
     assert.equal(stdout, "", "headless host stdout");
     if (!native || stderr) assert.equal(stderr, "host listening: ride.sock\n", "headless host stderr");
     assert(!existsSync(socket), "host socket remains after stop");
-    assert(!existsSync(hostLock), "host writer lock remains after stop");
+    assert(!existsSync(join(cwd, `${ride}.kexedit-lock`)), "host writer lock remains after stop");
     stopped = true;
 }
 
@@ -177,25 +196,63 @@ try {
         const output = cliExample(args);
         if (native) text(args, output, status);
     };
-    discovery(["--help"]);
     if (probe) {
-        json(readArgs(sampleAt325(file)), sample);
+        inspection(sampleAt325(file), expected.sample);
+        if (native) rejectsJson(file);
     } else {
+        discovery(["--help"]);
         discovery(["slove"], 1);
-        for (const verb of ["solve", "sample", "apply"]) discovery([verb, "--help"]);
+        for (const verb of ["solve", "sample", "observe", "apply"]) discovery([verb, "--help"]);
+        if (native) rejectsJson(file);
         writeFileSync(join(cwd, editFile), `${edit}\n`);
         inspect(file);
         editRide(file[0], file, false);
         assert(!existsSync(fileLock), "file writer lock remains after undo");
 
         writeFileSync(join(cwd, "bad.kex"), "{");
-        diagnostic(readArgs(["solve", "bad.kex"]), 1, /malformed JSON/i);
+        diagnostic(["solve", "bad.kex"], 1, /malformed JSON/i);
         const broken = JSON.parse(readFileSync(join(root, "src/authoring/straight.ride.json"), "utf8"));
         broken.spans[0].normal.push({ tick: 25, value: -1e308, ease: "hold" });
         writeFileSync(join(cwd, "evaluation-error.ride.json"), JSON.stringify(broken));
-        diagnostic(readArgs(["solve", "evaluation-error.ride.json"]), 2, /normal discriminant/i);
+        diagnostic(["solve", "evaluation-error.ride.json"], 2, /normal discriminant/i);
 
-        if (!filesOnly) await checkUnixSocket();
+        const partial = "partial.kex";
+        const sampleDocument = `{
+            "kex":1,"version":6,"length":4,
+            "initial":{"position":[0,0,0],"rotation":[0,0,0,1],"speed":1},
+            "constants":{"g":9.81,"heartToCom":0,"mass":500,"friction":0,"drag":0},
+            "lanes":{
+                "pitch":[{"start":0,"end":2,"quantity":"pitchRadPerSecond","values":[0,0]},
+                         {"start":2,"end":4,"quantity":"normalG","values":[1,1]}],
+                "yaw":[{"start":0,"end":2,"quantity":"yawRadPerSecond","values":[-0,0]},
+                       {"start":2,"end":4,"quantity":"lateralG","values":[0,0]}],
+                "roll":[{"start":0,"end":4,"quantity":"rollRadPerSecond","values":[0,0,0,0]}],
+                "speed":[{"start":0,"end":4,"quantity":"speedMps","values":[1,1,1,1],"accelerationLimit":2}]
+            }
+        }`;
+        writeFileSync(join(cwd, partial), sampleDocument);
+        checkPartial([partial]);
+        const stalled = JSON.parse(sampleDocument);
+        stalled.initial.speed = 0;
+        stalled.length = 1;
+        for (const lane of ["pitch", "yaw", "roll"]) {
+            stalled.lanes[lane] = [{ start: 0, end: 1, quantity: `${lane}RadPerSecond`, values: [0] }];
+        }
+        stalled.lanes.speed = [{ start: 0, end: 1, quantity: "free" }];
+        writeFileSync(join(cwd, "stalled.kex"), JSON.stringify(stalled));
+        inspection(["solve", "stalled.kex"], {
+            ...expected.refused, length: 1, endReason: "stalled",
+            refusal: { reason: "stalled", tick: 0, lane: "energy", need: 0, have: 0 },
+        });
+        if (!filesOnly) {
+            writeFileSync(join(cwd, "live.kex"), original);
+            await checkUnixSocket("live.kex", location => {
+                inspect(location);
+                editRide("live.kex", location, true);
+                bytes("drop.kex", original);
+            });
+            await checkUnixSocket(partial, checkPartial);
+        }
         const unchecked = examples.filter(entry => !matched.has(entry) &&
             !(filesOnly && entry.command.split(" ").includes("--target")));
         assert.deepEqual(unchecked.map(entry => entry.command), [],
@@ -211,6 +268,6 @@ try {
     rmSync(cwd, { recursive: true, force: true });
     assert(!existsSync(cwd), `temporary session remains: ${cwd}`);
 }
-const cases = probe ? (native ? "help and sample probe" : "sample probe") : filesOnly ? "file cases only (Unix sockets not run)" :
+const cases = probe ? "sample probe" : filesOnly ? "file cases only (Unix sockets not run)" :
     "file and Unix socket cases; host stopped, socket and locks removed";
 console.log(`${mode} (${process.platform}): ${cases}; temporary directory removed`);

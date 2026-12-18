@@ -12,7 +12,7 @@ Session   host     Serve a ride locally
           stop     Stop a live host
           capture  Save a framed view as a PNG
 
-Use --json with solve, sample or observe for full precision.
+solve, sample and observe print full-precision text.
 Run kexedit <command> --help for examples.
 ";
 
@@ -20,22 +20,20 @@ const COMMANDS: &[(&str, &str)] = &[
     ("describe", TOP),
     (
         "solve",
-        "Usage: kexedit solve <ride> [--json]
-       kexedit solve --target <socket> [--json]
+        "Usage: kexedit solve <ride>
+       kexedit solve --target <socket>
 
-Show the solved prefix and extrema. A physical refusal is a result (exit 0).
---json  Include the full endpoint, extrema with ticks, and refusal details.
+Show the verdict, last solved pose and extrema. Physical refusals exit 0.
 
 Example: kexedit solve drop.kex
 ",
     ),
     (
         "sample",
-        "Usage: kexedit sample <ride> <tick> [--json]
-       kexedit sample --target <socket> <tick> [--json]
+        "Usage: kexedit sample <ride> <tick>
+       kexedit sample --target <socket> <tick>
 
-Read all four prescribed lanes without solving. Each tick is 10 ms.
---json  Return the four lanes keyed by name, with quantity and value where set.
+Read the four prescribed lanes without solving. Each tick is 10 ms.
 
 Example: kexedit sample drop.kex 325
 ",
@@ -52,12 +50,11 @@ Example: kexedit apply drop.kex --ops-file edit.json > inverse.json
     ),
     (
         "observe",
-        "Usage: kexedit observe <ride> <tick> [--offset <meters>] [--json]
-       kexedit observe --target <socket> <tick> [--offset <meters>] [--json]
+        "Usage: kexedit observe <ride> <tick> [--offset <meters>]
+       kexedit observe --target <socket> <tick> [--offset <meters>]
 
-Read realized motion at a solved tick. Positive offsets look ahead along the ride.
-Without --offset, use the host's offset or zero for a file.
---json  Include the solve verdict and an observation, or null if unavailable.
+Show the solve verdict and realized motion, if available at the requested tick.
+Positive offsets look ahead. Defaults to the host's offset or zero for a file.
 
 Example: kexedit observe drop.kex 325 --offset 1
 ",

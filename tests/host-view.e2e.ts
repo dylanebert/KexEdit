@@ -6,11 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
+import { parseObserve } from "../scripts/native-inspection";
 
 const native = process.env.KEXEDIT_HOST_VIEW_NATIVE;
 const [cli, ...prefix] = native ? [native] : ["bun", "src/authoring/cli.ts"];
-const words = (...args: string[]) => [...prefix, ...args,
-    ...(native && args[0] === "observe" ? ["--json"] : [])];
+const words = (...args: string[]) => [...prefix, ...args];
 const startView = (dir: string, ride: string, target: string, ...args: string[]) =>
     spawn(cli, words("host", ride, "--target", target, "--view", "--no-open", ...args),
         { cwd: native ? dir : undefined, stdio: ["ignore", "pipe", "inherit"] });
@@ -84,9 +84,23 @@ for (const isolated of [false, true]) test(`host view follows apply, undo and pl
             await observations.click();
             const normal = page.getByRole("img", { name: "Normal, observed" }).locator("path");
             // At -1 m the first covered station is tick 15, not tick 0 or a clamped reading.
-            expect(JSON.parse(remote("observe", "14")).observation).toBeNull();
-            expect(JSON.parse(remote("observe", "15")).observation).not.toBeNull();
+            const observe = (tick: number): { offsetMeters: number; observation: { normal: number } | null } => {
+                const text = remote("observe", String(tick));
+                return native ? parseObserve(text) : JSON.parse(text);
+            };
+            expect(observe(14)).toMatchObject({ offsetMeters: -1, observation: null });
+            expect(observe(15)).toMatchObject({ offsetMeters: -1, observation: { normal: expect.any(Number) } });
             await expect(normal).toHaveAttribute("d", /^M15,.*L650,[^ML]+$/);
+            const points = [...(await normal.getAttribute("d"))!.matchAll(/[ML](\d+),([^ML]+)/g)]
+                .map(([, tick, y]) => [Number(tick), Number(y)] as const);
+            const ordinate = new Map(points);
+            const min = observe(points.find(([, y]) => y === 1)![0]).observation!.normal;
+            const max = observe(points.find(([, y]) => y === 0)![0]).observation!.normal;
+            expect(max).toBeGreaterThan(min);
+            for (const tick of [15, 325, 650]) {
+                const value = observe(tick).observation!.normal;
+                expect(ordinate.get(tick), `Normal plot at tick ${tick}`).toBeCloseTo((max - value) / (max - min), 8);
+            }
             const canvas = (await page.locator("canvas").elementHandle())!;
             // A followed edit belongs to the host; the playhead belongs to the person watching.
             const playhead = page.getByRole("slider", { name: "Timeline playhead" });

@@ -47,7 +47,7 @@ pub fn client(target: &str, action: Live<'_>) -> Reply {
             }
             (words, None, false)
         }
-        Live::Read(read, json) => {
+        Live::Read(read) => {
             let words = match read {
                 Read::Get => vec!["get".into()],
                 Read::Solve => vec!["solve".into()],
@@ -60,7 +60,7 @@ pub fn client(target: &str, action: Live<'_>) -> Reply {
                     words
                 }
             };
-            (words, Some((read, json)), false)
+            (words, Some(read), false)
         }
     };
     let mut socket =
@@ -82,7 +82,7 @@ pub fn client(target: &str, action: Live<'_>) -> Reply {
         serde_json::from_slice(&response).map_err(|_| lost("lost host response"))?;
     if let Some(output) = result["stdout"].as_str() {
         return match presentation {
-            Some((read, json)) => inspect::present(output.into(), read, json),
+            Some(read) => inspect::present(output.into(), read),
             None => Ok(output.into()),
         };
     }
@@ -199,10 +199,7 @@ fn run_request(
             capture::parse(args).ok_or_else(|| input_error("invalid host capture request"))?,
         ),
         ("get" | "sample" | "solve" | "observe", _) => {
-            let (mut read, json) = parse_read(verb, args).map_err(input_error)?;
-            if json {
-                return Err(input_error("invalid host request"));
-            }
+            let mut read = parse_read(verb, args).map_err(input_error)?;
             if let Read::Observe { offset, .. } = &mut read {
                 *offset = offset.or(default_offset);
             }

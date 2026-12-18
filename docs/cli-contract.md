@@ -5,7 +5,7 @@ CLI still uses JSON for inspection. The process check reads these examples;
 changing a prompt or its output changes the contract.
 
 Run from the repository root. The reference mode checks the shipped command's
-JSON operations without expecting the new text or `--json` switches:
+JSON results against the same expected values, without expecting native text:
 
 ```bash
 timeout 30s bun tests/cli-contract.ts reference -- bun "$PWD/src/authoring/cli.ts"
@@ -21,9 +21,9 @@ timeout 30s bun tests/cli-contract.ts native -- /absolute/path/to/kexedit
 Supply an executable and any fixed arguments after `--`, not a shell command.
 The check runs headlessly from a temporary working directory, so use absolute
 paths for executables or arguments that name local files (or an executable on
-`PATH`). Put `--probe` before `--` to check just one JSON sample and, in native
-mode, top-level help. Use `--files` instead to exercise file operations without
-starting a Unix socket host. A file-only pass does not qualify live sessions.
+`PATH`). Put `--probe` before `--` to check one exact sample and, in native
+mode, rejection of `--json`. Use `--files` instead to exercise file operations
+without starting a Unix socket host.
 
 Copy `src/authoring/first-drop.kex` to `drop.kex` and `live.kex` in a scratch
 directory and run the examples there. Start `kexedit host live.kex --target ride.sock`
@@ -33,6 +33,21 @@ in another shell before the first live example. End with
 Help and results go to stdout. An unknown command or refused edit prints a
 stderr diagnostic and exits 1. A physical refusal goes to stdout and exits 0;
 a solve evaluation error goes to stderr and exits 2.
+
+Native inspection prints the same text to a terminal or a pipe, for a file or
+live target. The first line is `Verdict: prescribed` for `sample`, or the solve
+verdict (`complete`, `stalled` or `unsatisfiable`) for `solve` and `observe`.
+Numeric fields use `Field [unit]: number`. Extrema append `at tick N` to the
+value. Numbers round-trip without losing precision or the sign of `-0`; large
+or small numbers may use decimal exponents. Each tick is 10 ms.
+
+The solve endpoint is the last good row, even after a refusal. Rotation is a
+unit quaternion in x, y, z, w order. Omega x, y and z are pitch, yaw and roll
+rates about local +X, +Y and −Z, respectively. Acceleration is signed along
+local forward (−Z), and distance is signed.
+`observe` also reports the requested tick and offset when no station is
+available. `get`, `apply` and `undo` still print JSON. TypeScript readers can
+use [the inspection parser](../scripts/native-inspection.ts).
 
 ```console
 $ kexedit --help
@@ -50,7 +65,7 @@ Session   host     Serve a ride locally
           stop     Stop a live host
           capture  Save a framed view as a PNG
 
-Use --json with solve, sample or observe for full precision.
+solve, sample and observe print full-precision text.
 Run kexedit <command> --help for examples.
 ```
 
@@ -61,49 +76,74 @@ Unknown command 'slove'. Did you mean 'solve'?
 
 ```console
 $ kexedit solve --help
-Usage: kexedit solve <ride> [--json]
-       kexedit solve --target <socket> [--json]
+Usage: kexedit solve <ride>
+       kexedit solve --target <socket>
 
-Show the solved prefix and extrema. A physical refusal is a result (exit 0).
---json  Include the full endpoint, extrema with ticks, and refusal details.
+Show the verdict, last solved pose and extrema. Physical refusals exit 0.
 
 Example: kexedit solve drop.kex
 ```
 
 ```console
 $ kexedit solve drop.kex
-Complete · 650 ticks · 6.50 s · signed distance 159.58 m
-
-                   Min      Max
-Height          -91.76     0.00  m
-Speed             6.70    42.96  m/s
-Normal           -0.52     4.60  g
-Lateral           0.00     0.00  g
+Verdict: complete
+Length [tick]: 650
+End [tick]: 650
+End position x [m]: 0
+End position y [m]: -86.9980239868164
+End position z [m]: -105.8514633178711
+End rotation x [1]: 0.19884876906871796
+End rotation y [1]: 0
+End rotation z [1]: 0
+End rotation w [1]: 0.9800301790237427
+End omega x [rad/s]: 0.6182672381401062
+End omega y [rad/s]: 0
+End omega z [rad/s]: 0
+End speed [m/s]: 41.85440444946289
+End distance [m]: 159.58270263671875
+End acceleration [m/s²]: -3.7955503463745117
+Height min [m]: -91.7587890625 at tick 595
+Height max [m]: 0 at tick 0
+Speed min [m/s]: 6.699999809265137 at tick 0
+Speed max [m/s]: 42.95576095581055 at tick 595
+Normal min [g]: -0.5173187853334096 at tick 276
+Normal max [g]: 4.597305746610901 at tick 579
+Lateral min [g]: 0 at tick 0
+Lateral max [g]: 0 at tick 0
 ```
 
 ```console
 $ kexedit sample --help
-Usage: kexedit sample <ride> <tick> [--json]
-       kexedit sample --target <socket> <tick> [--json]
+Usage: kexedit sample <ride> <tick>
+       kexedit sample --target <socket> <tick>
 
-Read all four prescribed lanes without solving. Each tick is 10 ms.
---json  Return the four lanes keyed by name, with quantity and value where set.
+Read the four prescribed lanes without solving. Each tick is 10 ms.
 
 Example: kexedit sample drop.kex 325
 ```
 
 ```console
 $ kexedit sample drop.kex 325
-Prescribed · tick 325 · 3.25 s
-Pitch   Normal     -0.2441 g
-Yaw     Lateral     0.0000 g
-Roll    Roll rate   0.0000 rad/s
-Speed   Free
+Verdict: prescribed
+Tick [tick]: 325
+Pitch: normalG
+Pitch [g]: -0.24410337973945131
+Yaw: lateralG
+Yaw [g]: 0
+Roll: rollRadPerSecond
+Roll [rad/s]: 0
+Speed: free
 ```
 
 ```console
-$ kexedit sample drop.kex 325 --json
-{"pitch":{"quantity":"normalG","value":-0.24410337973945131},"yaw":{"quantity":"lateralG","value":0},"roll":{"quantity":"rollRadPerSecond","value":0},"speed":{"quantity":"free"}}
+$ kexedit observe --help
+Usage: kexedit observe <ride> <tick> [--offset <meters>]
+       kexedit observe --target <socket> <tick> [--offset <meters>]
+
+Show the solve verdict and realized motion, if available at the requested tick.
+Positive offsets look ahead. Defaults to the host's offset or zero for a file.
+
+Example: kexedit observe drop.kex 325 --offset 1
 ```
 
 `observe --offset` takes meters. The native CLI accepts signed decimal values
@@ -114,12 +154,17 @@ overflows.
 
 ```console
 $ kexedit observe --target ride.sock 325
-Realized · tick 325 · 3.25 s
-Normal        -0.2592 g
-Lateral        0.0000 g
-Longitudinal  -0.0002 g
-Roll rate      0.0000 rad/s
-Speed         23.7702 m/s
+Verdict: complete
+Length [tick]: 650
+End [tick]: 650
+Observation: realized
+Tick [tick]: 325
+Offset [m]: 0
+Normal [g]: -0.25922087270271854
+Lateral [g]: 0
+Longitudinal [g]: -0.00021868705852265844
+Roll rate [rad/s]: 0
+Speed [m/s]: 23.770206451416016
 ```
 
 ```console
@@ -154,8 +199,50 @@ Solving now reports a physical refusal (exit 0):
 
 ```console
 $ kexedit solve drop.kex
-Unsatisfiable at tick 0 · 0 of 650 steps solved
-Forces require a speed magnitude of at least 5 m/s. Got 0 m/s.
+Verdict: unsatisfiable
+Length [tick]: 650
+End [tick]: 0
+Refusal [tick]: 0
+Refusal lane: forces
+Refusal quantity: speed magnitude
+Need [m/s]: 5
+Have [m/s]: 0
+End position x [m]: 0
+End position y [m]: 0
+End position z [m]: 0
+End rotation x [1]: 0
+End rotation y [1]: 0
+End rotation z [1]: 0
+End rotation w [1]: 1
+End omega x [rad/s]: 0
+End omega y [rad/s]: 0
+End omega z [rad/s]: 0
+End speed [m/s]: 0
+End distance [m]: 0
+End acceleration [m/s²]: 0
+Height min [m]: 0 at tick 0
+Height max [m]: 0 at tick 0
+Speed min [m/s]: 0 at tick 0
+Speed max [m/s]: 0 at tick 0
+Normal min [g]: 1 at tick 0
+Normal max [g]: 1 at tick 0
+Lateral min [g]: 0 at tick 0
+Lateral max [g]: 0 at tick 0
+```
+
+```console
+$ kexedit observe drop.kex 0
+Verdict: unsatisfiable
+Length [tick]: 650
+End [tick]: 0
+Refusal [tick]: 0
+Refusal lane: forces
+Refusal quantity: speed magnitude
+Need [m/s]: 5
+Have [m/s]: 0
+Observation: unavailable
+Tick [tick]: 0
+Offset [m]: 0
 ```
 
 ```console

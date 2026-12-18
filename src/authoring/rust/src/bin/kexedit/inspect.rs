@@ -105,153 +105,157 @@ fn sample(lanes: [SampledPrescription; 4]) -> String {
 }
 
 // File and socket readers return the same structured data. Only the CLI renders it.
-pub fn present(output: String, read: Read, json: bool) -> Result<String, Failure> {
-    if json || matches!(read, Read::Get) {
+pub fn present(output: String, read: Read) -> Result<String, Failure> {
+    if matches!(read, Read::Get) {
         return Ok(output);
     }
     serde_json::from_str(&output)
         .ok()
         .and_then(|value| match read {
             Read::Sample(tick) => sample_text(&value, tick),
-            Read::Observe { tick, .. } => observation_text(&value, tick),
+            Read::Observe { .. } => observation_text(&value),
             Read::Solve => solve_text(&value),
             Read::Get => unreachable!(),
         })
         .ok_or_else(|| input_error("invalid inspection result"))
 }
 
-fn solve_text(result: &Value) -> Option<String> {
-    let end_tick = result["endTick"].as_u64()?;
-    match result["endReason"].as_str()? {
-        reason @ ("stalled" | "unsatisfiable") => {
-            return refusal_text(
-                reason,
-                end_tick,
-                result["length"].as_u64()?,
-                &result["refusal"],
-            );
-        }
-        "complete" => (),
-        _ => return None,
+fn number(value: &Value) -> Option<String> {
+    // The wire's float parser round-trips f64, including negative zero.
+    let text = value.as_number()?.to_string();
+    Some(match text.strip_suffix(".0") {
+        Some(integer) => integer.to_owned(),
+        None => text,
+    })
+}
+
+fn field(out: &mut String, label: &str, unit: &str, value: &Value) -> Option<()> {
+    writeln!(out, "{label} [{unit}]: {}", number(value)?).unwrap();
+    Some(())
+}
+
+fn verdict(result: &Value) -> Option<String> {
+    let reason = result["endReason"].as_str()?;
+    let mut out = format!("Verdict: {reason}\n");
+    field(&mut out, "Length", "tick", &result["length"])?;
+    field(&mut out, "End", "tick", &result["endTick"])?;
+    let refusal = result.get("refusal")?;
+    if !refusal.is_null() {
+        field(&mut out, "Refusal", "tick", &refusal["tick"])?;
+        let lane = refusal["lane"].as_str()?;
+        writeln!(out, "Refusal lane: {lane}").unwrap();
+        let unit = match lane {
+            "energy" => "m/s",
+            "forces" => {
+                let quantity = refusal["quantity"].as_str()?;
+                writeln!(out, "Refusal quantity: {quantity}").unwrap();
+                match quantity {
+                    "speed magnitude" => "m/s",
+                    "normal discriminant" | "lateral denominator × speed" => "m²/s²",
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        field(&mut out, "Need", unit, &refusal["need"])?;
+        field(&mut out, "Have", unit, &refusal["have"])?;
     }
-    let mut out = format!(
-        "Complete · {end_tick} ticks · {:.2} s · signed distance {:.2} m\n\n                   Min      Max\n",
-        end_tick as f64 / 100.0,
-        result["endpoint"]["distance"].as_f64()?,
-    );
+    Some(out)
+}
+
+fn solve_text(result: &Value) -> Option<String> {
+    let mut out = verdict(result)?;
+    let endpoint = &result["endpoint"];
+    for (key, label, axes, unit) in [
+        ("position", "End position", "xyz", "m"),
+        ("rotation", "End rotation", "xyzw", "1"),
+        ("omega", "End omega", "xyz", "rad/s"),
+    ] {
+        for (i, axis) in axes.chars().enumerate() {
+            field(
+                &mut out,
+                &format!("{label} {axis}"),
+                unit,
+                &endpoint[key][i],
+            )?;
+        }
+    }
+    field(&mut out, "End speed", "m/s", &endpoint["speed"])?;
+    field(&mut out, "End distance", "m", &endpoint["distance"])?;
+    field(&mut out, "End acceleration", "m/s²", &endpoint["a"])?;
     for (key, label, unit) in [
         ("height", "Height", "m"),
         ("speed", "Speed", "m/s"),
         ("normal", "Normal", "g"),
         ("lateral", "Lateral", "g"),
     ] {
-        let bounds = &result["extremes"][key];
-        writeln!(
-            out,
-            "{label:14}{:8.2} {:8.2}  {unit}",
-            zero(bounds["min"]["value"].as_f64()?),
-            zero(bounds["max"]["value"].as_f64()?)
-        )
-        .unwrap();
+        for bound in ["min", "max"] {
+            let point = &result["extremes"][key][bound];
+            writeln!(
+                out,
+                "{label} {bound} [{unit}]: {} at tick {}",
+                number(&point["value"])?,
+                point["tick"].as_u64()?
+            )
+            .unwrap();
+        }
     }
     Some(out)
 }
 
-fn refusal_text(reason: &str, end_tick: u64, length: u64, r: &Value) -> Option<String> {
-    let title = if reason == "stalled" {
-        "Stalled"
-    } else {
-        "Unsatisfiable"
-    };
-    let need = r["need"].as_f64()?;
-    let have = r["have"].as_f64()?;
-    let detail = match r["lane"].as_str()? {
-        "energy" => format!("Free motion could not continue (speed check: {have} m/s)."),
-        "forces" => match r["quantity"].as_str()? {
-            "speed magnitude" => {
-                format!("Forces require a speed magnitude of at least {need} m/s. Got {have} m/s.")
-            }
-            "normal discriminant" => {
-                format!("The normal discriminant must be at least {need}. Got {have}.")
-            }
-            "lateral denominator × speed" => {
-                format!("The lateral denominator × speed must exceed {need}. Got {have}.")
-            }
-            _ => return None,
-        },
-        _ => return None,
-    };
-    Some(format!(
-        "{title} at tick {} · {end_tick} of {length} steps solved\n{detail}\n",
-        r["tick"].as_u64()?
-    ))
-}
-
-fn zero(value: f64) -> f64 {
-    if value == 0.0 { 0.0 } else { value }
-}
-
 fn sample_text(lanes: &Value, tick: i64) -> Option<String> {
-    let mut out = format!("Prescribed · tick {tick} · {:.2} s\n", tick as f64 / 100.0);
-    for (key, name) in [
+    let mut out = format!("Verdict: prescribed\nTick [tick]: {tick}\n");
+    for (key, label) in [
         ("pitch", "Pitch"),
         ("yaw", "Yaw"),
         ("roll", "Roll"),
         ("speed", "Speed"),
     ] {
         let lane = &lanes[key];
-        match lane["quantity"].as_str()? {
-            "free" => writeln!(out, "{name:8}Free").unwrap(),
-            "speedMps" => writeln!(
-                out,
-                "{name:8}Target {:.4} m/s · acceleration limit {:.4} m/s²",
-                lane["value"].as_f64()?,
-                lane["accelerationLimit"].as_f64()?
-            )
-            .unwrap(),
-            quantity => {
-                let (label, unit) = match quantity {
-                    "normalG" => ("Normal", "g"),
-                    "lateralG" => ("Lateral", "g"),
-                    "pitchRadPerSecond" => ("Pitch rate", "rad/s"),
-                    "yawRadPerSecond" => ("Yaw rate", "rad/s"),
-                    "rollRadPerSecond" => ("Roll rate", "rad/s"),
-                    "pitchRadPerMeter" => ("Pitch", "rad/m"),
-                    "yawRadPerMeter" => ("Yaw", "rad/m"),
-                    "rollRadPerMeter" => ("Roll", "rad/m"),
-                    _ => (quantity, ""),
-                };
-                writeln!(
-                    out,
-                    "{name:8}{label:10}{:8.4} {unit}",
-                    zero(lane["value"].as_f64()?)
-                )
-                .unwrap();
-            }
+        let quantity = lane["quantity"].as_str()?;
+        writeln!(out, "{label}: {quantity}").unwrap();
+        let unit = match quantity {
+            "free" => continue,
+            "speedMps" => "m/s",
+            "normalG" | "lateralG" => "g",
+            "pitchRadPerSecond" | "yawRadPerSecond" | "rollRadPerSecond" => "rad/s",
+            "pitchRadPerMeter" | "yawRadPerMeter" | "rollRadPerMeter" => "rad/m",
+            _ => return None,
+        };
+        field(&mut out, label, unit, &lane["value"])?;
+        if quantity == "speedMps" {
+            field(
+                &mut out,
+                "Acceleration limit",
+                "m/s²",
+                &lane["accelerationLimit"],
+            )?;
         }
     }
     Some(out)
 }
 
-fn observation_text(result: &Value, tick: i64) -> Option<String> {
-    let o = result.get("observation")?;
-    if o.is_null() {
-        return Some(format!("Observation unavailable at tick {tick}.\n"));
-    }
-    let offset = result["offsetMeters"].as_f64()?;
-    let mut out = format!("Realized · tick {tick} · {:.2} s", tick as f64 / 100.0);
-    if offset != 0.0 {
-        write!(out, " · offset {offset:+} m").unwrap();
-    }
-    out.push('\n');
-    for (label, key, unit) in [
-        ("Normal", "normal", "g"),
-        ("Lateral", "lateral", "g"),
-        ("Longitudinal", "longitudinal", "g"),
-        ("Roll rate", "rollRadPerSecond", "rad/s"),
-        ("Speed", "speedMps", "m/s"),
-    ] {
-        writeln!(out, "{label:13}{:8.4} {unit}", zero(o[key].as_f64()?)).unwrap();
+fn observation_text(result: &Value) -> Option<String> {
+    let mut out = verdict(result)?;
+    let observation = result.get("observation")?;
+    let availability = if observation.is_null() {
+        "unavailable"
+    } else {
+        "realized"
+    };
+    writeln!(out, "Observation: {availability}").unwrap();
+    field(&mut out, "Tick", "tick", &result["tick"])?;
+    field(&mut out, "Offset", "m", &result["offsetMeters"])?;
+    if !observation.is_null() {
+        for (key, label, unit) in [
+            ("normal", "Normal", "g"),
+            ("lateral", "Lateral", "g"),
+            ("longitudinal", "Longitudinal", "g"),
+            ("rollRadPerSecond", "Roll rate", "rad/s"),
+            ("speedMps", "Speed", "m/s"),
+        ] {
+            field(&mut out, label, unit, &observation[key])?;
+        }
     }
     Some(out)
 }
@@ -261,28 +265,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sample_text_rounds_but_json_retains_precision_and_signed_zero() {
-        use SampledPrescription::{Angular, Free};
-        let value = -0.24410337973945131;
-        let output = sample([
-            Angular {
-                quantity: "normalG",
-                value,
-            },
-            Angular {
-                quantity: "lateralG",
-                value: -0.0,
-            },
-            Free,
-            Free,
-        ]);
-        assert_eq!(
-            present(output.clone(), Read::Sample(325), false).unwrap(),
-            "Prescribed · tick 325 · 3.25 s\nPitch   Normal     -0.2441 g\nYaw     Lateral     0.0000 g\nRoll    Free\nSpeed   Free\n"
-        );
-        let parsed: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(parsed["pitch"]["value"].as_f64(), Some(value));
-        assert!(parsed["yaw"]["value"].as_f64().unwrap().is_sign_negative());
-        assert_eq!(parsed["speed"], json!({"quantity": "free"}));
+    fn finite_wire_numbers_round_trip_in_text() {
+        for (value, expected) in [(-0.0, "-0"), (f64::from_bits(1), "5e-324"), (1.0, "1")] {
+            let wire: Value = serde_json::from_str(&line(json!(value))).unwrap();
+            let text = number(&wire).unwrap();
+            assert_eq!(text, expected);
+            assert_eq!(text.parse::<f64>().unwrap().to_bits(), value.to_bits());
+        }
     }
 }

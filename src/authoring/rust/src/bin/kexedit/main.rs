@@ -43,7 +43,6 @@ enum Command<'a> {
     File {
         path: &'a str,
         read: Read,
-        json: bool,
     },
     #[cfg(unix)]
     Capture {
@@ -68,7 +67,7 @@ enum Command<'a> {
 
 #[derive(Debug, PartialEq)]
 enum Live<'a> {
-    Read(Read, bool),
+    Read(Read),
     #[cfg(unix)]
     Capture(capture::Capture<'a>),
     Apply(Ops<'a>),
@@ -136,10 +135,7 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
             "apply" => Live::Apply(parse_ops(args).ok_or_else(invalid)?),
             #[cfg(unix)]
             "capture" => Live::Capture(capture::parse(args).ok_or_else(invalid)?),
-            "get" | "sample" | "solve" | "observe" => {
-                let (read, json) = parse_read(verb, args)?;
-                Live::Read(read, json)
-            }
+            "get" | "sample" | "solve" | "observe" => Live::Read(parse_read(verb, args)?),
             _ => return Err(invalid()),
         };
         return Ok(Command::Live { target, action });
@@ -166,8 +162,10 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
             capture: capture::parse(args).ok_or_else(invalid)?,
         });
     }
-    let (read, json) = parse_read(verb, args)?;
-    Ok(Command::File { path, read, json })
+    Ok(Command::File {
+        path,
+        read: parse_read(verb, args)?,
+    })
 }
 
 fn parse_ops<'a>(args: &[&'a str]) -> Option<Ops<'a>> {
@@ -180,18 +178,16 @@ fn parse_ops<'a>(args: &[&'a str]) -> Option<Ops<'a>> {
     }
 }
 
-fn parse_read(verb: &str, args: &[&str]) -> Result<(Read, bool), String> {
+fn parse_read(verb: &str, args: &[&str]) -> Result<Read, String> {
     let mut args = args.iter().copied();
     let tick = if matches!(verb, "sample" | "observe") {
         Some(tick(verb, args.next())?)
     } else {
         None
     };
-    let mut json = false;
     let mut offset = None;
     while let Some(arg) = args.next() {
         match arg {
-            "--json" if verb != "get" && !json => json = true,
             "--offset" if verb == "observe" && offset.is_none() => {
                 offset = Some(
                     args.next()
@@ -209,7 +205,7 @@ fn parse_read(verb: &str, args: &[&str]) -> Result<(Read, bool), String> {
         ("observe", Some(tick)) => Read::Observe { tick, offset },
         _ => unreachable!(),
     };
-    Ok((read, json))
+    Ok(read)
 }
 
 type Failure = (u8, String);
@@ -229,9 +225,9 @@ fn run(args: &[&str]) -> Result<String, Failure> {
         Command::Edit { path, edit, ops } => {
             file_edit::commit(path, edit, ops).map_err(input_error)
         }
-        Command::File { path, read, json } => {
+        Command::File { path, read } => {
             let ride = load(Path::new(path)).map_err(input_error)?;
-            inspect::present(inspect::read(&ride, read)?, read, json)
+            inspect::present(inspect::read(&ride, read)?, read)
         }
         #[cfg(unix)]
         Command::Capture { path, capture } => capture::file(path, capture),
@@ -291,10 +287,7 @@ mod tests {
                 &["observe", "missing", "0", "--offset", "1e999"],
                 "finite meters",
             ),
-            (
-                &["solve", "missing", "--json", "--json"],
-                "unexpected argument",
-            ),
+            (&["solve", "missing", "--json"], "unexpected argument"),
             (&["get", "missing", "--json"], "unexpected argument"),
             (
                 &["get", "--target", "ride.sock", "--json"],
@@ -309,18 +302,15 @@ mod tests {
     }
 
     #[test]
-    fn observe_parses_signed_offset_and_json() {
+    fn observe_parses_signed_offset() {
         assert_eq!(
-            parse(&[
-                "observe", "drop.kex", "0325", "--json", "--offset", "-0.125"
-            ]),
+            parse(&["observe", "drop.kex", "0325", "--offset", "-0.125"]),
             Ok(Command::File {
                 path: "drop.kex",
                 read: Read::Observe {
                     tick: 325,
                     offset: Some(-0.125)
                 },
-                json: true
             })
         );
     }
