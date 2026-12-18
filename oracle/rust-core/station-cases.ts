@@ -33,6 +33,8 @@ for (let i = 1; i < helix.header.count; i += 2) {
     for (let j = 0; j < 4; j++) flipped.poses[r + j] *= -1;
 }
 const helixStations = Array.from({ length: 11 }, (_, i) => [i * 3 / 32, (i * 3 / 32 + Math.min((i + 1) * 3 / 32, 1)) / 2]).flat();
+// A quarter chord distinguishes spherical interpolation from normalized linear interpolation.
+helixStations.splice(1, 0, (3 / 32) / 4);
 
 export const stationCases = [
     { id: "short-final", path: straight, directions: [1, 1], stations: [2, 2.125, 2.25] },
