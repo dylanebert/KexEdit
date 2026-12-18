@@ -17,6 +17,8 @@ pub struct Execution {
     initial: Option<State>,
     inputs: Vec<Input>,
     pending: usize,
+    #[cfg(feature = "policy-test")]
+    unpublished: usize,
     end_reason: EndReason,
     end_tick: usize,
     ticks: Vec<Row>,
@@ -33,6 +35,8 @@ impl Execution {
             initial: None,
             inputs: Vec::new(),
             pending: 0,
+            #[cfg(feature = "policy-test")]
+            unpublished: 0,
             end_reason: EndReason::Complete,
             end_tick: 0,
             ticks: Vec::new(),
@@ -42,7 +46,7 @@ impl Execution {
 
     pub fn set_initial(&mut self, state: State) {
         self.initial = Some(state);
-        self.pending = 0;
+        self.invalidate_from(0);
     }
 
     pub fn initial(&self) -> Option<State> {
@@ -116,13 +120,36 @@ impl Execution {
         self.end_tick = self.inputs.len();
         // Tick zero carries row zero as well as tick one. Other rows first appear
         // in their outgoing step's destination tick.
-        self.pending = self.pending.min(if from == 0 { 0 } else { from + 1 });
+        self.invalidate_from(if from == 0 { 0 } else { from + 1 });
         Ok(())
     }
 
-    pub fn restart_chunk(&self) -> usize {
+    fn invalidate_from(&mut self, tick: usize) {
+        self.pending = self.pending.min(tick);
+        #[cfg(feature = "policy-test")]
+        {
+            self.unpublished = self.unpublished.min(tick);
+        }
+    }
+
+    fn restart_for(&self, tick: usize) -> usize {
         // An edit at the boundary's incoming step must restart before the boundary.
-        self.pending.min(self.count()).saturating_sub(1) / self.chunk.get()
+        tick.min(self.count()).saturating_sub(1) / self.chunk.get()
+    }
+
+    pub fn restart_chunk(&self) -> usize {
+        self.restart_for(self.pending)
+    }
+
+    #[cfg(feature = "policy-test")]
+    pub(crate) fn publication_boundary(&self) -> (usize, usize) {
+        let chunk = self.chunk.get();
+        (self.restart_for(self.unpublished) * chunk, chunk)
+    }
+
+    #[cfg(feature = "policy-test")]
+    pub(crate) fn mark_published(&mut self) {
+        self.unpublished = usize::MAX;
     }
 
     /// Packed ticks from the most recent successful march.

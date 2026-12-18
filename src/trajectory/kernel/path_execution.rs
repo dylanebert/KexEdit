@@ -20,6 +20,15 @@ pub struct PathHeader {
     pub length: f64,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct PassResult {
+    pub generation: u64,
+    /// Tick chunk used by this pass's march.
+    pub restart: usize,
+    /// Half-open range of dirty pose chunks, including removed poses.
+    pub dirty: std::ops::Range<usize>,
+}
+
 pub struct PathExecution {
     execution: Execution,
     pose_capacity: usize,
@@ -50,8 +59,8 @@ impl PathExecution {
 
     /// March, sample, then publish. A failed pass may advance the march but does
     /// not change any part of the active publication.
-    pub fn pass(&mut self) -> Result<u64, String> {
-        self.execution.march()?;
+    pub fn pass(&mut self) -> Result<PassResult, String> {
+        let restart = self.execution.march()?;
         let ticks = self.execution.ticks();
         let distance = |i: usize| ticks[i].distance;
         let prepared =
@@ -95,12 +104,24 @@ impl PathExecution {
             distance,
             |_, [x, y, z], [qx, qy, qz, qw]| poses.push([x, y, z, 0.0, qx, qy, qz, qw]),
         );
-        let generation = self.active.as_ref().map_or(1, |path| path.generation + 1);
+        let (boundary, chunk) = self.execution.publication_boundary();
+        let (generation, first, old_count) = self.active.as_ref().map_or((1, 0, 0), |path| {
+            // The packed distances through this boundary are unchanged since publication,
+            // even if a separate march or a failed pass already processed later ticks.
+            let first = (prepared.sigma[boundary] / self.spacing).floor() as usize / chunk;
+            (path.generation + 1, first, path.header.count)
+        });
+        let end = header.count.max(old_count).div_ceil(chunk);
         self.active = Some(PublishedPath {
             generation,
             header,
             poses,
         });
-        Ok(generation)
+        self.execution.mark_published();
+        Ok(PassResult {
+            generation,
+            restart,
+            dirty: first..end,
+        })
     }
 }

@@ -551,7 +551,30 @@ bash oracle/rust-core/check-path-pass-retention.sh # isolated mutant, 5 s
 timeout 20s bash -ec 'cargo test --locked --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test && bun test ./oracle/rust-core/execution.test.ts'
 ```
 
-This checks native publication, not dirty ranges or standalone WASM publication.
+`path-dirty-reference.tsv` captures first publication, edits on either side of
+chunk 1's tick boundary, a repeated pass, shrink and regrowth, a separate march,
+and failure and recovery. Recapture with
+`bun oracle/rust-core/capture-path-dirty.ts /absolute/pin`. The native test
+compares ranges and packed bytes with the capture, checks successful paths
+against a fresh native solve, and compares successive publications pose by pose
+(including removed poses). Run `bash oracle/rust-core/check-path-dirty.sh` first:
+the isolated 5 s mutation omits removed chunks and must identify shrink's first
+uncovered pose (pose 4). Then run the 20 s check above.
+
+Publication discrepancies for release qualification (stage 3):
+
+- After a separate march and after overflow recovery, the pin reports dirty
+  ranges `[3, 4)` and `[2, 4)` respectively, missing changed pose 5 in chunk 1.
+  Rust keeps the actual march restart (3 and 2) but reports `[1, 4)` in both
+  cases, based on the earliest edit since the last successful publication.
+- Two successive infinite packed distances make the travel delta NaN. The pin
+  advances the generation, publishes a NaN count that `path()` cannot read,
+  and reports NaN as the dirty end on the next successful pass. Rust returns
+  `ride resample: invalid distance` and retains the readable generation, header,
+  and bytes. The next success advances from the retained generation and uses
+  its valid count for the dirty end.
+
+These checks cover native publication, not standalone WASM publication.
 
 ## Reusing the cases
 

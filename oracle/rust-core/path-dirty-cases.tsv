@@ -1,0 +1,26 @@
+initial	initial	0.5
+base	set	0,0,0,0,0,0,0,0,0,0,0,0
+first	pass
+incoming-edit	edit	3	0.03125:0.125
+incoming	pass
+outgoing-edit	edit	4	0.03125:0.125
+outgoing	pass
+repeat	pass
+shrink-set	set	0,0
+shrink	pass
+regrow-set	set	0,0,0,0,0,0,0,0,0,0,0,0
+regrow	pass
+separate-edit	edit	4	0.03125:0.125
+separate-march	march
+separate	pass
+pending-edit	edit	4	0.0625:0.25
+overflow-edit	edit	8	4
+overflow	pass
+retained	read
+undo-overflow	edit	8	0
+recovery	pass
+infinite-initial	initial	0.5	1e40
+indeterminate	pass
+indeterminate-read	read
+restore-initial	initial	0.5
+restore	pass
