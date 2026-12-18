@@ -7,6 +7,7 @@ publish = false
 [features]
 motion = ["dep:kexedit-trajectory-kernel"]
 cli = ["motion", "dep:libc", "serde_json/float_roundtrip"]
+view = ["motion", "serde_json/float_roundtrip"]
 
 [dependencies]
 kexedit-trajectory-kernel = { path = "../../trajectory/kernel", features = ["motion"], optional = true }
@@ -19,6 +20,10 @@ libc = { version = "0.2", optional = true }
 [[bin]]
 name = "kexedit"
 required-features = ["cli"]
+
+[[bin]]
+name = "kexedit_view"
+required-features = ["view"]
 
 [[example]]
 name = "saved_ride_release"

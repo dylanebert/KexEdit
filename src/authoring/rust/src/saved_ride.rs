@@ -49,6 +49,19 @@ fn at<T>(regions: &[Region<T>], tick: usize) -> &Region<T> {
 }
 
 impl SavedRide {
+    /// Authored motion schema, independent of the file envelope revision.
+    pub fn version(&self) -> MotionVersion {
+        use MotionVersion::*;
+        match self {
+            Self::Legacy(LegacyRide::V1(_)) => V1,
+            Self::Legacy(LegacyRide::V2(_)) => V2,
+            Self::Legacy(LegacyRide::V3(_)) => V3,
+            Self::Legacy(LegacyRide::V4(_)) => V4,
+            Self::Shaped(_) => V5,
+            Self::Sampled(_) => V6,
+        }
+    }
+
     /// Read pitch, yaw, roll and speed prescriptions in that order, without
     /// resolving the lanes or solving the ride. The tick is in [0, length).
     pub fn sample(&self, tick: i64) -> Result<[SampledPrescription; 4], String> {

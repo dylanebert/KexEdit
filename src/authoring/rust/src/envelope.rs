@@ -7,8 +7,9 @@ pub enum FileRevision {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum MotionVersion {
-    V1,
+    V1 = 1,
     V2,
     V3,
     V4,
