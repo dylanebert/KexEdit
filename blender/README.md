@@ -2,7 +2,7 @@
 
 In **Edit → Preferences → Add-ons**, choose **Install from Disk** from the top-right menu and select `kexedit_path.zip`. Enable **KexEdit Path** if needed. The zip includes the solver; Blender needs no Bun installation.
 
-In the 3D Viewport, press **N**, open the **KexEdit** tab, then **Open KexEdit Ride**. Choose a saved `.kex` and click **Fit Path**. The picker also shows legacy `.ride.json` rides. This centers the path and expands the viewport clipping range if needed without editing the scene camera. Leave **Show Overlays** on. Each Blender unit represents one meter: +Y forward, +Z up. The cream line follows the heart; red ticks point right and green ticks point up in the train's frame.
+In the 3D Viewport, press **N**, open the **KexEdit** tab, then **Open KexEdit Ride**. Choose a saved `.kex` or legacy `.ride.json`. The first nonempty path fits the opening viewport unless it’s in camera view. Later saves preserve your view. Click **Fit Path** to recenter the path or leave camera view without editing the scene camera. Leave **Show Overlays** on. Each Blender unit represents one meter: +Y forward, +Z up. The cream line follows the heart; red ticks point right and green ticks point up in the train's frame.
 
 The panel reports where the solve ended. A stalled or unsatisfiable ride shows only its solved prefix. Save changes to the same file to refresh the overlay. **Clear** stops following the file and removes the overlay from all viewports. No scene objects are created and the path isn't saved in the blend file.
 
@@ -18,7 +18,7 @@ python3 blender/check.py "$dir/kexedit_path"
 BLENDER_USER_RESOURCES="$dir/user" blender -b --factory-startup --python-exit-code 1 -P blender/check.py -- "$dir/kexedit_path.zip"
 ```
 
-These check file updates, the installed extension’s operators and worker shutdown, not drawing. To check the viewport, install the zip, pick `src/authoring/first-drop.kex`, fit the drop, toggle overlays, then clear it.
+These check file updates, the installed extension’s operators and worker shutdown, not drawing. For the viewport check, run `blender/check-viewport.py` in an isolated Blender session with `--enable-event-simulate` and pass the zip, the native `kexedit` binary and a fresh evidence directory after `--`. The check installs the extension, edits a temporary ride and captures the viewport through undo, recovery and clear.
 
 ## Native reader development (Linux x64)
 
