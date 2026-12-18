@@ -1,5 +1,4 @@
 import { type Path, poseAt, rotate, slerp, type Vec3 } from "./path";
-import { TICK_FLOATS, TICK_LANES, type Trajectory } from "../trajectory/trajectory";
 
 /** Sample the solved path by metres, extending either endpoint along its traversal tangent. */
 function sample(path: Path, station: number, directions: readonly [number, number]): ReturnType<typeof poseAt> {
@@ -32,23 +31,4 @@ export function pathOffsetPose(path: Path, station: number, wheelbase: number, o
         (rear.position[1] + front.position[1]) / 2 + y,
         (rear.position[2] + front.position[2]) / 2 + z,
     ], rotation };
-}
-
-/** Match the published path's unsigned arclength, including reversals and a nonzero initial distance. */
-export function stationsAtTicks({ ticks, header }: Pick<Trajectory, "ticks"> & { header: Pick<Trajectory["header"], "count"> }) {
-    const stations = new Float64Array(header.count);
-    let first = 0, last = 0, hasForward = false;
-    for (let i = 1; i < stations.length; i++) {
-        const lane = i * TICK_FLOATS + TICK_LANES.distance;
-        const travel = ticks[lane] - ticks[lane - TICK_FLOATS];
-        stations[i] = stations[i - 1] + Math.abs(travel);
-        if (travel !== 0) {
-            last = Math.sign(travel);
-            if (first === 0) first = last;
-            if (travel > 0) hasForward = true;
-        }
-    }
-    // Flipping offsets mid-ride would jump cars between branches at a curved reversal.
-    const order = first < 0 && !hasForward ? -1 : 1;
-    return { stations, order, directions: [first || 1, last || 1] as const };
 }

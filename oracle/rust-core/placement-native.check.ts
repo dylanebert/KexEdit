@@ -1,3 +1,4 @@
+import { beforeAll, test } from "bun:test";
 import { rotate, type Quat, type Vec3 } from "../../src/path/path";
 import { TICK_FLOATS, TICK_LANES } from "../../src/trajectory/trajectory";
 import { check, compare } from "./compare";
@@ -7,10 +8,14 @@ import { helixAxis, helixPosition } from "./station-cases";
 
 type Pin = { id: string; order: number; stations: number[]; directions: number[];
     poses: { id: string; position: Vec3; rotation: Quat }[] };
-const pins: Pin[] = (await Bun.file(`${import.meta.dir}/placement-reference.jsonl`).text()).trim().split("\n")
-    .map(line => JSON.parse(line));
-const narrow = process.env.KEXEDIT_PLACEMENT_AXLE_ONLY === "1";
-const binary = buildPublicationExample("place_assets", process.env.KEXEDIT_PLACEMENT_NATIVE_BINARY);
+let pins: Pin[];
+let binary: string;
+beforeAll(async () => {
+    const pin = await Bun.file(`${import.meta.dir}/placement-reference.jsonl`).text();
+    pins = pin.trim().split("\n").map(line => JSON.parse(line));
+    check("placement pin", "cases", pins.map(p => p.id), placementCases.map(c => c.id));
+    binary = buildPublicationExample("place_assets", process.env.KEXEDIT_PLACEMENT_NATIVE_BINARY);
+}, 20_000);
 const noise = 2 ** -40;
 const round = 2 ** -25; // Each component of the analytic helix knots has magnitude <= 1.
 const forward = [0, 0, -1] as const;
@@ -20,15 +25,11 @@ function coords(id: string, field: string, actual: Vec3, expected: readonly numb
         compare(id, `${field}.${axis}`, actual[i], { kind: "scalar", value: expected[i], bound });
 }
 
-if (!narrow) check("placement pin", "cases", pins.map(pin => pin.id), placementCases.map(c => c.id));
-let checked = 0;
-for (const c of placementCases) {
-    if (narrow && c.id !== "backing") continue;
+function comparePlacement(c: typeof placementCases[number], queries = c.queries) {
     const { id, path, distances, stations, order, directions, z } = c;
     const { count, spacing, length } = path.header;
     const pin = pins.find(p => p.id === id)!;
-    if (!narrow) check(id, "pin queries", pin.poses.map(p => p.id), c.queries.map(q => q.id));
-    const queries = narrow ? c.queries.filter(q => q.id === "rear-axle") : c.queries;
+    check(id, "pin queries", pin.poses.map(p => p.id), c.queries.map(q => q.id));
     const words = [count, spacing, length, distances.length, TICK_FLOATS, TICK_LANES.distance, queries.length,
         ...path.poses, ...packedTicks(distances), ...queries.flatMap(q => [q.tick, q.center, q.wheelbase, ...q.offset])];
     const result = Bun.spawnSync([binary], { stdin: Buffer.from(words.join(" ")), stderr: "inherit" });
@@ -72,8 +73,18 @@ for (const c of placementCases) {
         const ref = pin.poses.find(p => p.id === query.id)!;
         coords(label, "pin.position", p, ref.position, z ? 0 : noise);
         compare(label, "pin.rotation", q, { kind: "quaternion", value: ref.rotation, bound: z ? 0 : noise, normalize: true });
-        checked++;
     }
 }
-if (narrow) check("backing", "axle probes", checked, 1);
-console.log(`Native placement: ${checked} queries matched the pin and analytic geometry`);
+
+for (const c of placementCases) {
+    if (c.id === "backing") {
+        test("native backing rear axle", () => {
+            const rear = c.queries.filter(q => q.id === "rear-axle");
+            check(c.id, "rear axle probes", rear.length, 1);
+            comparePlacement(c, rear);
+        });
+        test("native placement backing", () => comparePlacement(c, c.queries.filter(q => q.id !== "rear-axle")));
+    } else {
+        test(`native placement ${c.id}`, () => comparePlacement(c));
+    }
+}

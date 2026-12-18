@@ -1,4 +1,6 @@
-import { pathOffsetPose, stationsAtTicks } from "../../src/path/placement";
+// Run only inside the disposable archive prepared by capture-placement.sh.
+import { pathOffsetPose } from "../../src/path/placement";
+import { stationsAtTicks } from "../../src/presentation";
 import { packedTicks, placementCases } from "./placement-cases";
 
 for (const { id, path, distances, queries } of placementCases) {

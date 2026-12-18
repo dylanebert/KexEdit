@@ -589,6 +589,31 @@ The kernel tier selects the release suite explicitly; ordinary `bun test`
 discovery excludes it. This does not qualify the shipped browser WASM or
 integrated editing and rendering.
 
+## Native asset placement
+
+`placement-reference.jsonl` records `stationsAtTicks` and `pathOffsetPose` at
+`bcadf862`. With dependencies installed, replay the capture and compare bytes:
+
+```bash
+(set -o pipefail; bash oracle/rust-core/capture-placement.sh | cmp - oracle/rust-core/placement-reference.jsonl)
+timeout 20s bun test ./oracle/rust-core/placement-native.check.ts
+```
+
+The capture script runs the fixture inputs in a disposable archive of the pin.
+It adds only an export to the archived `stationsAtTicks`; neither function is
+loaded from the candidate. The native suite is opt-in and checks the pin and
+independent geometry. It does not qualify standalone WASM or editor integration.
+
+For the negative control, build `place_assets` in a disposable kernel copy with
+`(0, s * directions[0])` changed to `(0, s)` in `sample_station`. Run the
+filtered test against that executable; the backing rear axle must fail on
+`analytic.position.z` (expected `-0.5`, got `0.5`).
+
+```bash
+KEXEDIT_PLACEMENT_NATIVE_BINARY=/absolute/path/to/mutant/place_assets \
+  timeout 5s bun test ./oracle/rust-core/placement-native.check.ts -t 'backing rear axle'
+```
+
 ## Reusing the cases
 
 `adapter.ts` defaults to `reference.ts`. Set `KEX_ORACLE_ADAPTER` to the absolute path of a Bun-loadable shim and run `bun test oracle/rust-core` to use the same cases and expectations against another target. The shim supplies the calls exported by `reference.ts`; the cases own the inputs, comparison rules and bounds. The CLI callback returns stdout, stderr and exit code. Scene-free calls expose logical packed streams and publication metadata, not native addresses. Exact incremental bytes are compared against a fresh solve **on the same target**, not against the reference's scratch memory. Only the pinned byte-capacity layout and stale append metadata characterizations are reference-only. The wider source suites still test the pin even when the adapter is overridden.
