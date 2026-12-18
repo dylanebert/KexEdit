@@ -14,9 +14,9 @@ Chrome and canvas are not page content: no text selection, tap highlight, drag, 
 
 ## CLI migration
 
-The [executable examples](docs/cli-contract.md) specify the native CLI. `solve`, `sample` and `observe` show concise text by default. Scripts request the complete result with `--json`, whether stdout is a terminal or a pipe. `get`, `apply` and `undo` always print reusable JSON. Use the same result for both presentations and for files and live targets.
+The [executable examples](docs/cli-contract.md) specify the native CLI. `solve`, `sample` and `observe` print one full-precision text result for both people and scripts. Keep the same format for files and live targets, terminals and pipes. `get`, `apply` and `undo` print reusable JSON documents or operations.
 
-The Bun commands below still emit JSON for inspection without `--json`. Run the examples in reference mode to check their behavior and in native mode to check the new presentation too. Switch each script’s arguments when you switch its executable.
+The Bun commands below still print JSON for inspection. Switch each reader’s parser with its executable. Reference mode checks the old behavior; native mode also checks the text contract.
 
 ## Commands
 
