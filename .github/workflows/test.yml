@@ -56,7 +56,7 @@ jobs:
         if: steps.checks.outputs.benchmark == 'true'
         run: bash checks.sh run benchmark
       - name: Rust WASM target
-        if: steps.checks.outputs.kernel == 'true' || steps.checks.outputs.authoring-rust == 'true' || steps.checks.outputs.release-benchmark == 'true' || steps.checks.outputs.view-wasm == 'true' || steps.checks.outputs.gpu == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
+        if: steps.checks.outputs.kernel == 'true' || steps.checks.outputs.authoring-rust == 'true' || steps.checks.outputs.release-benchmark == 'true' || steps.checks.outputs.view-wasm == 'true' || steps.checks.outputs.native-presentation == 'true' || steps.checks.outputs.gpu == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
         run: rustup target add wasm32-unknown-unknown
       - name: Rust release benchmark workloads
         if: steps.checks.outputs.release-benchmark == 'true'
@@ -74,12 +74,6 @@ jobs:
           if [[ $KERNEL == true ]]; then tiers+=(kernel); fi
           if [[ $AUTHORING_RUST == true ]]; then tiers+=(authoring-rust); fi
           bash checks.sh run "${tiers[@]}"
-      - name: Saved-ride view WASM
-        if: steps.checks.outputs.view-wasm == 'true'
-        run: bash checks.sh run view-wasm
-      - name: Native CLI file and Unix socket contracts
-        if: steps.checks.outputs.native-cli == 'true'
-        run: bash checks.sh run native-cli
       - name: Focused trajectory and oracle contracts
         if: steps.checks.outputs.focus == 'true'
         run: bash checks.sh run focus
@@ -87,26 +81,34 @@ jobs:
         if: steps.checks.outputs.application == 'true'
         run: bash checks.sh run application
       - name: Software Vulkan host
-        if: steps.checks.outputs.gpu == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
+        if: steps.checks.outputs.native-presentation == 'true' || steps.checks.outputs.gpu == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers
           icd=$(find /usr/share/vulkan/icd.d -name '*lvp*' -print -quit)
           test -n "$icd"
           echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
-      - name: Headless Dawn draws
-        if: steps.checks.outputs.gpu == 'true'
-        run: bash checks.sh run gpu
-      - if: steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
+      - if: steps.checks.outputs.native-presentation == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
         run: bunx playwright install --with-deps chromium
-      - name: Built page
-        if: steps.checks.outputs.browser == 'true'
-        run: bash checks.sh run browser
-      - name: Focused shared-kernel browser contract
-        if: steps.checks.outputs.browser-smoke == 'true'
-        run: bash checks.sh run browser-smoke
+      - name: Native CLI and headless presentation
+        env:
+          NATIVE_CLI: ${{ steps.checks.outputs.native-cli }}
+          VIEW_WASM: ${{ steps.checks.outputs.view-wasm }}
+          NATIVE_PRESENTATION: ${{ steps.checks.outputs.native-presentation }}
+          GPU: ${{ steps.checks.outputs.gpu }}
+          BROWSER: ${{ steps.checks.outputs.browser }}
+          BROWSER_SMOKE: ${{ steps.checks.outputs.browser-smoke }}
+        run: |
+          tiers=()
+          if [[ $NATIVE_CLI == true ]]; then tiers+=(native-cli); fi
+          if [[ $VIEW_WASM == true ]]; then tiers+=(view-wasm); fi
+          if [[ $NATIVE_PRESENTATION == true ]]; then tiers+=(native-presentation); fi
+          if [[ $GPU == true ]]; then tiers+=(gpu); fi
+          if [[ $BROWSER == true ]]; then tiers+=(browser); fi
+          if [[ $BROWSER_SMOKE == true ]]; then tiers+=(browser-smoke); fi
+          bash checks.sh run "${tiers[@]}"
       - uses: actions/upload-artifact@v6
-        if: failure() && (steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true')
+        if: failure() && (steps.checks.outputs.native-presentation == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true')
         with:
           name: page-failure
           path: test-results

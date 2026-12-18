@@ -8,7 +8,8 @@ export default defineConfig({
     use: { ...BROWSER_CONFIG.use, baseURL: "http://127.0.0.1:4173", viewport: { width: 1280, height: 800 } },
     webServer: {
         ...WEB_SERVER_CONFIG,
-        command: "bun run build && bun run preview --host 127.0.0.1 --port 4173 --strictPort",
+        command: (process.env.KEXEDIT_BROWSER_PREBUILT === "1" ? "" : "bun run build && ") +
+            "bun run preview --host 127.0.0.1 --port 4173 --strictPort",
         url: "http://127.0.0.1:4173",
     },
 });

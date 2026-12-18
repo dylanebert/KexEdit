@@ -1,6 +1,6 @@
 # Sourced by checks.sh; reads NUL-separated changed paths from Git.
 select_checks() {
-    local path benchmark= release_benchmark= kernel= authoring= native_cli= view_wasm= focus= application= gpu= browser= blender_package=
+    local path benchmark= release_benchmark= kernel= authoring= native_cli= native_presentation= view_wasm= focus= application= gpu= browser= blender_package=
     while IFS= read -r -d '' path; do
         # These generator inputs also keep their usual routes below.
         case "$path" in
@@ -24,6 +24,15 @@ select_checks() {
             src/timeline/lanes.ts|src/timeline/observations.ts|src/playback.ts|src/presentation.ts|src/ride.ts|\
             src/rider-view.ts|src/transport.ts|src/view-scene.check.ts|src/world.ts|tests/preload.ts) view_wasm=view-wasm ;;
         esac
+        case "$path" in
+            scripts/build-native-cli.sh|scripts/kexedit-native.sh|tests/native-host-view.ts|\
+            src/authoring/presentation-companion.ts|src/authoring/capture.ts|src/authoring/host-view*.ts|\
+            src/authoring/rust/src/bin/kexedit/main.rs|src/authoring/rust/src/bin/kexedit/live.rs|\
+            src/authoring/rust/src/bin/kexedit/capture.rs|src/authoring/rust/src/bin/kexedit/viewer.rs|\
+            src/authoring/rust/src/bin/kexedit/presentation.rs|src/authoring/rust/src/bin/kexedit/offset.rs|\
+            src/authoring/rust/src/bin/kexedit/directory.rs)
+                native_presentation=native-presentation ;;
+        esac
         # The native candidate links authoring and the motion kernel, not the view ABI.
         case "$path" in
             src/authoring/rust/src/bin/kexedit_view.rs) ;;
@@ -43,7 +52,9 @@ select_checks() {
             blender/README.md|blender/check-viewport.py|blender/export.ts|blender/extension/*|blender/build.sh|\
             blender/native.py|blender/check.py|blender/check-native.py|scripts/package-release.sh) ;;
             src/authoring/rust/src/bin/kexedit/*|src/authoring/rust/tests/live_socket.rs|\
-            docs/cli-contract.md|tests/cli-contract.ts|tests/cli-contract-results.json) native_cli=native-cli ;;
+            docs/cli-contract.md|tests/cli-contract.ts|tests/cli-contract-results.json|scripts/native-inspection.ts|\
+            scripts/build-native-cli.sh|scripts/kexedit-native.sh|tests/native-launcher.sh) native_cli=native-cli ;;
+            tests/native-host-view.ts|src/authoring/presentation-companion.ts) ;;
             checks-plan.sh|tests/check-selection.sh) ;; # contracts are scheduled by checks.sh
             README.md|docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md|\
             oracle/rust-core/*.md|tests/driven-policy/README.md|tests/resolved-march/README.md) ;;
@@ -94,5 +105,5 @@ select_checks() {
             *) printf '%s\n' "$all"; return ;;
         esac
     done
-    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli $view_wasm ${application:-$focus} $gpu $browser $blender_package"
+    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli $view_wasm ${application:-$focus} $native_presentation $gpu $browser $blender_package"
 }

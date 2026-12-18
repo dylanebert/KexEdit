@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-all='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application gpu browser blender-package'
+all='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application native-presentation gpu browser blender-package'
 authoring_targets=(./oracle/rust-core/{edit,envelope,legacy-document,v5,v6}-targets.check.ts)
 saved_ride_targets=(./oracle/rust-core/saved-ride.check.ts)
 
@@ -32,6 +32,36 @@ case "${1:-}" in
         mode=$1
         shift
         saved_ride_pending=1
+        native_built=0
+        view_built=0
+        manifest=src/authoring/rust/Cargo.toml
+        native=$PWD/scripts/kexedit-native.sh
+        binary=$PWD/src/authoring/rust/target/release/kexedit
+        build_native() {
+            if (( !native_built )); then
+                bash scripts/build-native-cli.sh
+                native_built=1
+            fi
+        }
+        build_view() {
+            if (( !view_built )); then
+                bun run build:view
+                view_built=1
+            fi
+        }
+        capture_checks() {
+            build_native
+            build_view
+            KEXEDIT_NATIVE_CAPTURE_TEST="$native" bun test "$@"
+        }
+        browser_checks() {
+            build_native
+            build_view
+            bunx --no-install vite build
+            KEXEDIT_HOST_VIEW_NATIVE="$native" KEXEDIT_BROWSER_PREBUILT=1 \
+                bunx playwright test --workers=1 "$@"
+        }
+        tiers=" $* "
         for tier in "$@"; do
             if [[ $mode == run-local && $tier == blender-package && $(uname -s):$(uname -m) != Linux:x86_64 ]]; then
                 echo 'Deferred blender-package: runs in Linux x64 hosted CI (test and release).' >&2
@@ -62,26 +92,27 @@ case "${1:-}" in
                     cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
                     bun test --timeout 10000 "${authoring_targets[@]}" ;;
                 native-cli)
-                    manifest=src/authoring/rust/Cargo.toml
-                    target=${CARGO_TARGET_DIR:-$PWD/src/authoring/rust/target}
-                    cargo test --locked --manifest-path "$manifest" --target-dir "$target" --features cli --bin kexedit
-                    cargo test --locked --manifest-path "$manifest" --target-dir "$target" --features cli --test live_socket
-                    cargo build --locked --manifest-path "$manifest" --target-dir "$target" --release --features cli --bin kexedit
-                    bun tests/cli-contract.ts native -- "$(cd "$target" && pwd)/release/kexedit" ;;
+                    cargo test --locked --manifest-path "$manifest" --features cli --bin kexedit --test live_socket
+                    build_native
+                    bash tests/native-launcher.sh
+                    bun tests/cli-contract.ts native -- "$native" ;;
+                native-presentation)
+                    build_native
+                    bun tests/native-host-view.ts "$binary"
+                    if [[ $tiers != *' gpu '* ]]; then capture_checks src/authoring/capture.gpu.test.ts; fi
+                    if [[ $tiers != *' browser '* ]]; then browser_checks tests/host-view.e2e.ts; fi ;;
                 focus) bun test --path-ignore-patterns '**/*.gpu.test.ts' src/trajectory src/path oracle/rust-core tests/driven-policy tests/resolved-march ;;
                 application)
                     bun check
                     bun run typecheck
                     bun run test --path-ignore-patterns '**/*.gpu.test.ts' ;;
                 view-wasm)
-                    bun run build:view
+                    build_view
                     KEXEDIT_VIEW_ARTIFACT=src/authoring/rust/target/wasm32-unknown-unknown/release/kexedit_view.wasm \
                         bun test ./oracle/rust-core/view-wasm.check.ts ./src/view-scene.check.ts ;;
-                gpu)
-                    bun run build:view
-                    bun test .gpu.test.ts ;;
+                gpu) capture_checks .gpu.test.ts ;;
                 browser-smoke) bunx playwright test --workers=1 --grep @shipped-kernel ;;
-                browser) bunx playwright test --workers=1 ;;
+                browser) browser_checks ;;
                 blender-package) (
                     work=$(mktemp -d)
                     trap 'rm -rf "$work"' EXIT

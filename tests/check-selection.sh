@@ -29,7 +29,7 @@ put src/trajectory/kernel.wasm.ts
 put src/authoring/rust/src/lib.rs
 put oracle/rust-core/saved-ride.check.ts
 base=$(commit)
-full='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application gpu browser blender-package'
+full='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application native-presentation gpu browser blender-package'
 expect '' "$base" HEAD
 put checks-plan.sh
 selector=$(commit)
@@ -163,7 +163,7 @@ expect "$full" "$build_driver" "$unknown_kernel"
 
 previous=$unknown_kernel
 for input in docs/cli-contract.md tests/cli-contract.ts tests/cli-contract-results.json \
-    src/authoring/rust/src/bin/kexedit/main.rs src/authoring/rust/tests/live_socket.rs; do
+    scripts/native-inspection.ts src/authoring/rust/src/bin/kexedit/inspect.rs src/authoring/rust/tests/live_socket.rs; do
     put "$input"
     next=$(commit)
     expect 'native-cli' "$previous" "$next"
@@ -218,6 +218,13 @@ for input in blender/extension/__init__.py blender/extension/worker.py blender/n
     view_input "$input" 'blender-package'
 done
 view_input blender/check-viewport.py ''
+view_input scripts/build-native-cli.sh 'native-cli native-presentation'
+view_input scripts/kexedit-native.sh 'native-cli native-presentation'
+view_input src/authoring/rust/src/bin/kexedit/main.rs 'native-cli native-presentation'
+view_input src/authoring/rust/src/bin/kexedit/presentation.rs 'native-cli native-presentation'
+view_input src/authoring/presentation-companion.ts 'native-presentation'
+view_input tests/native-host-view.ts 'native-presentation'
+presentation_only=$previous
 
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
 put scripts/package-release.sh 'echo blender-package-fixture'
@@ -226,7 +233,7 @@ put tests/check-selection.sh 'echo selector-fixture'
 [[ $(bash "$runner" run selection | tail -n 1) == selector-fixture ]]
 commands=$(bash "$runner" run $(bash "$runner" plan "$assets" "$release_bench"))
 [[ $commands == $'\n== release-benchmark ==\nrelease-workload-fixture' ]]
-mkdir bin target
+mkdir bin
 printf '#!/usr/bin/env bash\ncase "$1" in -s) echo "$MODEL_OS" ;; -m) echo "$MODEL_ARCH" ;; *) exit 2 ;; esac\n' > bin/uname
 chmod +x bin/uname
 for host in 'Linux x86_64' 'Linux aarch64' 'Darwin arm64' 'Darwin x86_64'; do
@@ -244,9 +251,12 @@ for host in 'Linux x86_64' 'Linux aarch64' 'Darwin arm64' 'Darwin x86_64'; do
     # Explicit requests and hosted CI use run, never the local filter.
     [[ $("${model[@]}" run blender-package) == $'\n== blender-package ==\nblender-package-fixture' ]]
 done
-export CARGO_TARGET_DIR="$tmp/target"
+put scripts/build-native-cli.sh 'cargo build --locked --manifest-path src/authoring/rust/Cargo.toml --target-dir src/authoring/rust/target --release --features cli --bin kexedit'
+put tests/native-launcher.sh 'echo launcher-control'
 for tool in bun cargo bunx; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "${0##*/}" "$*"\n' > "bin/$tool"
+    printf 'if [[ -n ${KEXEDIT_NATIVE_CAPTURE_TEST:-} ]]; then echo "capture: $KEXEDIT_NATIVE_CAPTURE_TEST"; fi\n' >> "bin/$tool"
+    printf 'if [[ -n ${KEXEDIT_HOST_VIEW_NATIVE:-} ]]; then echo "host-view: $KEXEDIT_HOST_VIEW_NATIVE"; fi\n' >> "bin/$tool"
     chmod +x "bin/$tool"
 done
 plan=$(bash "$runner" plan "$docs" "$kernel")
@@ -278,12 +288,12 @@ for route in "$(bash "$runner" plan "$rename" "$deletion")" \
 done
 for route in "$(bash "$runner" plan "$unknown_kernel" "$cli_only")" "$(bash "$runner" plan)"; do
     commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
-    cargo_args="--locked --manifest-path src/authoring/rust/Cargo.toml --target-dir $CARGO_TARGET_DIR"
+    cargo_args='--locked --manifest-path src/authoring/rust/Cargo.toml'
     for required in \
-        "cargo test $cargo_args --features cli --bin kexedit" \
-        "cargo test $cargo_args --features cli --test live_socket" \
-        "cargo build $cargo_args --release --features cli --bin kexedit" \
-        "bun tests/cli-contract.ts native -- $CARGO_TARGET_DIR/release/kexedit"; do
+        "cargo test $cargo_args --features cli --bin kexedit --test live_socket" \
+        "cargo build $cargo_args --target-dir src/authoring/rust/target --release --features cli --bin kexedit" \
+        'launcher-control' \
+        "bun tests/cli-contract.ts native -- $tmp/scripts/kexedit-native.sh"; do
         if [[ $(grep -Fxc "$required" <<< "$commands") != 1 ]]; then
             printf 'Native CLI route [%s] must run once: %s\n' "$route" "$required" >&2
             exit 1
@@ -300,5 +310,31 @@ for route in "$(bash "$runner" plan "$view_base" "$view_rust")" \
         printf 'View WASM route [%s] must run once: %s\n' "$route" "$check" >&2
         exit 1
     fi
+done
+commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run native-cli)
+if grep -Eq 'build:view|native-host-view|playwright|\.gpu\.test' <<< "$commands"; then
+    printf 'Ordinary native CLI route requires presentation:\n%s\n' "$commands" >&2
+    exit 1
+fi
+for route in "$(bash "$runner" plan "$presentation_only^" "$presentation_only")" "$(bash "$runner" plan)"; do
+    commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
+    if [[ " $route " == *' gpu '* ]]; then
+        capture='bun test .gpu.test.ts'
+        browser='bunx playwright test --workers=1'
+    else
+        capture='bun test src/authoring/capture.gpu.test.ts'
+        browser='bunx playwright test --workers=1 tests/host-view.e2e.ts'
+    fi
+    for required in 'bun run build:view' 'bunx --no-install vite build' \
+        "bun tests/native-host-view.ts $tmp/src/authoring/rust/target/release/kexedit" "$capture" "$browser" \
+        "capture: $tmp/scripts/kexedit-native.sh" "host-view: $tmp/scripts/kexedit-native.sh"; do
+        if [[ $(grep -Fxc "$required" <<< "$commands") != 1 ]]; then
+            printf 'Native presentation route [%s] must run once: %s\n' "$route" "$required" >&2
+            exit 1
+        fi
+    done
+    [[ $(grep -c '^cargo build .*--bin kexedit$' <<< "$commands") == 1 ]]
+    [[ $(grep -c '^bun test .*\.gpu\.test\.ts$' <<< "$commands") == 1 ]]
+    [[ $(grep -c '^bunx playwright test' <<< "$commands") == 1 ]]
 done
 printf 'Check selection passed\n'
