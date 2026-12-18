@@ -12,7 +12,7 @@ for (const line of cases.trimEnd().split("\n")) {
     let result = "ok";
     try {
         switch (op) {
-            case "initial": ride.setInitial({ position: [0, 0, 0], rotation: [0, 0, 0, 1], speed: Number(arg), distance: 0 }); break;
+            case "initial": ride.setInitial({ position: [Number(batch ?? 0), 0, 0], rotation: [0, 0, 0, 1], speed: Number(arg), distance: 0 }); break;
             case "set": ride.setInputs(inputs(arg)); break;
             case "edit": ride.editInputs(Number(arg), inputs(batch)); break;
             case "pass": result = String(ride.pass().generation); break;

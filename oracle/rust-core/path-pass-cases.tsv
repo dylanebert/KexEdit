@@ -9,6 +9,9 @@ first-read	read
 extend-travel	edit	1	0
 overflow	pass
 retained	read
+shift-origin	initial	1	2
+shifted-overflow	pass
+retained-after-shift	read
 restore-fit	edit	1	-1
 recovery	pass
 recovered	read

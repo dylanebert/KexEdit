@@ -154,6 +154,12 @@ mod owned {
         }
     }
 
+    #[derive(Debug)]
+    pub(crate) enum PreparationFailure {
+        Invalid(PrepareError),
+        Overflow(f64),
+    }
+
     /// Prepare from binary32 distances, e.g. by indexing the distance lane of packed ticks.
     /// Only tick scratch is allocated; pose capacity is checked before producing any stations.
     pub fn prepare(
@@ -162,14 +168,27 @@ mod owned {
         spacing: f64,
         pose_capacity: usize,
     ) -> Result<PreparedStations, PrepareError> {
+        prepare_detailed(ticks, distance, spacing, pose_capacity).map_err(|error| match error {
+            PreparationFailure::Invalid(error) => error,
+            PreparationFailure::Overflow(_requested) => PrepareError::PoseCapacity,
+        })
+    }
+
+    pub(crate) fn prepare_detailed(
+        ticks: usize,
+        distance: impl Fn(usize) -> f32,
+        spacing: f64,
+        pose_capacity: usize,
+    ) -> Result<PreparedStations, PreparationFailure> {
+        use PreparationFailure::{Invalid, Overflow};
         if ticks < 2 {
-            return Err(PrepareError::NothingMarched);
+            return Err(Invalid(PrepareError::NothingMarched));
         }
         if u32::try_from(ticks).is_err() {
-            return Err(PrepareError::TickCapacity);
+            return Err(Invalid(PrepareError::TickCapacity));
         }
         if !spacing.is_finite() || spacing <= 0.0 {
-            return Err(PrepareError::InvalidSpacing);
+            return Err(Invalid(PrepareError::InvalidSpacing));
         }
         let mut sigma = vec![0.0; ticks];
         let mut spans = vec![0; ticks - 1];
@@ -177,15 +196,15 @@ mod owned {
         spans.truncate(moving);
         let length = sigma[ticks - 1];
         if !length.is_finite() {
-            return Err(PrepareError::InvalidDistance);
+            return Err(Invalid(PrepareError::InvalidDistance));
         }
         let intervals = (length / spacing).ceil();
         if intervals >= usize::MAX as f64 {
-            return Err(PrepareError::PoseCapacity);
+            return Err(Overflow(intervals + 1.0));
         }
         let count = intervals as usize + 1;
         if count > pose_capacity {
-            return Err(PrepareError::PoseCapacity);
+            return Err(Overflow(count as f64));
         }
         Ok(PreparedStations {
             sigma,
@@ -199,3 +218,5 @@ mod owned {
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
 pub use owned::{prepare, PrepareError, PreparedStations};
+#[cfg(feature = "policy-test")]
+pub(crate) use owned::{prepare_detailed, PreparationFailure};

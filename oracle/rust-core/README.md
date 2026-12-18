@@ -536,6 +536,23 @@ endTick 7; Bun passes the returned packed rows and metadata to `readTrajectory`.
 This qualifies resolved execution, not document resolution, path publication,
 production browser integration or wall-clock speedup.
 
+## Resolved path passes
+
+`path-pass-reference.tsv` captures `createRide` at the inventory pin, including
+unpublished reads, missing initial state and rows, exact fit, one pose over,
+retained publication, recovery and a stationary path. Recapture with
+`bun oracle/rust-core/capture-path-pass.ts /absolute/pin`. The native test reads
+this same sequence and compares diagnostics, generation, headers and packed
+pose bytes. The overflow fixture also checks that the march reached the edited
+endpoint even though publication was rejected.
+
+```bash
+bash oracle/rust-core/check-path-pass-retention.sh # isolated mutant, 5 s
+timeout 20s bash -ec 'cargo test --locked --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test && bun test ./oracle/rust-core/execution.test.ts'
+```
+
+This checks native publication, not dirty ranges or standalone WASM publication.
+
 ## Reusing the cases
 
 `adapter.ts` defaults to `reference.ts`. Set `KEX_ORACLE_ADAPTER` to the absolute path of a Bun-loadable shim and run `bun test oracle/rust-core` to use the same cases and expectations against another target. The shim supplies the calls exported by `reference.ts`; the cases own the inputs, comparison rules and bounds. The CLI callback returns stdout, stderr and exit code. Scene-free calls expose logical packed streams and publication metadata, not native addresses. Exact incremental bytes are compared against a fresh solve **on the same target**, not against the reference's scratch memory. Only the pinned byte-capacity layout and stale append metadata characterizations are reference-only. The wider source suites still test the pin even when the adapter is overridden.
