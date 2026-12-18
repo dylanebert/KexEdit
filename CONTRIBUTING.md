@@ -85,7 +85,7 @@ Run `bun run kexedit capture "$ride" --output "$dir/drop.png"`, or replace `"$ri
 
 To rehearse on GitHub, run the `release` workflow manually on the candidate ref. It runs the same qualification and packaging as a tag push but uploads only a workflow artifact, even when dispatched on a tag. A selective `test` run does not qualify a release.
 
-`bash checks.sh run blender-package` checks the zip, file follower and checksum without launching Blender. It requires Linux x64, Cargo, Python 3, `zip` and `unzip`. On other hosts, local pre-land defers this tier to Ubuntu CI.
+`bash checks.sh run blender-package` checks the zip contents, extension manifest, file follower and checksum without launching Blender. It requires Linux x64, Cargo, Python 3.11 or newer, `zip` and `unzip`. On other hosts, local pre-land defers this tier to Ubuntu CI.
 
 For a local release rehearsal on Linux x64, install the project dependencies and test prerequisites, then run `bash tests/release-mode.sh && bash pre-land.sh --full`. The full run includes `blender-package` and discards its temporary artifacts.
 

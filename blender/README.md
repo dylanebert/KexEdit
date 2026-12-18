@@ -2,7 +2,9 @@
 
 In **Edit → Preferences → Add-ons**, choose **Install from Disk** from the top-right menu and select `kexedit_path.zip`. Enable **KexEdit Path** if needed. The zip includes the solver; Blender needs no Bun installation.
 
-In the 3D Viewport, press **N**, open the **KexEdit** tab, then **Open KexEdit Ride**. Choose a saved `.kex` or legacy `.ride.json`. Blender frames the first nonempty path in that viewport unless you’re looking through a camera. Later saves preserve your view. **Fit Path** recenters the path and exits camera view without moving the camera.
+In the 3D Viewport, press **N**, open the **KexEdit** tab, then **Open KexEdit Ride**. Choose a saved `.kex` or legacy `.ride.json`. Blender frames the first nonempty path unless you’re in camera view or the view is locked to an object or the 3D cursor. Later saves preserve your view.
+
+To recenter the path, clear any object or cursor lock under **View → View Lock**, then click **Fit Path**. This exits camera view without moving the camera.
 
 Leave **Show Overlays** on. Each Blender unit represents one meter: +Y forward, +Z up. The cream line follows the heartline. Zoom in to inspect the train’s frame: red ticks point right and green ticks point up.
 
