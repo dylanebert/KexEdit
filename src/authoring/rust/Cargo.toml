@@ -5,12 +5,15 @@ edition = "2024"
 publish = false
 
 [features]
-motion = ["dep:kexedit-trajectory-kernel"]
+motion = ["dep:kexedit-trajectory-kernel", "dep:libc"]
 
 [dependencies]
 kexedit-trajectory-kernel = { path = "../../trajectory/kernel", features = ["motion"], optional = true }
 ryu-js = "1.0.4"
-serde_json = { version = "1", features = ["raw_value"] }
+serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
 
 [[bin]]
 name = "kexedit"
@@ -19,6 +22,3 @@ required-features = ["motion"]
 [[example]]
 name = "saved_ride_release"
 required-features = ["motion"]
-
-[dev-dependencies]
-serde_json = { version = "1", features = ["float_roundtrip"] }

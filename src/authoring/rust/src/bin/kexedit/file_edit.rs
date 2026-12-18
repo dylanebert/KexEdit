@@ -9,8 +9,7 @@ use std::{
 
 use kexedit_authoring::{
     ComponentRefusal, FileRevision, Json, LaneBatchError, Node, SavedRide, Value,
-    apply_lane_batch_detailed, open_saved_ride, read_edit_ops, save_lane_document,
-    serialize_edit_inverse,
+    apply_lane_batch_detailed, read_edit_ops, save_lane_document, serialize_edit_inverse,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,12 +24,18 @@ pub enum Ops<'a> {
     File(&'a str),
 }
 
-pub fn commit(path: &str, edit: Edit, input: Ops<'_>) -> Result<String, String> {
-    let file = fs::canonicalize(path).map_err(|err| format!("{path}: {err}"))?;
-    let mut lock = OsString::from(file.as_os_str());
-    lock.push(".kexedit-lock");
-    let lock = PathBuf::from(lock);
-    let _lock = PrivateDir::create(lock).map_err(|err| {
+pub struct Writer {
+    file: PathBuf,
+    _lock: PrivateDir,
+}
+
+impl Writer {
+    pub fn open(path: &str) -> Result<Self, String> {
+        let file = fs::canonicalize(path).map_err(|err| format!("{path}: {err}"))?;
+        let mut lock = OsString::from(file.as_os_str());
+        lock.push(".kexedit-lock");
+        let lock = PathBuf::from(lock);
+        let lock = PrivateDir::create(lock).map_err(|err| {
         if err.kind() == io::ErrorKind::AlreadyExists {
             format!("{}: ride is locked by another writer. Stop the host or wait for the edit to finish.", file.display())
         } else {
@@ -38,36 +43,115 @@ pub fn commit(path: &str, edit: Edit, input: Ops<'_>) -> Result<String, String> 
         }
     })?;
 
-    let text = fs::read_to_string(&file).map_err(|err| format!("{path}: {err}"))?;
-    let SavedRide::Shaped(document) =
-        open_saved_ride(&text).map_err(|err| String::from_utf16_lossy(&err))?
-    else {
-        let verb = if edit == Edit::Apply { "apply" } else { "undo" };
-        return Err(format!("{verb} requires a version 5 ride"));
-    };
-    let ops_file;
-    let ops = read_edit_ops(match input {
-        Ops::Inline(text) => text,
-        Ops::File(path) => {
-            ops_file = fs::read_to_string(path).map_err(|err| format!("{path}: {err}"))?;
-            &ops_file
+        Ok(Self { file, _lock: lock })
+    }
+
+    pub fn load(&self) -> Result<SavedRide, String> {
+        super::load(&self.file)
+    }
+}
+
+impl<'a> Ops<'a> {
+    pub fn text(self) -> Result<std::borrow::Cow<'a, str>, String> {
+        match self {
+            Self::Inline(text) => Ok(text.into()),
+            Self::File(path) => fs::read_to_string(path)
+                .map(Into::into)
+                .map_err(|err| format!("{path}: {err}")),
         }
-    })?;
-    let Value::Array(components) = ops.get(ops.root()) else {
-        unreachable!("read_edit_ops requires an array")
-    };
-    let (next, inverse) = apply_lane_batch_detailed(&document, &ops, components)
-        .map_err(|err| refusal(err, &ops, components.len()))?;
-    let bytes = save_lane_document(&next, FileRevision::Stamped);
-    replace(&file, &bytes).map_err(|error| match error {
-        ReplaceError::NotReplaced(err) => format!("{path}: cannot replace ride: {err}\nNo changes written."),
-        #[cfg(unix)]
-        ReplaceError::Replaced(err) => format!("{path}: ride replaced, but could not sync its directory: {err}\nDurability is unconfirmed. Read the ride before taking further action."),
-    })?;
-    Ok(match edit {
-        Edit::Apply => serialize_edit_inverse(&inverse),
-        Edit::Undo => bytes,
-    })
+    }
+}
+
+pub fn commit(path: &str, edit: Edit, input: Ops<'_>) -> Result<String, String> {
+    let mut session = Session::open(path)?;
+    session.edit(edit, Some(input))
+}
+
+pub struct Session {
+    writer: Writer,
+    pub ride: SavedRide,
+    history: Vec<String>,
+}
+
+impl Session {
+    pub fn open(path: &str) -> Result<Self, String> {
+        let writer = Writer::open(path)?;
+        let ride = writer.load()?;
+        Ok(Self {
+            writer,
+            ride,
+            history: Vec::new(),
+        })
+    }
+
+    #[cfg(unix)]
+    pub fn close(mut self) -> Result<(), String> {
+        self.writer._lock.remove().map_err(|err| {
+            format!(
+                "{}: cannot release ride lock: {err}",
+                self.writer.file.display()
+            )
+        })
+    }
+
+    pub fn edit(&mut self, edit: Edit, input: Option<Ops<'_>>) -> Result<String, String> {
+        self.edit_with(edit, input, replace)
+    }
+
+    fn edit_with(
+        &mut self,
+        edit: Edit,
+        input: Option<Ops<'_>>,
+        replace: impl FnOnce(&Path, &str) -> Result<(), ReplaceError>,
+    ) -> Result<String, String> {
+        let SavedRide::Shaped(document) = &self.ride else {
+            let verb = if edit == Edit::Apply { "apply" } else { "undo" };
+            return Err(format!("{verb} requires a version 5 ride"));
+        };
+        let text = match input {
+            Some(input) => input.text()?,
+            None => self
+                .history
+                .last()
+                .ok_or("undo: no edit in history; file undo requires inverse ops")?
+                .as_str()
+                .into(),
+        };
+        let ops = read_edit_ops(&text)?;
+        let Value::Array(components) = ops.get(ops.root()) else {
+            unreachable!("read_edit_ops requires an array")
+        };
+        let (next, inverse) = apply_lane_batch_detailed(document, &ops, components)
+            .map_err(|err| refusal(err, &ops, components.len()))?;
+        let bytes = save_lane_document(&next, FileRevision::Stamped);
+        let path = self.writer.file.display();
+        let durability = match replace(&self.writer.file, &bytes) {
+            Ok(()) => Ok(()),
+            Err(ReplaceError::NotReplaced(err)) => {
+                return Err(format!(
+                    "{path}: cannot replace ride: {err}\nNo changes written."
+                ));
+            }
+            #[cfg(unix)]
+            Err(ReplaceError::Replaced(err)) => Err(format!(
+                "{path}: ride replaced, but could not sync its directory: {err}\nDurability is unconfirmed. Read the ride before taking further action."
+            )),
+        };
+        // Rename changes the visible ride even if directory sync fails.
+        self.ride = SavedRide::Shaped(next);
+        let receipt = match edit {
+            Edit::Apply => {
+                let inverse = serialize_edit_inverse(&inverse);
+                self.history.push(inverse.clone());
+                inverse
+            }
+            Edit::Undo => {
+                self.history.pop();
+                bytes
+            }
+        };
+        durability.map(|()| receipt)
+    }
 }
 
 fn dotted_path(ops: &Json, path: Node) -> Option<String> {
@@ -131,7 +215,7 @@ fn refusal(error: LaneBatchError, ops: &Json, count: usize) -> String {
     }
 }
 
-struct PrivateDir(PathBuf);
+struct PrivateDir(PathBuf, bool);
 
 impl PrivateDir {
     fn create(path: PathBuf) -> io::Result<Self> {
@@ -142,13 +226,21 @@ impl PrivateDir {
             builder.mode(0o700);
         }
         builder.create(&path)?;
-        Ok(Self(path))
+        Ok(Self(path, true))
+    }
+
+    fn remove(&mut self) -> io::Result<()> {
+        if self.1 {
+            fs::remove_dir(&self.0)?;
+            self.1 = false;
+        }
+        Ok(())
     }
 }
 
 impl Drop for PrivateDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir(&self.0);
+        let _ = self.remove();
     }
 }
 
@@ -160,13 +252,27 @@ enum ReplaceError {
 }
 
 fn replace(file: &Path, bytes: &str) -> Result<(), ReplaceError> {
-    let parent = file.parent().expect("canonical file has a parent");
     #[cfg(unix)]
+    return replace_with_sync(file, bytes, fs::File::sync_all);
+    #[cfg(not(unix))]
+    stage_and_rename(
+        file.parent().expect("canonical file has a parent"),
+        file,
+        bytes,
+    )
+    .map_err(ReplaceError::NotReplaced)
+}
+
+#[cfg(unix)]
+fn replace_with_sync(
+    file: &Path,
+    bytes: &str,
+    sync: impl FnOnce(&fs::File) -> io::Result<()>,
+) -> Result<(), ReplaceError> {
+    let parent = file.parent().expect("canonical file has a parent");
     let directory = fs::File::open(parent).map_err(ReplaceError::NotReplaced)?;
     stage_and_rename(parent, file, bytes).map_err(ReplaceError::NotReplaced)?;
-    #[cfg(unix)]
-    directory.sync_all().map_err(ReplaceError::Replaced)?;
-    Ok(())
+    sync(&directory).map_err(ReplaceError::Replaced)
 }
 
 fn stage_and_rename(parent: &Path, file: &Path, bytes: &str) -> io::Result<()> {
@@ -364,6 +470,42 @@ mod tests {
         assert_eq!(fs::read_link(&alias).unwrap(), Path::new("ride.kex"));
         assert_eq!(fs::read_to_string(&ride).unwrap(), RIDE);
         assert_eq!(dir.entries(), ["alias.kex", "ride.kex"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn live_history_follows_rename_even_when_directory_sync_fails() {
+        let dir = Scratch::new("sync");
+        let path = dir.path().join("ride.kex");
+        fs::write(&path, RIDE).unwrap();
+        let mut session = Session::open(path.to_str().unwrap()).unwrap();
+        let fail_sync = |file: &Path, bytes: &str| {
+            replace_with_sync(file, bytes, |_| {
+                Err(io::Error::other("injected sync failure"))
+            })
+        };
+        for (edit, input, expected) in [
+            (
+                Edit::Apply,
+                Some(Ops::Inline(EDIT)),
+                RIDE.replacen("\"speed\": 6.7", "\"speed\": 0", 1),
+            ),
+            (Edit::Undo, None, RIDE.into()),
+        ] {
+            let err = session.edit_with(edit, input, fail_sync).unwrap_err();
+            assert!(err.contains("Durability is unconfirmed"), "{err}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+            assert_eq!(
+                crate::inspect::read(&session.ride, crate::Read::Get).unwrap(),
+                expected
+            );
+        }
+        assert!(
+            session
+                .edit(Edit::Undo, None)
+                .unwrap_err()
+                .contains("no edit in history")
+        );
     }
 
     #[test]

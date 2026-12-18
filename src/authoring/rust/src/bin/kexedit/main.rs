@@ -1,23 +1,26 @@
 mod file_edit;
 mod help;
 mod inspect;
+#[cfg(unix)]
+mod live;
 mod offset;
 
 use std::{
     env, fs,
     io::{self, Write},
+    path::Path,
     process::ExitCode,
 };
 
 use file_edit::{Edit, Ops};
 use kexedit_authoring::open_saved_ride;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Read {
     Get,
     Sample(i64),
     Solve,
-    Observe { tick: i64, offset: f64 },
+    Observe { tick: i64, offset: Option<f64> },
 }
 
 #[derive(Debug, PartialEq)]
@@ -33,6 +36,23 @@ enum Command<'a> {
         edit: Edit,
         ops: Ops<'a>,
     },
+    Host {
+        path: &'a str,
+        target: &'a str,
+    },
+    Live {
+        target: &'a str,
+        action: Live<'a>,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+enum Live<'a> {
+    Read(Read, bool),
+    Apply(Ops<'a>),
+    Undo,
+    Stop,
+    Describe,
 }
 
 fn tick(verb: &str, text: Option<&str>) -> Result<i64, String> {
@@ -51,27 +71,44 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
     if matches!(args, ["--help" | "-h"]) {
         return Ok(Command::Help(usage));
     }
-    if !matches!(
-        verb,
-        "get" | "sample" | "solve" | "observe" | "apply" | "undo"
-    ) {
+    if verb == "capture" {
         return Err(format!("{verb}: not available in this executable"));
     }
-    let Some((&path, args)) = args.split_first() else {
-        return Err(usage.trim_end().into());
-    };
-    if path == "--target" {
-        return Err("Live targets are not available in this executable.".into());
+    let invalid = || usage.trim_end().to_owned();
+    let valid_path = |path: &str| !path.is_empty() && !path.starts_with("--");
+    if verb == "host" {
+        return match args {
+            [path, "--target", target] if valid_path(path) && valid_path(target) => {
+                Ok(Command::Host { path, target })
+            }
+            _ => Err(invalid()),
+        };
     }
-    if path.is_empty() || path.starts_with("--") {
-        return Err(usage.trim_end().into());
+    if let ["--target", target, args @ ..] = args {
+        if !valid_path(target) {
+            return Err(invalid());
+        }
+        let action = match verb {
+            "undo" if args.is_empty() => Live::Undo,
+            "stop" if args.is_empty() => Live::Stop,
+            "describe" if args.is_empty() => Live::Describe,
+            "apply" => Live::Apply(parse_ops(args).ok_or_else(invalid)?),
+            "get" | "sample" | "solve" | "observe" => {
+                let (read, json) = parse_read(verb, args)?;
+                Live::Read(read, json)
+            }
+            _ => return Err(invalid()),
+        };
+        return Ok(Command::Live { target, action });
+    }
+    let Some((&path, args)) = args.split_first() else {
+        return Err(invalid());
+    };
+    if !valid_path(path) || matches!(verb, "stop" | "describe") {
+        return Err(invalid());
     }
     if matches!(verb, "apply" | "undo") {
-        let ops = match args {
-            ["--ops-file", file] if !file.is_empty() && !file.starts_with("--") => Ops::File(file),
-            [text] if !text.starts_with("--") => Ops::Inline(text),
-            _ => return Err(usage.trim_end().into()),
-        };
+        let ops = parse_ops(args).ok_or_else(invalid)?;
         let edit = if verb == "apply" {
             Edit::Apply
         } else {
@@ -79,6 +116,21 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
         };
         return Ok(Command::Edit { path, edit, ops });
     }
+    let (read, json) = parse_read(verb, args)?;
+    Ok(Command::File { path, read, json })
+}
+
+fn parse_ops<'a>(args: &[&'a str]) -> Option<Ops<'a>> {
+    match args {
+        ["--ops-file", file] if !file.is_empty() && !file.starts_with("--") => {
+            Some(Ops::File(file))
+        }
+        [text] if !text.starts_with("--") => Some(Ops::Inline(text)),
+        _ => None,
+    }
+}
+
+fn parse_read(verb: &str, args: &[&str]) -> Result<(Read, bool), String> {
     let mut args = args.iter().copied();
     let tick = if matches!(verb, "sample" | "observe") {
         Some(tick(verb, args.next())?)
@@ -104,19 +156,21 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
         ("get", _) => Read::Get,
         ("solve", _) => Read::Solve,
         ("sample", Some(tick)) => Read::Sample(tick),
-        ("observe", Some(tick)) => Read::Observe {
-            tick,
-            offset: offset.unwrap_or(0.0),
-        },
+        ("observe", Some(tick)) => Read::Observe { tick, offset },
         _ => unreachable!(),
     };
-    Ok(Command::File { path, read, json })
+    Ok((read, json))
 }
 
 type Failure = (u8, String);
 
 fn input_error(message: impl Into<String>) -> Failure {
     (1, message.into())
+}
+
+fn load(path: &Path) -> Result<kexedit_authoring::SavedRide, String> {
+    let text = fs::read_to_string(path).map_err(|err| format!("{}: {err}", path.display()))?;
+    open_saved_ride(&text).map_err(|err| String::from_utf16_lossy(&err))
 }
 
 fn run(args: &[&str]) -> Result<String, Failure> {
@@ -126,11 +180,16 @@ fn run(args: &[&str]) -> Result<String, Failure> {
             file_edit::commit(path, edit, ops).map_err(input_error)
         }
         Command::File { path, read, json } => {
-            let text =
-                fs::read_to_string(path).map_err(|err| input_error(format!("{path}: {err}")))?;
-            let ride = open_saved_ride(&text)
-                .map_err(|err| input_error(String::from_utf16_lossy(&err)))?;
-            inspect::read(&ride, read, json)
+            let ride = load(Path::new(path)).map_err(input_error)?;
+            inspect::present(inspect::read(&ride, read)?, read, json)
+        }
+        #[cfg(unix)]
+        Command::Host { path, target } => live::host(path, target),
+        #[cfg(unix)]
+        Command::Live { target, action } => live::client(target, action),
+        #[cfg(not(unix))]
+        Command::Host { .. } | Command::Live { .. } => {
+            Err(input_error("Live targets require Unix sockets."))
         }
     }
 }
@@ -185,7 +244,11 @@ mod tests {
                 "unexpected argument",
             ),
             (&["get", "missing", "--json"], "unexpected argument"),
-            (&["get", "--target", "ride.sock"], "Live targets"),
+            (
+                &["get", "--target", "ride.sock", "--json"],
+                "unexpected argument",
+            ),
+            (&["undo", "--target", "ride.sock", "[]"], "Usage:"),
         ] {
             let (code, message) = run(args).unwrap_err();
             assert_eq!(code, 1, "{args:?}");
@@ -203,7 +266,7 @@ mod tests {
                 path: "drop.kex",
                 read: Read::Observe {
                     tick: 325,
-                    offset: -0.125
+                    offset: Some(-0.125)
                 },
                 json: true
             })
