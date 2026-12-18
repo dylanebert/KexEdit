@@ -585,8 +585,9 @@ bash oracle/rust-core/check-path-release.sh # isolated retained-byte mutant, 10 
 timeout 60s bun test ./oracle/rust-core/path-targets.check.ts
 ```
 
-The stage also runs through default `bun test` discovery. It does not qualify
-the shipped browser WASM or integrated editing and rendering.
+The kernel tier selects the release suite explicitly; ordinary `bun test`
+discovery excludes it. This does not qualify the shipped browser WASM or
+integrated editing and rendering.
 
 ## Reusing the cases
 
