@@ -64,7 +64,16 @@ pub mod shaped_regions;
 #[cfg(feature = "motion")]
 pub mod shapes;
 
-use libm::{cos, sin, sqrt};
+#[cfg(not(feature = "motion"))]
+use libm::sqrt;
+use libm::{cos, sin};
+
+// Stable libm uses software square root on WASM. The motion core has std,
+// so use the correctly rounded f64.sqrt instruction directly.
+#[cfg(feature = "motion")]
+fn sqrt(x: f64) -> f64 {
+    x.sqrt()
+}
 
 type Vec3 = [f64; 3];
 type Quat = [f64; 4];

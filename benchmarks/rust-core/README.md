@@ -170,3 +170,20 @@ shrink, so the end-of-batch size is the high-water capacity, not live or residen
 bytes. The shipped reference kernel's 256 MiB shared-memory layout ceiling is an
 upper bound, not memory committed by these workloads; reference linear-memory
 usage was not measured.
+
+### Square root in the release march and resample
+
+On the same host and CPU, three alternating `long-direct` process pairs at
+`a183339` gave WASM p50 ranges of 0.568–0.611 ms with the default build and
+0.578–0.606 ms with `RUSTFLAGS='-C target-feature=+simd128'`. SIMD alone did
+not recover the budget. On stable WASM, libm 0.2.16 selects generic software
+`sqrt` without `intrinsics_enabled`. The march takes square roots for angular
+magnitude and quaternion normalization; resampling also normalizes each pose.
+In three more alternating pairs, changing only those roots to `f64::sqrt` in
+`motion` reduced p50 from 0.571–0.578 to 0.345–0.350 ms. Allocation, restart
+and publication were unchanged.
+
+The [five-round run](release-sqrt.jsonl) on 2026-12-17 took 41.7 s. Both
+targets met every budget. Worst WASM p50 / p95 ms and minimum ops/s were
+0.076 / 0.113 / 10599 for short incremental, 0.331 / 0.431 / 2883 for long
+incremental and 0.358 / 0.492 / 2560 for long direct.

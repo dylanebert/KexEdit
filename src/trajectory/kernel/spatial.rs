@@ -1,7 +1,7 @@
 //! Spatial stations and poses from packed trajectory ticks.
 
-use super::{rotate, Quat, Vec3, FORWARD};
-use libm::{acos, sin, sqrt};
+use super::{rotate, sqrt, Quat, Vec3, FORWARD};
+use libm::{acos, sin};
 
 /// A published pose row: position xyz, a reserved zero, then quaternion xyzw.
 #[cfg(any(not(target_arch = "wasm32"), feature = "motion"))]
