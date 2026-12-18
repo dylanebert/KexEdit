@@ -150,6 +150,43 @@ fn writer_alias_and_existing_endpoints_are_protected() {
 }
 
 #[test]
+fn failed_lock_acquisition_under_restrictive_umask_leaves_no_marker() {
+    // Root can open a mode-000 directory and cannot exercise this failure.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let case = Case::new();
+    let result = Command::new("sh")
+        .current_dir(&case.0)
+        .args([
+            "-c",
+            "umask 0777; exec \"$@\"",
+            "sh",
+            env!("CARGO_BIN_EXE_kexedit"),
+            "apply",
+            "ride.kex",
+            EDIT,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&result.stderr);
+    assert!(diagnostic.contains("Permission denied"), "{diagnostic}");
+    assert_eq!(case.bytes(), RIDE);
+    assert!(
+        !case.0.join("ride.kex.kexedit-lock").exists(),
+        "failed acquisition left its lock behind"
+    );
+    let next = case.run(&["apply", "ride.kex", EDIT]);
+    assert!(
+        next.status.success(),
+        "{}",
+        String::from_utf8_lossy(&next.stderr)
+    );
+    assert!(!case.0.join("ride.kex.kexedit-lock").exists());
+}
+
+#[test]
 fn moved_parent_keeps_the_new_host_lock_when_the_old_host_stops() {
     let case = Case::new();
     let rides = case.0.join("rides");

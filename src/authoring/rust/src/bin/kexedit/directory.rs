@@ -2,6 +2,7 @@ use std::{
     ffi::{CStr, CString, OsStr},
     fs::{File, Metadata, OpenOptions},
     io,
+    mem::MaybeUninit,
     os::{
         fd::{AsRawFd, FromRawFd},
         unix::{
@@ -29,6 +30,8 @@ pub fn same_file(a: &Metadata, b: &Metadata) -> bool {
     (a.dev(), a.ino()) == (b.dev(), b.ino())
 }
 
+type Identity = (libc::dev_t, libc::ino_t);
+
 pub struct Directory(File);
 
 impl Directory {
@@ -52,6 +55,38 @@ impl Directory {
         };
         status(fd)?;
         Ok(unsafe { File::from_raw_fd(fd) })
+    }
+
+    fn identity_at(&self, name: &CStr) -> io::Result<Option<Identity>> {
+        let mut stat = MaybeUninit::<libc::stat>::uninit();
+        // Inspect without opening the child: its permissions may forbid opening it.
+        let result = unsafe {
+            libc::fstatat(
+                self.0.as_raw_fd(),
+                name.as_ptr(),
+                stat.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
+        match status(result) {
+            Ok(()) => {
+                let stat = unsafe { stat.assume_init() };
+                Ok(Some((stat.st_dev, stat.st_ino)))
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    fn remove_owned_dir(&self, name: &CStr, identity: Identity) -> io::Result<()> {
+        // Unix has no inode-conditional rmdir. Check the marker in its pinned
+        // parent; cooperating writers cannot replace it while it exists.
+        if self.identity_at(name)? == Some(identity) {
+            status(unsafe {
+                libc::unlinkat(self.0.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR)
+            })?;
+        }
+        Ok(())
     }
 
     pub fn read(&self, name: &CStr) -> io::Result<File> {
@@ -91,52 +126,48 @@ pub struct OwnedDir {
     parent: Arc<Directory>,
     name: CString,
     pub directory: Directory,
-    owned: bool,
+    identity: Option<Identity>,
 }
 
 impl OwnedDir {
     pub fn create(parent: Arc<Directory>, name: CString) -> io::Result<Self> {
         status(unsafe { libc::mkdirat(parent.0.as_raw_fd(), name.as_ptr(), 0o700) })?;
-        let directory = Directory(parent.open_at(&name, libc::O_RDONLY | libc::O_DIRECTORY)?);
-        Ok(Self {
-            parent,
-            name,
-            directory,
-            owned: true,
-        })
+        let changed = || io::Error::other("new directory marker was replaced");
+        let identity = parent.identity_at(&name)?.ok_or_else(changed)?;
+        let pin = || -> io::Result<Directory> {
+            let file = parent.open_at(&name, libc::O_RDONLY | libc::O_DIRECTORY)?;
+            let metadata = file.metadata()?;
+            if (metadata.dev() as libc::dev_t, metadata.ino() as libc::ino_t) != identity {
+                return Err(changed());
+            }
+            Ok(Directory(file))
+        };
+        match pin() {
+            Ok(directory) => Ok(Self {
+                parent,
+                name,
+                directory,
+                identity: Some(identity),
+            }),
+            Err(err) => {
+                parent.remove_owned_dir(&name, identity)?;
+                Err(err)
+            }
+        }
     }
 
     pub fn in_place(&self) -> io::Result<bool> {
-        match self
-            .parent
-            .open_at(&self.name, libc::O_RDONLY | libc::O_DIRECTORY)
-        {
-            Ok(current) => Ok(same_file(&current.metadata()?, &self.directory.metadata()?)),
-            Err(err)
-                if matches!(
-                    err.raw_os_error(),
-                    Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP)
-                ) =>
-            {
-                Ok(false)
-            }
-            Err(err) => Err(err),
-        }
+        let Some(identity) = self.identity else {
+            return Ok(false);
+        };
+        Ok(self.parent.identity_at(&self.name)? == Some(identity))
     }
 
     pub fn remove(&mut self) -> io::Result<()> {
-        // Unix has no inode-conditional rmdir. Check the marker in its pinned
-        // parent; cooperating writers cannot replace it while it exists.
-        if self.owned && self.in_place()? {
-            status(unsafe {
-                libc::unlinkat(
-                    self.parent.0.as_raw_fd(),
-                    self.name.as_ptr(),
-                    libc::AT_REMOVEDIR,
-                )
-            })?;
+        if let Some(identity) = self.identity {
+            self.parent.remove_owned_dir(&self.name, identity)?;
+            self.identity = None;
         }
-        self.owned = false;
         Ok(())
     }
 }
