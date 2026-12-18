@@ -6,7 +6,7 @@ For anyone changing KexEdit, person or agent. Each API's contract is the JSDoc b
 
 KexEdit is a Vite and Svelte app using Shallot as a library. The project owns `index.html` and `vite.config.ts`; `View.svelte` imports the plugins it runs. The view pane owns the one canvas: `View.svelte` starts Shallot when it mounts and disposes the app when it unmounts. There is one canvas, one engine and no iframe.
 
-`src/trajectory/ride.ts` evaluates motion without a scene. `src/ride.ts` attaches results to world entities, `src/playback.ts` advances transport, and `src/world.ts` composes the scene. Car placement and path drawing live in `src/presentation.ts` and `src/path/view.ts`; the UI bridge lives in `src/transport.ts`. Presentation reads motion outputs, never writes them. Tune `DEFAULT_TRAIN_DISPLAY` or pass a `TrainDisplay` as the third argument to `editorWorld` to change the editor's car count, dimensions, gaps, wheelbases or local offsets without changing the saved ride.
+The viewer and headless capture use `src/authoring/view-wasm.ts` to read the Rust solver’s publication from unshared WASM memory. The Bun CLI still uses `src/trajectory/ride.ts` for inspection. `src/ride.ts` attaches results to world entities, `src/playback.ts` advances transport, and `src/world.ts` composes the scene. Car placement and path drawing live in `src/presentation.ts` and `src/path/view.ts`; the UI bridge lives in `src/transport.ts`. Presentation reads motion outputs, never writes them. Tune `DEFAULT_TRAIN_DISPLAY` or pass a `TrainDisplay` as the third argument to `editorWorld` to change the editor's car count, dimensions, gaps, wheelbases or local offsets without changing the saved ride.
 
 `src/path/path.ts` defines the derived spatial artifact. Its frame is Shallot's: right-handed, `-Z` forward, `+Y` up, `+X` right. A rotation is a unit quaternion stored `(x, y, z, w)`; roll is derived, never stored. Strides and WGSL structs come from the typegpu schemas, never typed by hand. Check physics against analytic fixtures or independent integration, not the march's own arithmetic.
 
@@ -19,6 +19,8 @@ The [executable examples](docs/cli-contract.md) specify the native CLI. `solve`,
 The Bun commands below still emit JSON for inspection without `--json`. Run the examples in reference mode to check their behavior and in native mode to check the new presentation too. Switch each script’s arguments when you switch its executable.
 
 ## Commands
+
+Install Cargo and the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`). `dev` and `build` compile the viewer module at startup. Run `bun run build:view` after Rust changes or before direct capture and GPU tests on a fresh checkout.
 
 ```bash
 bun run dev             # vite
@@ -70,12 +72,12 @@ Run `bun run kexedit capture "$ride" --output "$dir/drop.png"`, or replace `"$ri
 
 ## Tests
 
-- `bun run test` runs cheap and GPU checks using Shallot's testing timeouts
+- `bun run test` runs cheap and GPU checks using Shallot's testing timeouts. `bash checks.sh run gpu` builds the viewer module before running just the GPU checks
 - Run cheap checks alone with `bun run test --path-ignore-patterns '**/*.gpu.test.ts'`, or Dawn checks with `bun test src/view.gpu.test.ts src/authoring/capture.gpu.test.ts`; missing adapters fail rather than skip
 - After `bunx playwright install chromium`, `bunx playwright test --workers=1` builds the page and checks stepped presentation, interaction and lifecycle
 - Run `bash pre-land.sh BASE` to check the committed changes since the merge base with the branch you intend to land on. With no argument it uses the configured upstream; with no usable base it runs all tiers.
 - Rust checks need Cargo and `wasm32-unknown-unknown` for the default toolchain. The kernel tier also needs the nightly in `src/trajectory/kernel/nightly` with `rust-src` and the WASM target. It compares the shipped WASM to a release build without regenerating it.
-- `checks.sh` selects the same tiers locally and in CI. Changes confined to `checks-plan.sh` or its tests run the selector contracts. Kernel Rust changes compare the shipped bytes and run native and WASM release oracles, including saved rides. A shipped WASM update also runs the focused trajectory tests and solves a saved ride in the built Chromium page. Changes to trajectory or path code used by the editor run the project typechecks, application and CLI contracts, Dawn, and the full browser interaction suite. The train fixture helper is used only by Bun tests, so its changes run the application tier alone.
+- `checks.sh` selects the same tiers locally and in CI. Changes confined to `checks-plan.sh` or its tests run the selector contracts. Kernel Rust changes compare the shipped bytes and run native and WASM release oracles, including saved rides. The `view-wasm` tier checks the release binding and scene ownership. The browser smoke check for the older shared kernel verifies its ABI separately from opening a ride in the editor. Changes to trajectory or path code used by the editor run the project typechecks, application and CLI contracts, Dawn, and the full browser interaction suite. The train fixture helper is used only by Bun tests, so its changes run the application tier alone.
 
 ## Releases
 
