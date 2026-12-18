@@ -15,6 +15,8 @@ Pin: `bcadf86277e53c6a4e93072bcd96c33810129f5c`. Preserve the document-to-query 
 
 ## Motion and publication
 
+Evaluation pin: `e3636cb0e193e985cece792739cb26a3d96464a0` (Bun 1.4.5). `oracle/rust-core/capture-motion-source.ts` captured `motion-source-reference.jsonl` from `evaluateRide` and the accepted `run().history.inputs` before the Rust port. The capture keeps the authored length, policy header and packed prefix, exact refusal, and each accepted binary64 component separately. The shipped `src/trajectory/kernel.wasm.ts` embeds a module with SHA-256 `a5518b3221278e433773188da9a9d30b5edd7b49c7fe819328e290bb6cc1ec93`.
+
 | Observable and source | Pinned assertions and gaps | Compare |
 |---|---|---|
 | Malformed scene-free `RideSource` (`trajectory/ride.ts:evaluateRide`): reject nonpositive/noninteger length, intent-count mismatch, and nonpositive/nonfinite rate before the policy march. Packed state and constants are checked by `trajectory.ts:readTrajectory` after the policy march; invalid publication inputs may fail later. | `trajectory/evaluate.test.ts` asserts the length/count diagnostic for empty intents with positive length; `trajectory/contract.test.ts` checks malformed headers and lanes directly. Add invalid lengths and rates in isolation, malformed initial state/constants through `evaluateRide`, and a publication-stage failure with an otherwise valid policy prefix. | Exact thrown diagnostic and failure stage; none is a structured physical refusal. |

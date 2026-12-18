@@ -83,6 +83,8 @@ pub struct Publication {
     pub constants: Constants,
     pub verdict: Verdict,
     pub rows: Vec<Row>,
+    /// One full-precision control per accepted tick; no row for the initial state.
+    pub inputs: Vec<Input>,
     end_tick: usize,
 }
 
@@ -252,6 +254,7 @@ pub fn publish(
         return Err(Error::EmptyIntents);
     }
     let mut rows = Vec::new();
+    let mut inputs = Vec::new();
     reserve_row(&mut rows)?;
     rows.push(Row::pack(initial, REST));
     let mut state = initial;
@@ -264,6 +267,13 @@ pub fn publish(
                 }
                 reserve_row(&mut rows)?;
                 rows.push(Row::pack(next, input));
+                inputs.try_reserve(1).map_err(|_| {
+                    Error::Publication(format!(
+                        "ride inputs: cannot allocate space for count {}",
+                        tick + 1
+                    ))
+                })?;
+                inputs.push(input);
                 state = next;
             }
             Err(Stop::Refused(refusal)) => {
@@ -290,6 +300,7 @@ pub fn publish(
         constants,
         verdict,
         rows,
+        inputs,
         end_tick,
     })
 }

@@ -1,13 +1,13 @@
-//! Resolved-input trajectory integration, shared by native Rust and the WASM kernel.
+//! Trajectory integration and optional resolved-intent evaluation.
 
-#![cfg_attr(all(target_arch = "wasm32", not(feature = "policy-test")), no_std)]
+#![cfg_attr(all(target_arch = "wasm32", not(feature = "motion")), no_std)]
 
-#[cfg(all(target_arch = "wasm32", not(feature = "policy-test")))]
+#[cfg(all(target_arch = "wasm32", not(feature = "motion")))]
 mod wasm;
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
 pub mod spatial;
-#[cfg(all(target_arch = "wasm32", not(feature = "policy-test")))]
+#[cfg(all(target_arch = "wasm32", not(feature = "motion")))]
 mod spatial;
 
 #[cfg(feature = "policy-test")]
@@ -31,13 +31,16 @@ mod path_oracle;
 #[cfg(feature = "policy-test")]
 mod execution_oracle;
 
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
+pub mod motion;
+
+#[cfg(feature = "motion")]
 pub mod policy;
 
 #[cfg(feature = "policy-test")]
 mod policy_test;
 
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 pub mod publication;
 
 #[cfg(feature = "policy-test")]
@@ -117,14 +120,14 @@ fn rotate(q: Quat, v: Vec3) -> Vec3 {
     ]
 }
 
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 fn gravity_lift([x, y, z, w]: Quat, g: f64) -> Vec3 {
     rotate([-x, -y, -z, w], [0.0, g, 0.0])
 }
 
 /// Lateral and normal specific force at the heart, in g. Roll about the
 /// forward axis does not accelerate the heart along either transverse axis.
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 fn transverse_load(v: f64, omega: Vec3, lift: Vec3, g: f64) -> [f64; 2] {
     [(-v * omega[1] + lift[0]) / g, (v * omega[0] + lift[1]) / g]
 }

@@ -21,8 +21,13 @@ required-features = ["policy-test"]
 name = "observe_reference"
 required-features = ["policy-test"]
 
+[[example]]
+name = "motion_source"
+required-features = ["motion"]
+
 [features]
-policy-test = ["dep:ryu-js"]
+motion = ["dep:ryu-js"]
+policy-test = ["motion"]
 
 [dependencies]
 libm = "=0.2.16"

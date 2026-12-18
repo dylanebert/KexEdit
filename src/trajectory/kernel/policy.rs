@@ -1,4 +1,4 @@
-//! Default sampled motion policy, not enabled in the production kernel.
+//! Default sampled motion policy, separate from the browser's resolved-input kernel.
 
 use super::{gravity_lift, rotate, step, transverse_load, Input, State, Vec3};
 use core::fmt;
