@@ -21,8 +21,8 @@ timeout 30s bun tests/cli-contract.ts native -- /absolute/path/to/kexedit
 Supply an executable and any fixed arguments after `--`, not a shell command.
 The check runs headlessly from a temporary working directory, so use absolute
 paths for executables or arguments that name local files (or an executable on
-`PATH`). Put `--probe` before `--` to check one exact sample and, in native
-mode, rejection of `--json`. Use `--files` instead to exercise file operations
+`PATH`). Put `--probe` before `--` for the exact sample and boundary controls
+and, in native mode, rejection of `--json`. Use `--files` for file operations
 without starting a Unix socket host.
 
 Copy `src/authoring/first-drop.kex` to `drop.kex` and `live.kex` in a scratch
@@ -35,11 +35,14 @@ stderr diagnostic and exits 1. A physical refusal goes to stdout and exits 0;
 a solve evaluation error goes to stderr and exits 2.
 
 Native inspection prints the same text to a terminal or a pipe, for a file or
-live target. The first line is `Verdict: prescribed` for `sample`, or the solve
-verdict (`complete`, `stalled` or `unsatisfiable`) for `solve` and `observe`.
-`Ticks: end of length` gives the last solved tick and the authored length.
-Extrema give the minimum and maximum with their tick indices (`@N`). Each tick
-is 10 ms. Sample rows give the lane quantity, value and unit, or `free`.
+live target. `sample` starts with the input step number and gives each lane's
+quantity, value and unit, or `free`. It does not solve: step N starts at tick N,
+ends at N+1 (10 ms later), and exists for `0 <= N < length`, even in an unsolved
+tail. V5 shapes are evaluated at the step midpoint.
+
+`solve` and `observe` start with the solve verdict (`complete`, `stalled` or
+`unsatisfiable`). `Ticks: end of length` gives the last solved tick and authored
+length. Extrema give the minimum and maximum with their tick indices (`@N`).
 Numbers round-trip, including `-0`, and may use decimal exponents.
 
 The endpoint is the last good row, even after a refusal. Position and omega
@@ -48,8 +51,12 @@ Omega gives pitch, yaw and roll rates about local +X, +Y and −Z. Acceleration
 is signed along local forward (−Z). For a force refusal, `Need` states the
 required comparison and `Have` reports the rejected value. An energy refusal
 reports the speed check without a direction-independent inequality.
-`observe` also reports the requested tick and offset when no station is
-available. `get`, `apply` and `undo` still print JSON. TypeScript readers can
+`observe` reports the requested boundary and offset even without a reading.
+At zero offset, tick N reads the reference heart's state at the end of the
+incoming step N−1, not step N's prescription. Tick 0 uses the initial state
+and the first step's motion when one was solved; an immediate refusal has no
+reading. The last solved boundary can be read even if there is no next input
+step. `get`, `apply` and `undo` still print JSON. TypeScript readers can
 use [the inspection parser](../scripts/native-inspection.ts).
 
 ```console
@@ -57,8 +64,8 @@ $ kexedit --help
 Usage: kexedit <command> [arguments]
 
 Inspect   solve    Evaluate motion and summarize the ride
-          sample   Read prescribed motion at a tick
-          observe  Read realized motion at a tick
+          sample   Read an authored input step
+          observe  Read realized motion at a time boundary
 
 Document  get      Print the ride as .kex JSON
           apply    Apply edits and print inverse operations
@@ -105,19 +112,20 @@ End acceleration [m/s²]: -3.7955503463745117
 
 ```console
 $ kexedit sample --help
-Usage: kexedit sample <ride> <tick>
-       kexedit sample --target <socket> <tick>
+Usage: kexedit sample <ride> <step>
+       kexedit sample --target <socket> <step>
 
-Read the four prescribed lanes without solving. Each tick is 10 ms.
+Read all four authored lanes without solving, even in an unsolved tail.
+Step N runs from tick N to N+1 (10 ms); 0 <= N < length.
+V5 shapes are evaluated at the step midpoint.
 
-Example: kexedit sample drop.kex 325
+Example: kexedit sample drop.kex 324
 ```
 
 ```console
-$ kexedit sample drop.kex 325
-Verdict: prescribed
-Tick: 325
-Pitch: normalG -0.24410337973945131 g
+$ kexedit sample drop.kex 324
+Input step: 324 (starts at tick 324)
+Pitch: normalG -0.2553604450872734 g
 Yaw: lateralG 0 g
 Roll: rollRadPerSecond 0 rad/s
 Speed: free
@@ -128,13 +136,21 @@ $ kexedit observe --help
 Usage: kexedit observe <ride> <tick> [--offset <meters>]
        kexedit observe --target <socket> <tick> [--offset <meters>]
 
-Show the solve verdict and realized motion, if available at the requested tick.
-Positive offsets look ahead. Defaults to the host's offset or zero for a file.
+Read realized motion at a solved boundary, including the last solved tick.
+At the reference heart (--offset 0), tick N uses the incoming step N-1.
+Tick 0 uses the initial state and first step's motion when one was solved.
 
-Example: kexedit observe drop.kex 325 --offset 1
+--offset selects a station in signed meters from the reference heart
+(positive ahead), not a time shift. Defaults to zero for files or the host's
+offset. Nonzero offsets require forward travel and a covered, moving station.
+
+Example: kexedit observe drop.kex 325
 ```
 
-`observe --offset` takes meters. The native CLI accepts signed decimal values
+Read tick 325 to see the motion arriving from step 324. For the same boundary
+at a displaced station, pass a signed `--offset` in meters, positive ahead.
+A host can set a default offset; pass `--offset 0` to read the reference heart.
+The native CLI accepts signed decimal values
 and unsigned binary, octal or hexadecimal integers (`0b`, `0o`, `0x`). Round
 once to the nearest binary64 value, ties to even. Reject nonfinite results.
 For large integers this can differ from Bun 1.4.5, even on whether a value
@@ -145,7 +161,7 @@ $ kexedit observe --target ride.sock 325
 Verdict: complete
 Ticks: 650 of 650
 Observation: realized
-Tick: 325
+Observation tick: 325
 Offset [m]: 0
 Normal [g]: -0.25922087270271854
 Lateral [g]: 0
@@ -158,8 +174,17 @@ Speed [m/s]: 23.770206451416016
 $ kexedit apply --help
 Usage: kexedit apply <ride> <ops> | kexedit apply --target <socket> <ops>
 
-Edit a v5 ride in place. Save the inverse JSON from stdout to undo a file edit.
+Edit a v5 ride in place and print inverse operations as JSON.
 Use --ops-file <file> instead of inline JSON. A live host keeps its own history.
+
+Ops are a nonempty JSON list of json0 operations on the ride, not the file revision.
+Each op has a path "p" of member names and list indices, and one change:
+  "od" + "oi" replace a member; "oi" adds an absent member; "od" removes one.
+  "li" inserts a list item at an index; "ld" removes one.
+A mismatched "od" or "ld" refuses the whole edit.
+
+Shapes: bezier takes params [c1, c2], absolute cubic controls in the transition's units;
+linear, smoothstep, sineInOut, quadIn, quadOut, smootherstep take params null.
 
 Example: kexedit apply drop.kex --ops-file edit.json > inverse.json
 ```
@@ -215,7 +240,7 @@ Refusal quantity: speed magnitude
 Need [m/s]: >= 5
 Have [m/s]: 0
 Observation: unavailable
-Tick: 0
+Observation tick: 0
 Offset [m]: 0
 ```
 

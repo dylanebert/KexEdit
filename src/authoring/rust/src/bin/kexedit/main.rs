@@ -73,19 +73,21 @@ enum Live<'a> {
     Apply(Ops<'a>),
     Undo,
     Stop,
-    Describe,
 }
 
 fn tick(verb: &str, text: Option<&str>) -> Result<i64, String> {
     text.filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|s| s.parse().ok())
         .filter(|&tick| tick <= 9_007_199_254_740_991)
-        .ok_or_else(|| format!("{verb} tick: expected a nonnegative integer"))
+        .ok_or_else(|| {
+            let operand = if verb == "sample" { "step" } else { "tick" };
+            format!("{verb} {operand}: expected a nonnegative integer")
+        })
 }
 
 fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
     let (verb, args) = match args {
-        [] | ["--help" | "-h" | "describe"] => return Ok(Command::Help(help::TOP)),
+        [] | ["--help" | "-h"] => return Ok(Command::Help(help::TOP)),
         [verb, args @ ..] => (*verb, args),
     };
     let usage = help::command(verb).ok_or_else(|| help::unknown(verb))?;
@@ -131,7 +133,6 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
         let action = match verb {
             "undo" if args.is_empty() => Live::Undo,
             "stop" if args.is_empty() => Live::Stop,
-            "describe" if args.is_empty() => Live::Describe,
             "apply" => Live::Apply(parse_ops(args).ok_or_else(invalid)?),
             #[cfg(unix)]
             "capture" => Live::Capture(capture::parse(args).ok_or_else(invalid)?),
@@ -143,7 +144,7 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
     let Some((&path, args)) = args.split_first() else {
         return Err(invalid());
     };
-    if !valid_path(path) || matches!(verb, "stop" | "describe") {
+    if !valid_path(path) || verb == "stop" {
         return Err(invalid());
     }
     if matches!(verb, "apply" | "undo") {
@@ -271,8 +272,8 @@ mod tests {
     #[test]
     fn malformed_operands_are_input_errors_before_opening_the_file() {
         for (args, diagnostic) in [
-            (&["sample", "missing", "-1"][..], "sample tick"),
-            (&["sample", "missing", "1e2"], "sample tick"),
+            (&["sample", "missing", "-1"][..], "sample step"),
+            (&["sample", "missing", "1e2"], "sample step"),
             (&["observe", "missing", "9007199254740992"], "observe tick"),
             (&["observe", "missing", "0", "--offset"], "finite meters"),
             (

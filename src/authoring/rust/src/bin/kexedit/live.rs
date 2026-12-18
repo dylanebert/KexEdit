@@ -35,7 +35,6 @@ pub fn client(target: &str, action: Live<'_>) -> Reply {
         ),
         Live::Undo => (vec!["undo".into()], None, true),
         Live::Stop => (vec!["stop".into()], None, false),
-        Live::Describe => (vec!["describe".into()], None, false),
         Live::Capture(request) => {
             let mut words = vec![
                 "capture".into(),

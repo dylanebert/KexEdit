@@ -1,6 +1,6 @@
 {
   "sample": {
-    "pitch": {"quantity": "normalG", "value": -0.24410337973945131},
+    "pitch": {"quantity": "normalG", "value": -0.2553604450872734},
     "yaw": {"quantity": "lateralG", "value": 0},
     "roll": {"quantity": "rollRadPerSecond", "value": 0},
     "speed": {"quantity": "free"}

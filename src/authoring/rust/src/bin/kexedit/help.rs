@@ -1,8 +1,8 @@
 pub const TOP: &str = "Usage: kexedit <command> [arguments]
 
 Inspect   solve    Evaluate motion and summarize the ride
-          sample   Read prescribed motion at a tick
-          observe  Read realized motion at a tick
+          sample   Read an authored input step
+          observe  Read realized motion at a time boundary
 
 Document  get      Print the ride as .kex JSON
           apply    Apply edits and print inverse operations
@@ -17,7 +17,6 @@ Run kexedit <command> --help for examples.
 ";
 
 const COMMANDS: &[(&str, &str)] = &[
-    ("describe", TOP),
     (
         "solve",
         "Usage: kexedit solve <ride>
@@ -30,20 +29,31 @@ Example: kexedit solve drop.kex
     ),
     (
         "sample",
-        "Usage: kexedit sample <ride> <tick>
-       kexedit sample --target <socket> <tick>
+        "Usage: kexedit sample <ride> <step>
+       kexedit sample --target <socket> <step>
 
-Read the four prescribed lanes without solving. Each tick is 10 ms.
+Read all four authored lanes without solving, even in an unsolved tail.
+Step N runs from tick N to N+1 (10 ms); 0 <= N < length.
+V5 shapes are evaluated at the step midpoint.
 
-Example: kexedit sample drop.kex 325
+Example: kexedit sample drop.kex 324
 ",
     ),
     (
         "apply",
         "Usage: kexedit apply <ride> <ops> | kexedit apply --target <socket> <ops>
 
-Edit a v5 ride in place. Save the inverse JSON from stdout to undo a file edit.
+Edit a v5 ride in place and print inverse operations as JSON.
 Use --ops-file <file> instead of inline JSON. A live host keeps its own history.
+
+Ops are a nonempty JSON list of json0 operations on the ride, not the file revision.
+Each op has a path \"p\" of member names and list indices, and one change:
+  \"od\" + \"oi\" replace a member; \"oi\" adds an absent member; \"od\" removes one.
+  \"li\" inserts a list item at an index; \"ld\" removes one.
+A mismatched \"od\" or \"ld\" refuses the whole edit.
+
+Shapes: bezier takes params [c1, c2], absolute cubic controls in the transition's units;
+linear, smoothstep, sineInOut, quadIn, quadOut, smootherstep take params null.
 
 Example: kexedit apply drop.kex --ops-file edit.json > inverse.json
 ",
@@ -53,15 +63,22 @@ Example: kexedit apply drop.kex --ops-file edit.json > inverse.json
         "Usage: kexedit observe <ride> <tick> [--offset <meters>]
        kexedit observe --target <socket> <tick> [--offset <meters>]
 
-Show the solve verdict and realized motion, if available at the requested tick.
-Positive offsets look ahead. Defaults to the host's offset or zero for a file.
+Read realized motion at a solved boundary, including the last solved tick.
+At the reference heart (--offset 0), tick N uses the incoming step N-1.
+Tick 0 uses the initial state and first step's motion when one was solved.
 
-Example: kexedit observe drop.kex 325 --offset 1
+--offset selects a station in signed meters from the reference heart
+(positive ahead), not a time shift. Defaults to zero for files or the host's
+offset. Nonzero offsets require forward travel and a covered, moving station.
+
+Example: kexedit observe drop.kex 325
 ",
     ),
     (
         "get",
         "Usage: kexedit get <ride> | kexedit get --target <socket>
+
+Print canonical .kex JSON without changing the file. Accepts legacy .ride.json.
 
 Example: kexedit get drop.kex > copy.kex
 ",
@@ -70,6 +87,10 @@ Example: kexedit get drop.kex > copy.kex
         "undo",
         "Usage: kexedit undo <ride> <inverse> | kexedit undo --target <socket>
 
+Atomically restore a v5 ride and print the restored document as JSON.
+For a file, pass apply's inverse JSON inline or with --ops-file <file>.
+For a host, undo its latest edit without passing operations.
+
 Example: kexedit undo drop.kex --ops-file inverse.json
 ",
     ),
@@ -77,6 +98,8 @@ Example: kexedit undo drop.kex --ops-file inverse.json
         "host",
         "Usage: kexedit host <ride> --target <socket>
        kexedit host <ride> --target <socket> --view [--no-open] [--offset <m>]
+
+Own the ride's writes and keep undo history for local clients until stopped.
 
 --view     Print and open a private URL for a read-only browser view.
 --no-open  Print the URL without opening a browser.
@@ -89,6 +112,8 @@ Example: kexedit host drop.kex --target ride.sock --view --no-open --offset -1
         "stop",
         "Usage: kexedit stop --target <socket>
 
+Stop the host and release its socket and writer lock.
+
 Example: kexedit stop --target ride.sock
 ",
     ),
@@ -96,6 +121,9 @@ Example: kexedit stop --target ride.sock
         "capture",
         "Usage: kexedit capture <ride> --output <file> [--replace]
        kexedit capture --target <socket> --output <file> [--replace]
+
+Frame the solved path, save a PNG and print its path, size and camera as JSON.
+Existing output is kept unless --replace is supplied. Requires the renderer.
 
 Example: kexedit capture drop.kex --output drop.png
 ",

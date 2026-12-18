@@ -70,7 +70,7 @@ impl SavedRide {
             u64::try_from(tick)
                 .ok()
                 .filter(|&tick| tick < length)
-                .ok_or_else(|| format!("sample tick: expected an integer in [0, {length})"))
+                .ok_or_else(|| format!("sample step: expected an integer in [0, {length})"))
         };
         Ok(match self {
             Self::Legacy(ride) => ride.read_prescriptions()?.with_lanes(|length, lanes| {

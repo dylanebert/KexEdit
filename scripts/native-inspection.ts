@@ -1,5 +1,5 @@
 // Native inspection stdout; document and edit artifacts still use JSON.
-function fields(text: string) {
+function fields(text: string, first = "Verdict") {
     if (!text.endsWith("\n")) throw new Error("Incomplete inspection result");
     const rows = new Map<string, string>();
     for (const line of text.slice(0, -1).split("\n")) {
@@ -8,7 +8,7 @@ function fields(text: string) {
         if (split < 1 || rows.has(key)) throw new Error(`Invalid inspection field: ${line}`);
         rows.set(key, line.slice(split + 2));
     }
-    if (rows.keys().next().value !== "Verdict") throw new Error("Missing initial verdict");
+    if (rows.keys().next().value !== first) throw new Error(`Missing initial ${first} field`);
     function take(key: string) {
         const value = rows.get(key);
         if (value === undefined) throw new Error(`Missing inspection field: ${key}`);
@@ -91,9 +91,10 @@ export function parseSolve(text: string) {
 }
 
 export function parseSample(text: string) {
-    const f = fields(text);
-    if (f.take("Verdict") !== "prescribed") throw new Error("Invalid sample verdict");
-    const sampleTick = tick(f.take("Tick"));
+    const f = fields(text, "Input step");
+    const input = /^(\d+) \(starts at tick \1\)$/.exec(f.take("Input step"));
+    if (!input) throw new Error("Invalid input step");
+    const step = tick(input[1]);
     const lane = (label: string) => {
         const row = f.take(label);
         if (row === "free") return { quantity: "free" };
@@ -111,12 +112,12 @@ export function parseSample(text: string) {
     };
     const lanes = { pitch: lane("Pitch"), yaw: lane("Yaw"), roll: lane("Roll"), speed: lane("Speed") };
     f.done();
-    return { tick: sampleTick, lanes };
+    return { step, lanes };
 }
 
 export function parseObserve(text: string) {
     const f = fields(text), result = verdict(f);
-    const observedTick = tick(f.take("Tick")), offsetMeters = f.scalar("Offset", "m");
+    const observedTick = tick(f.take("Observation tick")), offsetMeters = f.scalar("Offset", "m");
     const availability = f.take("Observation");
     if (availability !== "unavailable" && availability !== "realized") throw new Error(`Invalid observation status: ${availability}`);
     const observation = availability === "unavailable" ? null : {

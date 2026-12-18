@@ -10,10 +10,11 @@ import { builtInShapes } from "./shape-definitions";
 
 const cli = join(import.meta.dir, "cli.ts");
 const fixture = (name: string) => join(import.meta.dir, name === "first-drop" ? "first-drop.kex" : `${name}.ride.json`);
-const run = (...args: string[]) => {
-    const result = Bun.spawnSync([process.execPath, cli, ...args], { stderr: "pipe", timeout: 5000 });
+const runner = (command: string[]) => (...args: string[]) => {
+    const result = Bun.spawnSync([...command, ...args], { stderr: "pipe", timeout: 5000 });
     return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 };
+const run = runner([process.execPath, cli]);
 
 for (const [i, name] of ["straight", "retime", "body-rates", "geometric-handoff"].entries()) {
     test(`v${i + 1} opens and solves, but cannot be edited`, () => {
@@ -234,8 +235,8 @@ test("describe states the tick duration that a constant-speed solve travels by",
     expect(distance).toBeCloseTo(speed * solved.endTick * Number(stated![1]) / 1000, 5);
 }, 1_000);
 
-test("describe names every built-in shape with params that apply and solve", async () => {
-    const stated = /Shapes: ([^]*?)\.\n/.exec(run("describe").stdout)?.[1] ?? "";
+async function checkShapes(help: string, invoke: typeof run, complete: (stdout: string) => void) {
+    const stated = /Shapes: ([^]*?)\.\n/.exec(help)?.[1] ?? "";
     const cubic = /(\w+) takes params \[c1, c2\], absolute cubic controls in the transition's units;/.exec(stated)?.[1];
     const presets = /(\w+(?:, \w+)*) take params null/.exec(stated)?.[1].split(", ") ?? [];
     expect([cubic, ...presets].sort()).toEqual(Object.keys(builtInShapes).sort());
@@ -249,15 +250,40 @@ test("describe names every built-in shape with params that apply and solve", asy
             // Absolute controls at the transition's endpoints keep the cubic between them.
             const params = id === cubic ? [initialLanes.pitch.value, first.to] : null;
             const ops = [{ p: ["transitions", 0, "shape"], od: first.shape, oi: { id, params } }];
-            const applied = run("apply", file, JSON.stringify(ops));
+            const applied = invoke("apply", file, JSON.stringify(ops));
             expect(applied.code, `${id}: ${applied.stderr}`).toBe(0);
-            const solved = run("solve", file);
+            const solved = invoke("solve", file);
             expect(solved.code, `${id}: ${solved.stderr}`).toBe(0);
-            expect(JSON.parse(solved.stdout).endReason, id).toBe("complete");
+            complete(solved.stdout);
+            expect(invoke("undo", file, applied.stdout)).toEqual({ code: 0, stdout: bytes, stderr: "" });
         }
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
+}
+
+test("describe names every built-in shape with params that apply and solve", async () => {
+    await checkShapes(run("describe").stdout, run, stdout => expect(JSON.parse(stdout).endReason).toBe("complete"));
+}, 5_000);
+
+const native = process.env.KEXEDIT_NATIVE_CLI_TEST;
+test.skipIf(!native)("native --help discovers edit syntax and applicable built-in shapes", async () => {
+    const invoke = runner([native!]);
+    const top = invoke("--help");
+    expect(top).toMatchObject({ code: 0, stderr: "" });
+    for (const verb of ["solve", "sample", "observe", "get", "apply", "undo", "host", "stop", "capture"]) {
+        expect(top.stdout).toMatch(new RegExp(`\\b${verb} +`));
+        expect(invoke(verb, "--help")).toMatchObject({ code: 0, stdout: expect.stringContaining(`Usage: kexedit ${verb} `), stderr: "" });
+    }
+    for (const args of [["describe"], ["describe", "--target", "unused.sock"]]) {
+        expect(invoke(...args)).toEqual({ code: 1, stdout: "", stderr: "Unknown command 'describe'. Run kexedit --help for available commands.\n" });
+    }
+    const { stdout } = invoke("apply", "--help");
+    for (const text of ["--ops-file", "nonempty JSON list", 'path "p"', '"od" + "oi" replace',
+        '"oi" adds', '"od" removes', '"li" inserts', '"ld" removes', 'A mismatched "od" or "ld" refuses']) {
+        expect(stdout).toContain(text);
+    }
+    await checkShapes(stdout, invoke, output => expect(output).toStartWith("Verdict: complete\n"));
 }, 5_000);
 
 test("sample prints the prescription at the center of the requested tick", async () => {

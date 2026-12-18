@@ -780,6 +780,19 @@ fn cleanup_does_not_remove_a_replacement_endpoint() {
 }
 
 #[test]
+fn wire_describe_remains_available_without_a_shell_command() {
+    let case = Case::new();
+    let mut host = case.start();
+    let help = case.run(&["--help"]);
+    assert!(help.status.success());
+    assert_eq!(
+        reply(case.request(&["describe"]))["stdout"],
+        String::from_utf8(help.stdout).unwrap()
+    );
+    case.stop(&mut host);
+}
+
+#[test]
 fn interrupted_and_unframed_requests_do_not_mutate_or_hold_stop() {
     let case = Case::new();
     let mut host = case.start();

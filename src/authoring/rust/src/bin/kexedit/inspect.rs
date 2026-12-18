@@ -215,7 +215,7 @@ fn solve_text(result: &Value) -> Option<String> {
 }
 
 fn sample_text(lanes: &Value, tick: i64) -> Option<String> {
-    let mut out = format!("Verdict: prescribed\nTick: {tick}\n");
+    let mut out = format!("Input step: {tick} (starts at tick {tick})\n");
     for (key, label) in [
         ("pitch", "Pitch"),
         ("yaw", "Yaw"),
@@ -259,7 +259,7 @@ fn observation_text(result: &Value) -> Option<String> {
         "realized"
     };
     writeln!(out, "Observation: {availability}").unwrap();
-    writeln!(out, "Tick: {}", result["tick"].as_u64()?).unwrap();
+    writeln!(out, "Observation tick: {}", result["tick"].as_u64()?).unwrap();
     field(&mut out, "Offset", "m", &result["offsetMeters"])?;
     if !observation.is_null() {
         for (key, label, unit) in [

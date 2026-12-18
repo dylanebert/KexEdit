@@ -36,7 +36,7 @@ const cliExample = (args: string[], options?: Parameters<typeof lookup>[1]) => l
 
 const file = ["drop.kex"], target = ["--target", "ride.sock"];
 const solve = (location: string[]) => ["solve", ...location];
-const sampleAt325 = (location: string[]) => ["sample", ...location, "325"];
+const sampleAt324 = (location: string[]) => ["sample", ...location, "324"];
 const observeAt325 = (location: string[]) => ["observe", ...location, "325"];
 const editFile = "edit.json", inverseFile = "inverse.json";
 
@@ -75,7 +75,7 @@ function inspection(args: string[], value: unknown, transcript?: string) {
     try {
         const actual = !native ? JSON.parse(output) : args[0] === "solve" ? parseSolve(output) :
             args[0] === "sample" ? parseSample(output) : parseObserve(output);
-        assert.deepEqual(actual, native && args[0] === "sample" ? { tick: Number(args.at(-1)), lanes: value } : value);
+        assert.deepEqual(actual, native && args[0] === "sample" ? { step: Number(args.at(-1)), lanes: value } : value);
         if (native && transcript !== undefined) assert.equal(output, transcript);
         return output;
     } catch (error) {
@@ -88,7 +88,7 @@ function diagnostic(args: string[], status: number, pattern: RegExp) {
 }
 
 function rejectsJson(location: string[]) {
-    for (const args of [solve(location), sampleAt325(location), observeAt325(location)]) {
+    for (const args of [solve(location), sampleAt324(location), observeAt325(location)]) {
         text([...args, "--json"], `${args[0]}: unexpected argument '--json'\n`, 1);
     }
 }
@@ -104,7 +104,7 @@ function inspect(location: string[]) {
         assert(rows.length <= 16, `First-drop solve uses ${rows.length} rows`);
         for (const row of rows) assert([...row].length <= 80, `First-drop solve exceeds 80 columns: ${row}`);
     }
-    inspection(sampleAt325(location), expected.sample, cliExample(sampleAt325(file)));
+    inspection(sampleAt324(location), expected.sample, cliExample(sampleAt324(file)));
     const { length, endTick, endReason, refusal } = expected.complete;
     inspection(observeAt325(location), {
         length, endTick, endReason, refusal, tick: 325, offsetMeters: 0, observation: expected.observation,
@@ -149,6 +149,48 @@ function editRide(ride: string, location: string[], live: boolean) {
     }
 }
 
+const sharp = "sharp.kex";
+function writeSharp() {
+    writeFileSync(join(cwd, sharp), JSON.stringify({
+        kex: 1, version: 6, length: 2,
+        initial: { position: [0, 0, 0], rotation: [0, 0, 0, 1], speed: 10 },
+        constants: { g: 10, heartToCom: 0, mass: 500, friction: 0, drag: 0 },
+        lanes: {
+            pitch: [{ start: 0, end: 2, quantity: "normalG", values: [1, 2] }],
+            yaw: [{ start: 0, end: 2, quantity: "lateralG", values: [0, 0] }],
+            roll: [{ start: 0, end: 2, quantity: "rollRadPerSecond", values: [0, 0] }],
+            speed: [{ start: 0, end: 2, quantity: "speedMps", values: [10, 10], accelerationLimit: 1 }],
+        },
+    }));
+}
+function checkSharp(location: string[]) {
+    const sample = (step: number, normal: number) => inspection(["sample", ...location, String(step)], {
+        pitch: { quantity: "normalG", value: normal }, yaw: { quantity: "lateralG", value: 0 },
+        roll: { quantity: "rollRadPerSecond", value: 0 },
+        speed: { quantity: "speedMps", value: 10, accelerationLimit: 1 },
+    });
+    sample(0, 1);
+    const outgoing = sample(1, 2);
+    diagnostic(["sample", ...location, "2"], 1, /\[0, 2\)/);
+
+    for (const [tick, expectedNormal] of [[0, 1], [1, 1], [2, 1 + Math.cos(0.01)]]) {
+        // Flat 1g needs no pitch. At the start of step 1, 2g needs an extra
+        // 10 m/s² at 10 m/s: 1 rad/s for 10 ms. At arrival the centripetal
+        // term is still 1g, but the gravity projection is cos(0.01) g.
+        // Speed and rate are exact in f32. In 1 - 2*qx² the f32 packing
+        // error of qx = sin(0.005) is at most 2^-32, giving < 5e-12 in g.
+        const { label, output } = run(["observe", ...location, String(tick)]);
+        const { observation, ...boundary } = native ? parseObserve(output) : JSON.parse(output);
+        assert.deepEqual(boundary, { length: 2, endTick: 2, endReason: "complete", refusal: null, tick, offsetMeters: 0 }, label);
+        const matches = (normal: number) => Math.abs(normal - expectedNormal) < 5e-12;
+        assert(observation && matches(observation.normal), `${label}: expected ${expectedNormal}g, got ${observation?.normal}g`);
+        if (tick === 1) {
+            const wrong = (native ? parseSample(outgoing).lanes : JSON.parse(outgoing)).pitch.value;
+            assert(!matches(wrong), `${label}: outgoing step incorrectly matches the incoming load`);
+        }
+    }
+}
+
 function checkPartial(location: string[]) {
     // Two flat driven ticks at 1 m/s, then forces requiring at least 5 m/s.
     // The published distance and position are f32; the station loads are analytic.
@@ -163,6 +205,11 @@ function checkPartial(location: string[]) {
     inspection(["sample", ...location, "0"], {
         pitch: { quantity: "pitchRadPerSecond", value: 0 },
         yaw: { quantity: "yawRadPerSecond", value: -0 },
+        roll: { quantity: "rollRadPerSecond", value: 0 },
+        speed: { quantity: "speedMps", value: 1, accelerationLimit: 2 },
+    });
+    inspection(["sample", ...location, "3"], {
+        pitch: { quantity: "normalG", value: 1 }, yaw: { quantity: "lateralG", value: 0 },
         roll: { quantity: "rollRadPerSecond", value: 0 },
         speed: { quantity: "speedMps", value: 1, accelerationLimit: 2 },
     });
@@ -201,8 +248,26 @@ try {
         const output = cliExample(args);
         if (native) text(args, output, status);
     };
+    writeSharp();
+    checkSharp([sharp]);
+    const partial = "partial.kex";
+    const sampleDocument = `{
+        "kex":1,"version":6,"length":4,
+        "initial":{"position":[0,0,0],"rotation":[0,0,0,1],"speed":1},
+        "constants":{"g":9.81,"heartToCom":0,"mass":500,"friction":0,"drag":0},
+        "lanes":{
+            "pitch":[{"start":0,"end":2,"quantity":"pitchRadPerSecond","values":[0,0]},
+                     {"start":2,"end":4,"quantity":"normalG","values":[1,1]}],
+            "yaw":[{"start":0,"end":2,"quantity":"yawRadPerSecond","values":[-0,0]},
+                   {"start":2,"end":4,"quantity":"lateralG","values":[0,0]}],
+            "roll":[{"start":0,"end":4,"quantity":"rollRadPerSecond","values":[0,0,0,0]}],
+            "speed":[{"start":0,"end":4,"quantity":"speedMps","values":[1,1,1,1],"accelerationLimit":2}]
+        }
+    }`;
+    writeFileSync(join(cwd, partial), sampleDocument);
+    checkPartial([partial]);
     if (probe) {
-        inspection(sampleAt325(file), expected.sample);
+        inspection(sampleAt324(file), expected.sample);
         if (native) rejectsJson(file);
     } else {
         discovery(["--help"]);
@@ -221,22 +286,6 @@ try {
         writeFileSync(join(cwd, "evaluation-error.ride.json"), JSON.stringify(broken));
         diagnostic(["solve", "evaluation-error.ride.json"], 2, /normal discriminant/i);
 
-        const partial = "partial.kex";
-        const sampleDocument = `{
-            "kex":1,"version":6,"length":4,
-            "initial":{"position":[0,0,0],"rotation":[0,0,0,1],"speed":1},
-            "constants":{"g":9.81,"heartToCom":0,"mass":500,"friction":0,"drag":0},
-            "lanes":{
-                "pitch":[{"start":0,"end":2,"quantity":"pitchRadPerSecond","values":[0,0]},
-                         {"start":2,"end":4,"quantity":"normalG","values":[1,1]}],
-                "yaw":[{"start":0,"end":2,"quantity":"yawRadPerSecond","values":[-0,0]},
-                       {"start":2,"end":4,"quantity":"lateralG","values":[0,0]}],
-                "roll":[{"start":0,"end":4,"quantity":"rollRadPerSecond","values":[0,0,0,0]}],
-                "speed":[{"start":0,"end":4,"quantity":"speedMps","values":[1,1,1,1],"accelerationLimit":2}]
-            }
-        }`;
-        writeFileSync(join(cwd, partial), sampleDocument);
-        checkPartial([partial]);
         const stalled = JSON.parse(sampleDocument);
         stalled.initial.speed = 0;
         stalled.length = 1;
@@ -257,6 +306,7 @@ try {
                 bytes("drop.kex", original);
             });
             await checkUnixSocket(partial, checkPartial);
+            await checkUnixSocket(sharp, checkSharp);
         }
         const unchecked = examples.filter(entry => !matched.has(entry) &&
             !(filesOnly && entry.command.split(" ").includes("--target")));
@@ -273,6 +323,6 @@ try {
     rmSync(cwd, { recursive: true, force: true });
     assert(!existsSync(cwd), `temporary session remains: ${cwd}`);
 }
-const cases = probe ? "sample probe" : filesOnly ? "file cases only (Unix sockets not run)" :
+const cases = probe ? "sharp boundary and exact sample probe" : filesOnly ? "file cases only (Unix sockets not run)" :
     "file and Unix socket cases; host stopped, socket and locks removed";
 console.log(`${mode} (${process.platform}): ${cases}; temporary directory removed`);
