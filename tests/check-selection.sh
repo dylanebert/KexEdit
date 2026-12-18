@@ -98,10 +98,13 @@ preload=$(commit)
 expect 'kernel authoring-rust application gpu' "$oracle" "$preload"
 put src/authoring/first-drop.kex
 fixture=$(commit)
-expect 'benchmark application gpu browser' "$preload" "$fixture"
+expect 'benchmark release-benchmark application gpu browser' "$preload" "$fixture"
+put src/trajectory/fixtures.fixture.ts
+trajectory_fixture=$(commit)
+expect 'benchmark release-benchmark kernel application gpu browser' "$fixture" "$trajectory_fixture"
 put src/trajectory/observe.ts
 observe=$(commit)
-expect 'application gpu browser' "$fixture" "$observe"
+expect 'application gpu browser' "$trajectory_fixture" "$observe"
 put src/trajectory/train.ts
 train=$(commit)
 expect 'application' "$observe" "$train"
@@ -110,7 +113,8 @@ path=$(commit)
 expect 'benchmark kernel application gpu browser' "$train" "$path"
 put src/trajectory/kernel.wasm.ts
 mixed=$(commit)
-expect 'benchmark kernel application gpu browser' "$fixture" "$mixed"
+expect 'benchmark kernel application gpu browser' "$trajectory_fixture" "$mixed"
+expect 'benchmark release-benchmark kernel application gpu browser' "$fixture" "$mixed"
 put .github/workflows/other.yml
 unknown=$(commit)
 expect "$full" "$mixed" "$unknown"

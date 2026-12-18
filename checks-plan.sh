@@ -35,6 +35,8 @@ select_checks() {
             src/trajectory/train.ts) application=application ;;
             src/trajectory/observe.ts)
                 application=application; gpu=gpu; browser=browser ;;
+            # Inputs to the release workload generator; keep their usual routes below.
+            src/trajectory/fixtures.fixture.ts|src/authoring/first-drop.kex) release_benchmark=release-benchmark ;;&
             src/trajectory/*.ts|src/path/path.ts)
                 benchmark=benchmark; kernel=kernel; application=application; gpu=gpu; browser=browser ;;
             tests/*.e2e.ts|tests/ride-fixture.ts|playwright.config.ts) browser=browser ;;
