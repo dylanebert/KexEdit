@@ -103,6 +103,12 @@ $ kexedit sample drop.kex 325 --json
 {"pitch":{"quantity":"normalG","value":-0.24410337973945131},"yaw":{"quantity":"lateralG","value":0},"roll":{"quantity":"rollRadPerSecond","value":0},"speed":{"quantity":"free"}}
 ```
 
+`observe --offset` takes meters. The native CLI accepts signed decimal values
+and unsigned binary, octal or hexadecimal integers (`0b`, `0o`, `0x`). Round
+once to the nearest binary64 value, ties to even. Reject nonfinite results.
+For large integers this can differ from Bun 1.4.5, even on whether a value
+overflows.
+
 ```console
 $ kexedit observe --target ride.sock 325
 Realized · tick 325 · 3.25 s
