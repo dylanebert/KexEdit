@@ -137,27 +137,38 @@ fn field(out: &mut String, label: &str, unit: &str, value: &Value) -> Option<()>
 fn verdict(result: &Value) -> Option<String> {
     let reason = result["endReason"].as_str()?;
     let mut out = format!("Verdict: {reason}\n");
-    field(&mut out, "Length", "tick", &result["length"])?;
-    field(&mut out, "End", "tick", &result["endTick"])?;
+    writeln!(
+        out,
+        "Ticks: {} of {}",
+        result["endTick"].as_u64()?,
+        result["length"].as_u64()?
+    )
+    .unwrap();
     let refusal = result.get("refusal")?;
     if !refusal.is_null() {
-        field(&mut out, "Refusal", "tick", &refusal["tick"])?;
+        writeln!(out, "Refusal tick: {}", refusal["tick"].as_u64()?).unwrap();
         let lane = refusal["lane"].as_str()?;
         writeln!(out, "Refusal lane: {lane}").unwrap();
-        let unit = match lane {
-            "energy" => "m/s",
+        let (unit, comparison) = match lane {
+            "energy" => ("m/s", ""),
             "forces" => {
                 let quantity = refusal["quantity"].as_str()?;
                 writeln!(out, "Refusal quantity: {quantity}").unwrap();
                 match quantity {
-                    "speed magnitude" => "m/s",
-                    "normal discriminant" | "lateral denominator × speed" => "m²/s²",
+                    "speed magnitude" => ("m/s", ">= "),
+                    "normal discriminant" => ("m²/s²", ">= "),
+                    "lateral denominator × speed" => ("m²/s²", "> "),
                     _ => return None,
                 }
             }
             _ => return None,
         };
-        field(&mut out, "Need", unit, &refusal["need"])?;
+        writeln!(
+            out,
+            "Need [{unit}]: {comparison}{}",
+            number(&refusal["need"])?
+        )
+        .unwrap();
         field(&mut out, "Have", unit, &refusal["have"])?;
     }
     Some(out)
@@ -166,45 +177,45 @@ fn verdict(result: &Value) -> Option<String> {
 fn solve_text(result: &Value) -> Option<String> {
     let mut out = verdict(result)?;
     let endpoint = &result["endpoint"];
-    for (key, label, axes, unit) in [
-        ("position", "End position", "xyz", "m"),
-        ("rotation", "End rotation", "xyzw", "1"),
-        ("omega", "End omega", "xyz", "rad/s"),
-    ] {
-        for (i, axis) in axes.chars().enumerate() {
-            field(
-                &mut out,
-                &format!("{label} {axis}"),
-                unit,
-                &endpoint[key][i],
-            )?;
-        }
-    }
-    field(&mut out, "End speed", "m/s", &endpoint["speed"])?;
-    field(&mut out, "End distance", "m", &endpoint["distance"])?;
-    field(&mut out, "End acceleration", "m/s²", &endpoint["a"])?;
+    field(&mut out, "Signed distance", "m", &endpoint["distance"])?;
     for (key, label, unit) in [
         ("height", "Height", "m"),
         ("speed", "Speed", "m/s"),
         ("normal", "Normal", "g"),
         ("lateral", "Lateral", "g"),
     ] {
+        let bounds = &result["extremes"][key];
+        write!(out, "{label} [{unit}]:").unwrap();
         for bound in ["min", "max"] {
-            let point = &result["extremes"][key][bound];
-            writeln!(
+            let point = &bounds[bound];
+            write!(
                 out,
-                "{label} {bound} [{unit}]: {} at tick {}",
+                " {bound} {} @{}",
                 number(&point["value"])?,
                 point["tick"].as_u64()?
             )
             .unwrap();
         }
+        out.push('\n');
     }
+    for (key, label, unit) in [
+        ("position", "Position", "m"),
+        ("rotation", "Rotation", "xyzw"),
+        ("omega", "Omega", "rad/s"),
+    ] {
+        write!(out, "{label} [{unit}]:").unwrap();
+        for component in endpoint[key].as_array()? {
+            write!(out, " {}", number(component)?).unwrap();
+        }
+        out.push('\n');
+    }
+    field(&mut out, "End speed", "m/s", &endpoint["speed"])?;
+    field(&mut out, "End acceleration", "m/s²", &endpoint["a"])?;
     Some(out)
 }
 
 fn sample_text(lanes: &Value, tick: i64) -> Option<String> {
-    let mut out = format!("Verdict: prescribed\nTick [tick]: {tick}\n");
+    let mut out = format!("Verdict: prescribed\nTick: {tick}\n");
     for (key, label) in [
         ("pitch", "Pitch"),
         ("yaw", "Yaw"),
@@ -213,24 +224,28 @@ fn sample_text(lanes: &Value, tick: i64) -> Option<String> {
     ] {
         let lane = &lanes[key];
         let quantity = lane["quantity"].as_str()?;
-        writeln!(out, "{label}: {quantity}").unwrap();
+        write!(out, "{label}: {quantity}").unwrap();
         let unit = match quantity {
-            "free" => continue,
+            "free" => {
+                out.push('\n');
+                continue;
+            }
             "speedMps" => "m/s",
             "normalG" | "lateralG" => "g",
             "pitchRadPerSecond" | "yawRadPerSecond" | "rollRadPerSecond" => "rad/s",
             "pitchRadPerMeter" | "yawRadPerMeter" | "rollRadPerMeter" => "rad/m",
             _ => return None,
         };
-        field(&mut out, label, unit, &lane["value"])?;
+        write!(out, " {} {unit}", number(&lane["value"])?).unwrap();
         if quantity == "speedMps" {
-            field(
-                &mut out,
-                "Acceleration limit",
-                "m/s²",
-                &lane["accelerationLimit"],
-            )?;
+            write!(
+                out,
+                "; accel limit {} m/s²",
+                number(&lane["accelerationLimit"])?
+            )
+            .unwrap();
         }
+        out.push('\n');
     }
     Some(out)
 }
@@ -244,7 +259,7 @@ fn observation_text(result: &Value) -> Option<String> {
         "realized"
     };
     writeln!(out, "Observation: {availability}").unwrap();
-    field(&mut out, "Tick", "tick", &result["tick"])?;
+    writeln!(out, "Tick: {}", result["tick"].as_u64()?).unwrap();
     field(&mut out, "Offset", "m", &result["offsetMeters"])?;
     if !observation.is_null() {
         for (key, label, unit) in [
@@ -263,6 +278,23 @@ fn observation_text(result: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn force_thresholds_distinguish_inclusive_and_strict_zero() {
+        for (quantity, comparator) in [
+            ("normal discriminant", ">="),
+            ("lateral denominator × speed", ">"),
+        ] {
+            let result = json!({"endReason": "unsatisfiable", "endTick": 2, "length": 4,
+                "refusal": {"lane": "forces", "quantity": quantity, "tick": 2, "need": 0.0, "have": -0.0}});
+            assert_eq!(
+                verdict(&result).unwrap(),
+                format!(
+                    "Verdict: unsatisfiable\nTicks: 2 of 4\nRefusal tick: 2\nRefusal lane: forces\nRefusal quantity: {quantity}\nNeed [m²/s²]: {comparator} 0\nHave [m²/s²]: -0\n"
+                )
+            );
+        }
+    }
 
     #[test]
     fn finite_wire_numbers_round_trip_in_text() {

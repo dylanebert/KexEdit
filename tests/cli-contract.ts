@@ -98,7 +98,12 @@ function bytes(file: string, contents: string) {
 }
 
 function inspect(location: string[]) {
-    inspection(solve(location), expected.complete, completeText);
+    const complete = inspection(solve(location), expected.complete, completeText);
+    if (native && location === file) {
+        const rows = complete.trimEnd().split("\n");
+        assert(rows.length <= 16, `First-drop solve uses ${rows.length} rows`);
+        for (const row of rows) assert([...row].length <= 80, `First-drop solve exceeds 80 columns: ${row}`);
+    }
     inspection(sampleAt325(location), expected.sample, cliExample(sampleAt325(file)));
     const { length, endTick, endReason, refusal } = expected.complete;
     inspection(observeAt325(location), {

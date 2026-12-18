@@ -15,10 +15,10 @@ function fields(text: string) {
         rows.delete(key);
         return value;
     }
+    const unit = (label: string, symbol: string) => take(`${label} [${symbol}]`);
     return {
-        take,
-        tick: (label: string) => tick(take(`${label} [tick]`)),
-        scalar: (label: string, unit: string) => decimal(take(`${label} [${unit}]`)),
+        take, unit,
+        scalar: (label: string, symbol: string) => decimal(unit(label, symbol)),
         done() {
             if (rows.size) throw new Error(`Unexpected inspection fields: ${[...rows.keys()].join(", ")}`);
         },
@@ -42,37 +42,47 @@ type Fields = ReturnType<typeof fields>;
 
 function verdict(f: Fields) {
     const endReason = f.take("Verdict");
-    const length = f.tick("Length"), endTick = f.tick("End");
+    const ticks = /^([0-9]+) of ([0-9]+)$/.exec(f.take("Ticks"));
+    if (!ticks) throw new Error("Invalid solved/authored ticks");
+    const endTick = tick(ticks[1]), length = tick(ticks[2]);
     if (endReason === "complete") return { length, endTick, endReason, refusal: null };
     if (endReason !== "stalled" && endReason !== "unsatisfiable") throw new Error(`Invalid solve verdict: ${endReason}`);
-    const tick = f.tick("Refusal"), lane = f.take("Refusal lane");
+    const refusalTick = tick(f.take("Refusal tick")), lane = f.take("Refusal lane");
     if (lane !== "energy" && lane !== "forces") throw new Error(`Invalid refusal lane: ${lane}`);
     const quantity = lane === "forces" ? f.take("Refusal quantity") : undefined;
-    const unit = quantity === undefined || quantity === "speed magnitude" ? "m/s" : "m²/s²";
+    const threshold = quantity === undefined ? ["m/s", ""] :
+        quantity === "speed magnitude" ? ["m/s", ">= "] :
+        quantity === "normal discriminant" ? ["m²/s²", ">= "] :
+        quantity === "lateral denominator × speed" ? ["m²/s²", "> "] : undefined;
+    if (!threshold) throw new Error(`Invalid refusal quantity: ${quantity}`);
+    const [unit, comparison] = threshold;
+    const need = f.unit("Need", unit);
+    if (!need.startsWith(comparison)) throw new Error(`Invalid comparison for ${quantity}: ${need}`);
     return { length, endTick, endReason, refusal: {
-        reason: endReason, tick, lane, ...(quantity === undefined ? {} : { quantity }),
-        need: f.scalar("Need", unit), have: f.scalar("Have", unit),
+        reason: endReason, tick: refusalTick, lane, ...(quantity === undefined ? {} : { quantity }),
+        need: decimal(need.slice(comparison.length)), have: f.scalar("Have", unit),
     } };
 }
 
 export function parseSolve(text: string) {
     const f = fields(text), result = verdict(f);
-    const components = (label: string, axes: string, unit: string) =>
-        [...axes].map(axis => f.scalar(`${label} ${axis}`, unit));
+    function components(label: string, unit: string, count: number) {
+        const values = f.unit(label, unit).split(" ");
+        if (values.length !== count) throw new Error(`Expected ${count} ${label} components`);
+        return values.map(decimal);
+    }
     const endpoint = {
-        position: components("End position", "xyz", "m"),
-        rotation: components("End rotation", "xyzw", "1"),
-        omega: components("End omega", "xyz", "rad/s"),
-        speed: f.scalar("End speed", "m/s"), distance: f.scalar("End distance", "m"),
+        position: components("Position", "m", 3),
+        rotation: components("Rotation", "xyzw", 4),
+        omega: components("Omega", "rad/s", 3),
+        speed: f.scalar("End speed", "m/s"), distance: f.scalar("Signed distance", "m"),
         a: f.scalar("End acceleration", "m/s²"),
     };
     function range(label: string, unit: string) {
-        const point = (bound: string) => {
-            const [value, at, extra] = f.take(`${label} ${bound} [${unit}]`).split(" at tick ");
-            if (at === undefined || extra !== undefined) throw new Error(`Missing or invalid ${label} ${bound} tick`);
-            return { value: decimal(value), tick: tick(at) };
-        };
-        return { min: point("min"), max: point("max") };
+        const bounds = /^min (\S+) @(\d+) max (\S+) @(\d+)$/.exec(f.unit(label, unit));
+        if (!bounds) throw new Error(`Invalid ${label} extrema`);
+        const [, min, minTick, max, maxTick] = bounds;
+        return { min: { value: decimal(min), tick: tick(minTick) }, max: { value: decimal(max), tick: tick(maxTick) } };
     }
     const extremes = { height: range("Height", "m"), speed: range("Speed", "m/s"),
         normal: range("Normal", "g"), lateral: range("Lateral", "g") };
@@ -83,24 +93,30 @@ export function parseSolve(text: string) {
 export function parseSample(text: string) {
     const f = fields(text);
     if (f.take("Verdict") !== "prescribed") throw new Error("Invalid sample verdict");
-    const tick = f.tick("Tick");
+    const sampleTick = tick(f.take("Tick"));
     const lane = (label: string) => {
-        const quantity = f.take(label);
-        if (quantity === "free") return { quantity };
-        if (quantity === "speedMps") return { quantity, value: f.scalar(label, "m/s"), accelerationLimit: f.scalar("Acceleration limit", "m/s²") };
-        if (quantity === "normalG" || quantity === "lateralG") return { quantity, value: f.scalar(label, "g") };
-        if (/^(pitch|yaw|roll)RadPerSecond$/.test(quantity)) return { quantity, value: f.scalar(label, "rad/s") };
-        if (/^(pitch|yaw|roll)RadPerMeter$/.test(quantity)) return { quantity, value: f.scalar(label, "rad/m") };
-        throw new Error(`Invalid sample quantity: ${quantity}`);
+        const row = f.take(label);
+        if (row === "free") return { quantity: "free" };
+        const driven = /^speedMps (\S+) m\/s; accel limit (\S+) m\/s²$/.exec(row);
+        if (driven) return { quantity: "speedMps", value: decimal(driven[1]), accelerationLimit: decimal(driven[2]) };
+        const angular = /^(\S+) (\S+) (\S+)$/.exec(row);
+        if (angular) {
+            const [, quantity, value, unit] = angular;
+            const expected = quantity === "normalG" || quantity === "lateralG" ? "g" :
+                /^(pitch|yaw|roll)RadPerSecond$/.test(quantity) ? "rad/s" :
+                /^(pitch|yaw|roll)RadPerMeter$/.test(quantity) ? "rad/m" : null;
+            if (unit === expected) return { quantity, value: decimal(value) };
+        }
+        throw new Error(`Invalid ${label} prescription: ${row}`);
     };
     const lanes = { pitch: lane("Pitch"), yaw: lane("Yaw"), roll: lane("Roll"), speed: lane("Speed") };
     f.done();
-    return { tick, lanes };
+    return { tick: sampleTick, lanes };
 }
 
 export function parseObserve(text: string) {
     const f = fields(text), result = verdict(f);
-    const tick = f.tick("Tick"), offsetMeters = f.scalar("Offset", "m");
+    const observedTick = tick(f.take("Tick")), offsetMeters = f.scalar("Offset", "m");
     const availability = f.take("Observation");
     if (availability !== "unavailable" && availability !== "realized") throw new Error(`Invalid observation status: ${availability}`);
     const observation = availability === "unavailable" ? null : {
@@ -108,5 +124,5 @@ export function parseObserve(text: string) {
         rollRadPerSecond: f.scalar("Roll rate", "rad/s"), speedMps: f.scalar("Speed", "m/s"),
     };
     f.done();
-    return { ...result, tick, offsetMeters, observation };
+    return { ...result, tick: observedTick, offsetMeters, observation };
 }

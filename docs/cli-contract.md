@@ -37,14 +37,17 @@ a solve evaluation error goes to stderr and exits 2.
 Native inspection prints the same text to a terminal or a pipe, for a file or
 live target. The first line is `Verdict: prescribed` for `sample`, or the solve
 verdict (`complete`, `stalled` or `unsatisfiable`) for `solve` and `observe`.
-Numeric fields use `Field [unit]: number`. Extrema append `at tick N` to the
-value. Numbers round-trip without losing precision or the sign of `-0`; large
-or small numbers may use decimal exponents. Each tick is 10 ms.
+`Ticks: end of length` gives the last solved tick and the authored length.
+Extrema give the minimum and maximum with their tick indices (`@N`). Each tick
+is 10 ms. Sample rows give the lane quantity, value and unit, or `free`.
+Numbers round-trip, including `-0`, and may use decimal exponents.
 
-The solve endpoint is the last good row, even after a refusal. Rotation is a
-unit quaternion in x, y, z, w order. Omega x, y and z are pitch, yaw and roll
-rates about local +X, +Y and −Z, respectively. Acceleration is signed along
-local forward (−Z), and distance is signed.
+The endpoint is the last good row, even after a refusal. Position and omega
+are in x, y, z order; rotation is a unit quaternion in x, y, z, w order.
+Omega gives pitch, yaw and roll rates about local +X, +Y and −Z. Acceleration
+is signed along local forward (−Z). For a force refusal, `Need` states the
+required comparison and `Have` reports the rejected value. An energy refusal
+reports the speed check without a direction-independent inequality.
 `observe` also reports the requested tick and offset when no station is
 available. `get`, `apply` and `undo` still print JSON. TypeScript readers can
 use [the inspection parser](../scripts/native-inspection.ts).
@@ -87,29 +90,17 @@ Example: kexedit solve drop.kex
 ```console
 $ kexedit solve drop.kex
 Verdict: complete
-Length [tick]: 650
-End [tick]: 650
-End position x [m]: 0
-End position y [m]: -86.9980239868164
-End position z [m]: -105.8514633178711
-End rotation x [1]: 0.19884876906871796
-End rotation y [1]: 0
-End rotation z [1]: 0
-End rotation w [1]: 0.9800301790237427
-End omega x [rad/s]: 0.6182672381401062
-End omega y [rad/s]: 0
-End omega z [rad/s]: 0
+Ticks: 650 of 650
+Signed distance [m]: 159.58270263671875
+Height [m]: min -91.7587890625 @595 max 0 @0
+Speed [m/s]: min 6.699999809265137 @0 max 42.95576095581055 @595
+Normal [g]: min -0.5173187853334096 @276 max 4.597305746610901 @579
+Lateral [g]: min 0 @0 max 0 @0
+Position [m]: 0 -86.9980239868164 -105.8514633178711
+Rotation [xyzw]: 0.19884876906871796 0 0 0.9800301790237427
+Omega [rad/s]: 0.6182672381401062 0 0
 End speed [m/s]: 41.85440444946289
-End distance [m]: 159.58270263671875
 End acceleration [m/s²]: -3.7955503463745117
-Height min [m]: -91.7587890625 at tick 595
-Height max [m]: 0 at tick 0
-Speed min [m/s]: 6.699999809265137 at tick 0
-Speed max [m/s]: 42.95576095581055 at tick 595
-Normal min [g]: -0.5173187853334096 at tick 276
-Normal max [g]: 4.597305746610901 at tick 579
-Lateral min [g]: 0 at tick 0
-Lateral max [g]: 0 at tick 0
 ```
 
 ```console
@@ -125,13 +116,10 @@ Example: kexedit sample drop.kex 325
 ```console
 $ kexedit sample drop.kex 325
 Verdict: prescribed
-Tick [tick]: 325
-Pitch: normalG
-Pitch [g]: -0.24410337973945131
-Yaw: lateralG
-Yaw [g]: 0
-Roll: rollRadPerSecond
-Roll [rad/s]: 0
+Tick: 325
+Pitch: normalG -0.24410337973945131 g
+Yaw: lateralG 0 g
+Roll: rollRadPerSecond 0 rad/s
 Speed: free
 ```
 
@@ -155,10 +143,9 @@ overflows.
 ```console
 $ kexedit observe --target ride.sock 325
 Verdict: complete
-Length [tick]: 650
-End [tick]: 650
+Ticks: 650 of 650
 Observation: realized
-Tick [tick]: 325
+Tick: 325
 Offset [m]: 0
 Normal [g]: -0.25922087270271854
 Lateral [g]: 0
@@ -200,48 +187,35 @@ Solving now reports a physical refusal (exit 0):
 ```console
 $ kexedit solve drop.kex
 Verdict: unsatisfiable
-Length [tick]: 650
-End [tick]: 0
-Refusal [tick]: 0
+Ticks: 0 of 650
+Refusal tick: 0
 Refusal lane: forces
 Refusal quantity: speed magnitude
-Need [m/s]: 5
+Need [m/s]: >= 5
 Have [m/s]: 0
-End position x [m]: 0
-End position y [m]: 0
-End position z [m]: 0
-End rotation x [1]: 0
-End rotation y [1]: 0
-End rotation z [1]: 0
-End rotation w [1]: 1
-End omega x [rad/s]: 0
-End omega y [rad/s]: 0
-End omega z [rad/s]: 0
+Signed distance [m]: 0
+Height [m]: min 0 @0 max 0 @0
+Speed [m/s]: min 0 @0 max 0 @0
+Normal [g]: min 1 @0 max 1 @0
+Lateral [g]: min 0 @0 max 0 @0
+Position [m]: 0 0 0
+Rotation [xyzw]: 0 0 0 1
+Omega [rad/s]: 0 0 0
 End speed [m/s]: 0
-End distance [m]: 0
 End acceleration [m/s²]: 0
-Height min [m]: 0 at tick 0
-Height max [m]: 0 at tick 0
-Speed min [m/s]: 0 at tick 0
-Speed max [m/s]: 0 at tick 0
-Normal min [g]: 1 at tick 0
-Normal max [g]: 1 at tick 0
-Lateral min [g]: 0 at tick 0
-Lateral max [g]: 0 at tick 0
 ```
 
 ```console
 $ kexedit observe drop.kex 0
 Verdict: unsatisfiable
-Length [tick]: 650
-End [tick]: 0
-Refusal [tick]: 0
+Ticks: 0 of 650
+Refusal tick: 0
 Refusal lane: forces
 Refusal quantity: speed magnitude
-Need [m/s]: 5
+Need [m/s]: >= 5
 Have [m/s]: 0
 Observation: unavailable
-Tick [tick]: 0
+Tick: 0
 Offset [m]: 0
 ```
 
