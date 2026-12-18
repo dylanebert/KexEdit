@@ -25,6 +25,7 @@ capture("truncated-knot", solve(1, 1, drive(1), drive(1, 2, [0, 0, 1]), force), 
     [0, 2.25], [0, -0.25], [3, 1], [-1, 1], [0.5, 1], ["NaN", 1], ["Infinity", 1],
 ]);
 capture("accelerating-pitch", solve(2, 2, drive(4, 4, [1, 0, 0]), drive(4)), [[0, 0.625], [2, -2.875]]);
+capture("accelerating-roll", solve(2, 2, drive(4, 4, [0, 0, 1]), drive(4)), [[0, 0.625], [0, 1.5]]);
 capture("launch-yaw", solve(1, 0, drive(2, 2, [0, 1, 0]), drive(2)), [[0, 0.25], [1, -0.75], [1, -1]]);
 capture("braking", solve(1, 2, drive(0)), [[0, 1]]);
 capture("late-hold", solve(1, 2, drive(0), drive(0)), [[0, 0.5], [20, 99], [0, 0], [20, "NaN"]]);

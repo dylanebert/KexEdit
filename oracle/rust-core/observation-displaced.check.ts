@@ -26,11 +26,18 @@ const pitch = (speed: number, acceleration: number): Reading => ({ ...level(spee
 // elapsed time into the second interval. For accelerating pitch, t=1/4 s
 // gives s=2t+2t²=5/8 m, v=3 m/s and angle=1/4 rad. Curvature is 1/3 rad/m,
 // so normal acceleration at the requested tick is its current v²/3.
+// Accelerating roll has the same t, s and v, with roll angle t and rate
+// v_current/v_station. At the ending knot t=1/2 s, s=3/2 m and v=4 m/s;
+// the frame has rolled by 1/2 rad, not the initial row's zero angle.
 // Launch yaw has s=t²: at 1/4 m it has v=1 m/s and curvature 1 rad/m.
 const analytic: Record<string, (Reading | string | null)[]> = {
     "truncated-knot": [level(1), level(1), roll(0.25), level(1), level(1), roll(0.25), roll(1 / 256),
         null, null, null, null, null, null, null],
     "accelerating-pitch": [pitch(2, 4), pitch(4, 0)],
+    "accelerating-roll": [
+        { ...roll(0.25), speedMps: 2, longitudinal: 0.5, rollRadPerSecond: 2 / 3 },
+        { ...roll(0.5), speedMps: 2, longitudinal: 0.5, rollRadPerSecond: 2 / 4 },
+    ],
     "launch-yaw": [level(0, 0.25), level(2, 0.25, -0.5), null],
     braking: [null],
     "late-hold": [forward, forward, level(2, -0.25), finite],
@@ -70,19 +77,23 @@ function compareNative(binary: string, pin: Pin) {
         const actual = lines[i].split(" ").map(Number);
         check(id, `${location} field count`, actual.length, fields.length);
         fields.forEach((field, j) => {
-            // The start frame, input lanes and queried stations are exact f32.
-            // Only the rotated projections and bank need a bound: reserve
-            // 2^-42 for unit-scale f64 rotation, projection and atan2 with
-            // fewer than 64 rounded operations and no ill-conditioned divisor.
-            const computed = (geometry.bank !== 0 && ["lateral", "normal", "bank"].includes(field)) ||
-                (pin.id === "accelerating-pitch" && ["normal", "longitudinal"].includes(field));
-            const scalar = (source: string, value: number) => {
+            // Reserve 2^-42 for unit-scale f64 rotation, projection and atan2
+            // with fewer than 64 operations and no ill-conditioned divisor.
+            const rollProjection = geometry.bank !== 0 && ["lateral", "normal", "bank"].includes(field);
+            const roundoff = rollProjection || (pin.id === "accelerating-pitch" && ["normal", "longitudinal"].includes(field))
+                ? 2 ** -42 : 0;
+            // At the accelerating knot the endpoint quaternion is packed.
+            // Each component has error ≤2^-25; propagation through 2zw and
+            // 1−2z² costs ≤2^-23 per component and ≤2^-22 in atan2 near a
+            // unit vector. The pin and native reader use the same packed row.
+            const packing = rollProjection && pin.id === "accelerating-roll" && offset === 1.5 ? 2 ** -22 : 0;
+            const scalar = (source: string, value: number, bound: number) => {
                 const key = `${location}.${field} ${source}`;
-                if (computed) compare(id, key, actual[j], { kind: "scalar", value, bound: 2 ** -42 });
+                if (bound) compare(id, key, actual[j], { kind: "scalar", value, bound });
                 else check(id, key, actual[j] === 0 ? 0 : actual[j], value);
             };
-            if (field !== "bank") scalar("pin", (expected as Omit<Reading, "bank">)[field]);
-            scalar("analytic", geometry[field]);
+            scalar("analytic", geometry[field], roundoff + packing);
+            if (field !== "bank") scalar("pin", (expected as Omit<Reading, "bank">)[field], roundoff);
         });
     });
 }
