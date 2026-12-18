@@ -5,7 +5,9 @@ use kexedit_authoring::{
     read_shaped_prescriptions, save_lane_document, serialize_edit_inverse, solve_shaped_ride,
 };
 use kexedit_trajectory_kernel::{
-    policy::Energy, publication::Verdict, shaped_regions::AngularSamples,
+    policy::{Energy, ForceQuantity, Lane},
+    publication::Verdict,
+    shaped_regions::AngularSamples,
 };
 use serde_json::{Value as Json, json};
 
@@ -165,6 +167,42 @@ fn edited() {
 #[test]
 fn refused() {
     compare("refused");
+}
+
+#[cfg_attr(test, test)]
+pub(crate) fn saved_solve_capacity_precedes_tick_zero_refusal() {
+    let raw = pin("driven");
+    let mut raw: Json = serde_json::from_str(raw["text"].as_str().unwrap()).unwrap();
+    raw["initial"]["speed"] = json!(0);
+    raw["length"] = json!(1);
+    let small = open_saved_ride(&raw.to_string()).expect("compact v5 opens at length 1");
+    let solved = small
+        .solve()
+        .expect("compact v5 returns a physical verdict at length 1");
+    let trajectory = &solved.prefix.trajectory;
+    let Verdict::Unsatisfiable(refusal) = &trajectory.verdict else {
+        panic!("compact v5 expected a force refusal at length 1");
+    };
+    assert!(matches!(
+        refusal.lane,
+        Lane::Forces(ForceQuantity::SpeedMagnitude)
+    ));
+    assert_eq!((refusal.tick, refusal.need, refusal.have), (0, 5.0, 0.0));
+    assert_eq!(trajectory.end_tick(), 0);
+    assert!(solved.execution.is_none());
+
+    // The kernel's layout test checks exact fit and first excess arithmetically.
+    // Do not solve at exact fit: that would materialize a large intent buffer.
+    let first_unsupported = 2_472_960;
+    raw["length"] = json!(first_unsupported);
+    let oversized = open_saved_ride(&raw.to_string())
+        .expect("compact v5 opens at the first unsupported solve length");
+    assert!(matches!(&oversized, SavedRide::Shaped(doc) if doc.length == first_unsupported as f64));
+    assert_eq!(
+        oversized.solve().err().as_deref(),
+        Some("ride intents: cannot materialize 2472960 ticks"),
+        "compact v5 solve at the first unsupported length must report capacity, not a physical verdict"
+    );
 }
 
 #[cfg_attr(test, test)]

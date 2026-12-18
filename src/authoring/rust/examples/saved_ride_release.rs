@@ -289,6 +289,7 @@ fn main() {
     for case in ["first-drop", "driven", "edited", "refused"] {
         shaped_ride::compare(case);
     }
+    shaped_ride::saved_solve_capacity_precedes_tick_zero_refusal();
     shaped_ride::expansion_is_separate_from_opening();
     sampled_ride::seams();
     sampled_ride::incompatible();

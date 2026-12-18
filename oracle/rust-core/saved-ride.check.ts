@@ -14,6 +14,7 @@ const v6 = Bun.env.KEX_V6_MOTION_MUTATION === "1";
 const release = Bun.env.KEX_SAVED_RIDE_RELEASE_MUTATION === "1";
 const signedZero = Bun.env.KEX_SAVED_SAMPLE_ZERO_MUTATION === "1";
 const legacyPin = Bun.env.KEX_SAVED_SAMPLE_PIN_MUTATION === "1";
+const capacity = Bun.env.KEX_SAVED_CAPACITY_MUTATION === "1";
 const suite = "saved_ride_release";
 
 function run(cwd: string, command: "build" | "test", args: string[], timeout: number) {
@@ -132,7 +133,21 @@ if (legacyPin) test("native and WASM detect a one-ULP change in the v2 tick 18 s
             expect(() => wasmSuite(cwd, 9_000, 2)).toThrow(diagnostic);
         });
 }, 20_000);
-if (!legacy && !v5 && !v6 && !release && !signedZero && !legacyPin) {
+if (capacity) test("native v5 detects a physical verdict in place of saved solve capacity", () => {
+    // Simulate checking the first intent before enforcing capacity. Evaluate
+    // only that intent in the scratch build, never the unsupported length.
+    mutation("shaped_ride", `${authoring}/src/shaped_ride.rs`,
+        "prescriptions::check_intent_capacity(document.length as u64)\n        .map_err(|error| error.to_string())?;",
+        `if prescriptions::check_intent_capacity(document.length as u64).is_err() {
+            use kexedit_trajectory_kernel::policy::{Energy, Intent, Shape};
+            return evaluate_ride(&document.state, 1.0, &[Intent {
+                shape: Shape::Forces { normal: 1.0, lateral: 0.0, roll: 0.0 },
+                energy: Energy::Driven { target: 7.0, accel: 2.0 },
+            }]);
+        }`, "saved_solve_capacity_precedes_tick_zero_refusal",
+        "compact v5 solve at the first unsupported length must report capacity, not a physical verdict");
+}, 15_000);
+if (!legacy && !v5 && !v6 && !release && !signedZero && !legacyPin && !capacity) {
     test("native release v1–v6: raw saved rides through motion and queries", () => {
         const artifact = buildSuite(root, 55_000, false);
         const result = Bun.spawnSync([artifact], { cwd: root, timeout: 4_000 });
