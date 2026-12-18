@@ -4,6 +4,8 @@
 mod legacy_ride;
 #[path = "../tests/sampled_ride.rs"]
 mod sampled_ride;
+#[path = "../tests/support/saved_samples.rs"]
+mod saved_samples;
 #[path = "../tests/shaped_ride.rs"]
 mod shaped_ride;
 
@@ -280,6 +282,7 @@ fn queries() {
 }
 
 fn main() {
+    saved_samples::check();
     legacy_ride::handoffs();
     legacy_ride::pinned_legacy_rides();
     legacy_ride::opening_does_not_expand();
@@ -306,10 +309,10 @@ mod wasm {
         std::panic::set_hook(Box::new(|info| {
             ERROR.with(|error| *error.borrow_mut() = info.to_string())
         }));
-        if seam_only != 0 {
-            super::sampled_ride::seams();
-        } else {
-            super::main();
+        match seam_only {
+            1 => super::sampled_ride::seams(),
+            2 => super::saved_samples::check(),
+            _ => super::main(),
         }
     }
 

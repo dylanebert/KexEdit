@@ -12,6 +12,7 @@ const legacy = Bun.env.KEX_LEGACY_MOTION_MUTATION === "1";
 const v5 = Bun.env.KEX_V5_MOTION_MUTATION === "1";
 const v6 = Bun.env.KEX_V6_MOTION_MUTATION === "1";
 const release = Bun.env.KEX_SAVED_RIDE_RELEASE_MUTATION === "1";
+const signedZero = Bun.env.KEX_SAVED_SAMPLE_ZERO_MUTATION === "1";
 const suite = "saved_ride_release";
 
 function run(cwd: string, command: "build" | "test", args: string[], timeout: number) {
@@ -36,7 +37,7 @@ function inMutatedTree(file: string, needle: string, replacement: string, check:
             cpSync(join(root, path), join(scratch, path));
         }
         mkdirSync(join(scratch, "oracle/rust-core"), { recursive: true });
-        for (const name of ["v1-v4-motion", "v5-motion", "v6-motion", "saved-ride-release"]) {
+        for (const name of ["v1-v4-motion", "v5-motion", "v6-motion", "saved-ride-release", "saved-samples"]) {
             const fixture = `oracle/rust-core/${name}-reference.jsonl`;
             cpSync(join(root, fixture), join(scratch, fixture));
         }
@@ -70,7 +71,7 @@ function buildSuite(cwd: string, timeout: number, wasm: boolean): string {
     return artifact.executable;
 }
 
-function wasmSuite(cwd: string, timeout: number, seamOnly = false) {
+function wasmSuite(cwd: string, timeout: number, seamOnly = 0) {
     const artifact = buildSuite(cwd, timeout, true);
     expect(artifact).toEndWith(".wasm");
     const module = new WebAssembly.Module(readFileSync(artifact));
@@ -81,7 +82,7 @@ function wasmSuite(cwd: string, timeout: number, seamOnly = false) {
         saved_ride_error(): bigint;
     };
     try {
-        run_saved_rides(Number(seamOnly));
+        run_saved_rides(seamOnly);
     } catch (cause) {
         const error = BigInt.asUintN(64, saved_ride_error());
         const start = Number(error & 0xffffffffn), length = Number(error >> 32n);
@@ -93,7 +94,7 @@ function wasmSuite(cwd: string, timeout: number, seamOnly = false) {
 if (release) test("WASM v6 reports the first changed field at the document-to-motion seam", () => {
     inMutatedTree(`${authoring}/src/sampled_ride.rs`, "accel: limits(acceleration_limit),",
         "accel: Samples::Scalar(limits(acceleration_limit).at(0)),", cwd => {
-            expect(() => wasmSuite(cwd, 13_000, true)).toThrow(
+            expect(() => wasmSuite(cwd, 13_000, 1)).toThrow(
                 /WASM .*v6 seams resolved tick 4 speed acceleration limit/s);
         });
 }, 15_000);
@@ -113,7 +114,14 @@ if (v6) test("native v6: shifting the vector limit changes tick 3 at the speed s
         "accel: accel.at(match accel { Samples::PerTick(values) => (offset + 1).min(values.len() - 1), _ => offset }),",
         "seams", "seams resolved tick 3 speed acceleration limit");
 }, 10_000);
-if (!legacy && !v5 && !v6 && !release) {
+if (signedZero) test("WASM detects the sign change in a stored raw sample", () => {
+    inMutatedTree(`${authoring}/src/sampled_ride.rs`, "value: values[offset()?],",
+        "value: values[offset()?] + 0.0,", cwd => {
+            expect(() => wasmSuite(cwd, 9_000, 2)).toThrow(
+                /WASM .*v6 vertical stop tick 2 pitch: expected -0\.0, got 0\.0/s);
+        });
+}, 10_000);
+if (!legacy && !v5 && !v6 && !release && !signedZero) {
     test("native release v1–v6: raw saved rides through motion and queries", () => {
         const artifact = buildSuite(root, 55_000, false);
         const result = Bun.spawnSync([artifact], { cwd: root, timeout: 4_000 });

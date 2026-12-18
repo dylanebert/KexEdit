@@ -1,12 +1,17 @@
 //! Raw saved-document dispatch. Opening validates fields, not motion.
 
 use crate::{
-    LaneDocument, MotionVersion, SampledDocument, StateError, legacy_ride::LegacyRide,
-    read_lane_document, read_legacy_v1_document, read_legacy_v2_document, read_legacy_v3_document,
-    read_legacy_v4_document, read_ride_envelope, read_sampled_document, solve_sampled_ride,
-    solve_shaped_ride,
+    Lane, LaneDocument, MotionVersion, SampledDocument, SampledPrescription, StateError,
+    legacy_ride::LegacyRide, read_lane_document, read_legacy_v1_document, read_legacy_v2_document,
+    read_legacy_v3_document, read_legacy_v4_document, read_ride_envelope, read_sampled_document,
+    read_shaped_prescriptions, solve_sampled_ride, solve_shaped_ride,
 };
-use kexedit_trajectory_kernel::motion::Evaluation;
+use kexedit_trajectory_kernel::{
+    motion::Evaluation,
+    policy::Energy,
+    prescriptions::{Region, Speed},
+    shaped_regions::AngularSamples,
+};
 
 #[derive(Debug)]
 pub enum SavedRide {
@@ -39,7 +44,73 @@ pub fn open_saved_ride(text: &str) -> Result<SavedRide, Vec<u16>> {
     parsed.map_err(|error| error.diagnostic().to_vec())
 }
 
+fn at<T>(regions: &[Region<T>], tick: usize) -> &Region<T> {
+    &regions[regions.partition_point(|r| r.end <= tick)]
+}
+
 impl SavedRide {
+    /// Read pitch, yaw, roll and speed prescriptions in that order, without
+    /// resolving the lanes or solving the ride. The tick is in [0, length).
+    pub fn sample(&self, tick: i64) -> Result<[SampledPrescription; 4], String> {
+        use SampledPrescription::{Angular, Driven, Free};
+        let checked_tick = |length: u64| {
+            u64::try_from(tick)
+                .ok()
+                .filter(|&tick| tick < length)
+                .ok_or_else(|| format!("sample tick: expected an integer in [0, {length})"))
+        };
+        Ok(match self {
+            Self::Legacy(ride) => ride.read_prescriptions()?.with_lanes(|length, lanes| {
+                let tick = checked_tick(length as u64)? as usize;
+                let [pitch, yaw, roll] = [lanes.pitch, lanes.yaw, lanes.roll].map(|regions| {
+                    let r = at(regions, tick);
+                    let (quantity, values) = r.prescription;
+                    Angular {
+                        quantity: quantity.label(),
+                        value: values.at(tick - r.start),
+                    }
+                });
+                let r = at(lanes.speed, tick);
+                let speed = match r.prescription {
+                    Speed::Free => Free,
+                    Speed::Driven { target, accel } => Driven {
+                        target: target.at(tick - r.start),
+                        acceleration_limit: accel.at(tick - r.start),
+                    },
+                };
+                Ok::<_, String>([pitch, yaw, roll, speed])
+            })?,
+            Self::Shaped(ride) => {
+                let regions = read_shaped_prescriptions(ride)?;
+                let tick = checked_tick(regions.speed().end as u64)? as usize;
+                let [pitch, yaw, roll] = regions.angular().map(|(_, quantity, regions)| {
+                    let r = at(regions, tick);
+                    let value = match &r.prescription {
+                        AngularSamples::Hold(value) => *value,
+                        AngularSamples::Transition(values) => values[tick - r.start],
+                    };
+                    Angular {
+                        quantity: quantity.label(),
+                        value,
+                    }
+                });
+                let speed = match regions.speed().prescription {
+                    Energy::Free => Free,
+                    Energy::Driven { target, accel } => Driven {
+                        target,
+                        acceleration_limit: accel,
+                    },
+                };
+                [pitch, yaw, roll, speed]
+            }
+            Self::Sampled(ride) => {
+                let tick = checked_tick(ride.length as u64)?;
+                [Lane::Pitch, Lane::Yaw, Lane::Roll, Lane::Speed]
+                    .map(|lane| ride.sample(lane, tick).unwrap())
+            }
+        })
+    }
+
     /// Resolve and evaluate a validated document without changing its prescriptions.
     pub fn solve(&self) -> Result<Evaluation, String> {
         match self {
