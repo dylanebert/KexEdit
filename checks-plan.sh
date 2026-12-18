@@ -6,18 +6,27 @@ select_checks() {
         case "$path" in
             src/trajectory/fixtures.fixture.ts|src/authoring/first-drop.kex) release_benchmark=release-benchmark ;;
         esac
+        # Inputs of the binding oracle and the world/transport publication check.
         case "$path" in
             src/authoring/rust/src/bin/kexedit/*) ;;
             src/authoring/rust/src/*|src/authoring/rust/Cargo.*|src/authoring/legacy_keys.rs|\
             src/authoring/legacy_regions.rs|src/trajectory/kernel/*.rs|src/trajectory/kernel/Cargo.*|\
             src/authoring/view-*.ts|oracle/rust-core/view-wasm.check.ts|scripts/build-view-wasm.sh|scripts/view-rustc.sh|\
             oracle/rust-core/saved-ride-release-reference.jsonl|oracle/rust-core/v[56]-motion-reference.jsonl|\
-            oracle/rust-core/v1-v4-motion-reference.jsonl|src/authoring/first-drop.kex|\
-            src/path/path.ts|src/trajectory/trajectory.ts|src/authoring/prescriptions.ts|\
-            src/view-scene.check.ts|src/ride.ts|src/world.ts) view_wasm=view-wasm ;;
+            oracle/rust-core/v1-v4-motion-reference.jsonl|src/authoring/first-drop.kex|src/authoring/geometric-handoff.kex|\
+            src/authoring/body-rates.ts|src/authoring/constant-span.ts|src/authoring/document.ts|src/authoring/forces.ts|\
+            src/authoring/geometry.ts|src/authoring/json-members.ts|src/authoring/prescriptions.ts|\
+            src/authoring/shape-definitions.ts|src/authoring/shaped-transitions.ts|\
+            src/trajectory/execution.ts|src/trajectory/integrator.ts|src/trajectory/kernel.wasm.ts|src/trajectory/norm.ts|\
+            src/trajectory/observation.fixture.ts|src/trajectory/observe.ts|src/trajectory/policies.ts|\
+            src/trajectory/resample.ts|src/trajectory/ride.ts|src/trajectory/trajectory.ts|src/trajectory/transport.ts|\
+            src/path/path.ts|src/path/placement.ts|src/path/segments.ts|src/path/view.ts|\
+            src/timeline/lanes.ts|src/timeline/observations.ts|src/playback.ts|src/presentation.ts|src/ride.ts|\
+            src/rider-view.ts|src/transport.ts|src/view-scene.check.ts|src/world.ts|tests/preload.ts) view_wasm=view-wasm ;;
         esac
-        # The candidate links authoring and the motion kernel; keep their existing checks too.
+        # The native candidate links authoring and the motion kernel, not the view ABI.
         case "$path" in
+            src/authoring/rust/src/bin/kexedit_view.rs) ;;
             src/authoring/rust/src/*|src/authoring/rust/Cargo.*|src/authoring/legacy_keys.rs|\
             src/authoring/legacy_regions.rs|src/trajectory/kernel/*.rs|src/trajectory/kernel/Cargo.*|\
             src/authoring/first-drop.kex) native_cli=native-cli ;;

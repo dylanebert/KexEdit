@@ -43,11 +43,11 @@ docs=$(commit)
 expect '' "$selector" "$docs"
 put src/trajectory/kernel.wasm.ts changed
 kernel=$(commit)
-expect 'benchmark kernel focus browser-smoke' "$docs" "$kernel"
+expect 'benchmark kernel view-wasm focus browser-smoke' "$docs" "$kernel"
 put tests/editor.e2e.ts
 interaction=$(commit)
 expect 'browser' "$kernel" "$interaction"
-expect 'benchmark kernel focus browser' "$docs" "$interaction"
+expect 'benchmark kernel view-wasm focus browser' "$docs" "$interaction"
 put benchmarks/rust-core/reference.ts
 benchmark=$(commit)
 expect 'benchmark' "$interaction" "$benchmark"
@@ -68,7 +68,7 @@ expect 'benchmark release-benchmark' "$release_bench" "$shared_bench"
 mkdir -p docs
 git mv src/trajectory/kernel.wasm.ts $'docs/old\nk ernel.md'
 rename=$(commit)
-expect 'benchmark kernel focus browser-smoke' "$shared_bench" "$rename"
+expect 'benchmark kernel view-wasm focus browser-smoke' "$shared_bench" "$rename"
 git rm -q src/authoring/rust/src/lib.rs
 deletion=$(commit)
 expect 'authoring-rust native-cli view-wasm' "$rename" "$deletion"
@@ -95,7 +95,7 @@ oracle=$(commit)
 expect 'kernel authoring-rust focus' "$test" "$oracle"
 put tests/preload.ts
 preload=$(commit)
-expect 'kernel authoring-rust application gpu' "$oracle" "$preload"
+expect 'kernel authoring-rust view-wasm application gpu' "$oracle" "$preload"
 put src/authoring/first-drop.kex
 fixture=$(commit)
 expect 'benchmark release-benchmark native-cli view-wasm application gpu browser' "$preload" "$fixture"
@@ -104,7 +104,7 @@ trajectory_fixture=$(commit)
 expect 'benchmark release-benchmark kernel application gpu browser' "$fixture" "$trajectory_fixture"
 put src/trajectory/observe.ts
 observe=$(commit)
-expect 'application gpu browser' "$trajectory_fixture" "$observe"
+expect 'view-wasm application gpu browser' "$trajectory_fixture" "$observe"
 put src/trajectory/train.ts
 train=$(commit)
 expect 'application' "$observe" "$train"
@@ -180,13 +180,34 @@ done
 view_base=$previous
 put src/authoring/rust/src/bin/kexedit_view.rs
 view_rust=$(commit)
-expect 'authoring-rust native-cli view-wasm' "$view_base" "$view_rust"
 put src/authoring/view-wasm.ts
 view_binding=$(commit)
 expect 'view-wasm application gpu browser' "$view_rust" "$view_binding"
 put oracle/rust-core/view-wasm.check.ts
 view_oracle=$(commit)
 expect 'view-wasm' "$view_binding" "$view_oracle"
+
+previous=$view_oracle
+view_input() {
+    put "$1" changed
+    local next
+    next=$(commit)
+    expect "$2" "$previous" "$next"
+    previous=$next
+}
+view_input src/authoring/geometric-handoff.kex 'view-wasm application gpu browser'
+view_scene_input=$previous
+view_input src/trajectory/observation.fixture.ts 'benchmark kernel view-wasm application gpu browser'
+view_input src/transport.ts 'view-wasm application gpu browser'
+view_input src/authoring/document.ts 'benchmark kernel view-wasm application gpu browser'
+view_input src/timeline/lanes.ts 'view-wasm application gpu browser'
+view_input src/timeline/observations.ts 'view-wasm application gpu browser'
+view_input src/trajectory/observe.ts 'view-wasm application gpu browser'
+view_input oracle/rust-core/v1-v4-motion-reference.jsonl 'authoring-rust view-wasm'
+view_input oracle/rust-core/v5-motion-reference.jsonl 'authoring-rust view-wasm'
+view_input oracle/rust-core/v6-motion-reference.jsonl 'authoring-rust view-wasm'
+view_input oracle/rust-core/saved-ride-release-reference.jsonl 'kernel authoring-rust view-wasm focus'
+expect 'authoring-rust view-wasm' "$view_base" "$view_rust"
 
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
 put tests/check-selection.sh 'echo selector-fixture'
@@ -241,7 +262,8 @@ for route in "$(bash "$runner" plan "$unknown_kernel" "$cli_only")" "$(bash "$ru
     done
 done
 for route in "$(bash "$runner" plan "$view_base" "$view_rust")" \
-    "$(bash "$runner" plan "$view_rust" "$view_binding")" "$(bash "$runner" plan)"; do
+    "$(bash "$runner" plan "$view_rust" "$view_binding")" \
+    "$(bash "$runner" plan "$view_oracle" "$view_scene_input")" "$(bash "$runner" plan)"; do
     commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
     check='bun test ./oracle/rust-core/view-wasm.check.ts ./src/view-scene.check.ts'
     if [[ $(grep -Fxc "$check" <<< "$commands") != 1 ]]; then
