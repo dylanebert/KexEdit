@@ -2,7 +2,7 @@ import { beforeAll, test } from "bun:test";
 import { poseAt, rotate, type Quat, type Vec3 } from "../../src/path/path";
 import { check, compare } from "./compare";
 import { buildPublicationExample } from "./publication-native";
-import { helixPosition, k, stationCases } from "./station-cases";
+import { helixAxis, helixPosition, stationCases } from "./station-cases";
 
 type Reference = { id: string; station: number; position: Vec3; rotation: Quat };
 const key = (id: string, station: number) => `${id}@${station}`;
@@ -25,12 +25,6 @@ const coords = (id: string, field: string, actual: Vec3, value: readonly number[
         compare(id, `${field}.${axis}`, actual[i], { kind: "scalar", value: value[i], bound });
     }
 };
-
-// Rodrigues rotation around (0,1,-1)/sqrt(2), independent of quaternion math.
-function helixAxis(s: number, [x, y, z]: Vec3): Vec3 {
-    const c = Math.cos(k * s), b = Math.sin(k * s) / k, d = (1 - c) * (y - z) / 2;
-    return [c * x + b * (y + z), c * y - b * x + d, c * z - b * x - d];
-}
 
 for (const { id, path, directions, stations } of stationCases) {
     test(`native stations ${id}`, () => {

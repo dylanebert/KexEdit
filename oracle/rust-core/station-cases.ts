@@ -22,6 +22,11 @@ export function helixPosition(s: number): Vec3 {
     const along = Math.sin(k * s) / k;
     return [(Math.cos(k * s) - 1) / 2, (s - along) / 2, -(along + s) / 2];
 }
+// Rodrigues rotation around (0,1,-1)/sqrt(2), independent of quaternion math.
+export function helixAxis(s: number, [x, y, z]: Vec3): Vec3 {
+    const c = Math.cos(k * s), b = Math.sin(k * s) / k, d = (1 - c) * (y - z) / 2;
+    return [c * x + b * (y + z), c * y - b * x + d, c * z - b * x - d];
+}
 export function helixRotation(s: number): Quat {
     const half = Math.sin(k * s / 2) / k;
     return [0, half, -half, Math.cos(k * s / 2)];
