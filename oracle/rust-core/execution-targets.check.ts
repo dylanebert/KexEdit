@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { constants } from "../../src/trajectory/fixtures.fixture";
 import { END_REASONS, readTrajectory, TICK_BYTES } from "../../src/trajectory/trajectory";
 import { loadPolicyTransfers, targets } from "./policy-targets";
+import pinnedViews from "./execution-views-reference.json";
 
 const mutant = process.env.KEXEDIT_EXECUTION_MUTANT;
 const fixtures = [
@@ -47,8 +48,11 @@ for (const target of targets) {
         const actual = new TextDecoder().decode(message.subarray(0, length));
         assert.equal(actual, expected, `${target} ${name}: ${actual}`);
     }
+    const views: Partial<Record<string, number[]>> = pinnedViews;
     guards.forEach(([name, expected], index) => test(`${target} execution guard ${name}`,
-        () => guard(name, index, [], expected), 30_000));
+        () => guard(name, index, views[name] ?? [], expected), 30_000));
+    test(`${target} execution valid shrink before march`,
+        () => guard("valid shrink before march", 13, pinnedViews["valid shrink before march"], "ok"), 30_000);
     for (const [name, length, travel, expected] of capacity) test(`${target} execution capacity ${name}`,
         () => guard(name, 12, [length, travel], expected), 30_000);
     for (const fixture of fixtures) test(`${target} execution ${fixture.name}`, async () => {

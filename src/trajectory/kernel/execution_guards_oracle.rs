@@ -40,8 +40,13 @@ const INITIAL: State = State {
     distance: 0.0,
 };
 
-fn rejection(case: u32) -> Result<String, String> {
-    let mut ride = PathExecution::new(Execution::new(8, 4.try_into().unwrap(), 1.0), 64, 0.5);
+fn input_operation(case: u32, pinned: Option<&[f64]>) -> Result<String, String> {
+    const RATE: f64 = 1.0;
+    let mut ride = PathExecution::new(
+        Execution::new(8, 4.try_into().unwrap(), 1.0 / RATE),
+        64,
+        0.5,
+    );
     let exec = ride.execution_mut();
     exec.set_initial(INITIAL);
     let rows = [Input { a: 1.0, ..ZERO }, ZERO, ZERO, ZERO, ZERO, ZERO];
@@ -85,28 +90,59 @@ fn rejection(case: u32) -> Result<String, String> {
         8 => exec.set_inputs(&[CHANGE; 8], EndReason::Complete, 8.0),
         9 => exec.set_inputs(&[CHANGE], EndReason::Complete, f64::NAN),
         10 => exec.set_inputs(&[CHANGE], EndReason::Complete, f64::INFINITY),
-        _ => return Err("unknown rejection fixture".into()),
-    }
-    .err()
-    .ok_or("operation unexpectedly accepted")?;
+        13 => exec.set_inputs(&[CHANGE; 2], EndReason::Complete, 2.0),
+        _ => return Err("unknown input fixture".into()),
+    };
+    let shrink = case == 13;
+    let result = if shrink {
+        error?;
+        "ok".into()
+    } else {
+        error.err().ok_or("operation unexpectedly accepted")?
+    };
     let cleared = matches!(case, 7 | 8);
-    let expected: &[Input] = if cleared { &[] } else { &rows };
-    if exec.count() != if cleared { 0 } else { 7 }
-        || exec.end_tick() != 6
-        || exec.end_reason() != EndReason::Stalled
-        || !exec
-            .inputs()
-            .iter()
-            .map(|i| (i.omega, i.a))
-            .eq(expected.iter().map(|i| (i.omega, i.a)))
-    {
-        return Err("rejection changed input rows or metadata out of order".into());
+    let expected: &[Input] = if shrink {
+        &[CHANGE; 2]
+    } else if cleared {
+        &[]
+    } else {
+        &rows
+    };
+    let raw = floats(exec.ticks());
+    let reason = match exec.end_reason() {
+        EndReason::Complete => 0.0,
+        EndReason::Stalled => 1.0,
+        EndReason::Unsatisfiable => 2.0,
+    };
+    let view = [
+        VERSION as f64,
+        exec.count() as f64,
+        RATE,
+        exec.end_tick() as f64,
+        reason,
+        raw.len() as f64,
+    ];
+    let unchanged = [VERSION as f64, 7.0, RATE, 6.0, 1.0, ticks.len() as f64];
+    let pinned = pinned.unwrap_or(&unchanged);
+    if view != pinned {
+        return Err(format!("raw view before march (version, count, rate, endTick, reason, floats): expected {pinned:?}, got {view:?}"));
     }
-    if first_difference(floats(exec.ticks()), &ticks).is_some()
+    if !exec
+        .inputs()
+        .iter()
+        .map(|i| (i.omega, i.a))
+        .eq(expected.iter().map(|i| (i.omega, i.a)))
+    {
+        return Err("operation changed input rows out of order".into());
+    }
+    if first_difference(raw, &ticks[..raw.len()]).is_some()
         || checkpoints(exec) != boundaries
         || front(&ride)? != published
     {
-        return Err("rejection changed packed ticks, checkpoints, or published path".into());
+        return Err("operation changed visible tick bytes, checkpoints, or published path".into());
+    }
+    if shrink {
+        return Ok(result);
     }
     let expected = if cleared { (0, 0) } else { (1, 2) };
     let actual = march(ride.execution_mut())?;
@@ -152,7 +188,7 @@ fn rejection(case: u32) -> Result<String, String> {
     {
         return Err(format!("next publication: {pass:?}; expected restart {expected_restart}, dirty start {dirty_start}, and identical path at generation 2"));
     }
-    Ok(error)
+    Ok(result)
 }
 
 fn raw_overflow() -> Result<String, String> {
@@ -204,7 +240,8 @@ unsafe extern "C" fn executionGuard(
     message: *mut u8,
 ) -> u32 {
     let result = match case {
-        0..=10 => rejection(case),
+        3 | 7 | 8 | 13 => input_operation(case, Some(std::slice::from_raw_parts(source, 6))),
+        0..=10 => input_operation(case, None),
         11 => raw_overflow(),
         12 => Ok(capacities(*source as usize, *source.add(1), 0.5)
             .map(|(ticks, poses)| format!("{ticks} ticks, {poses} poses"))

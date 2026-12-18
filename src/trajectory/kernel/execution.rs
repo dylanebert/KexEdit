@@ -145,9 +145,10 @@ impl Execution {
         self.unpublished = usize::MAX;
     }
 
-    /// Packed ticks from the most recent successful march.
+    /// Packed ticks from the last march, limited to the current active count.
+    /// Input changes do not refresh these bytes until the next march.
     pub fn ticks(&self) -> &[Row] {
-        &self.ticks
+        &self.ticks[..self.ticks.len().min(self.count())]
     }
 
     /// Full-precision states from the most recent march, at ticks 0, chunk, ...

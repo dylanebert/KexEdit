@@ -1,0 +1,34 @@
+{
+  "capacity at zero": [
+    1,
+    7,
+    1,
+    6,
+    1,
+    112
+  ],
+  "empty replacement clears rows": [
+    1,
+    0,
+    1,
+    6,
+    1,
+    0
+  ],
+  "oversized replacement clears rows": [
+    1,
+    0,
+    1,
+    6,
+    1,
+    0
+  ],
+  "valid shrink before march": [
+    1,
+    3,
+    1,
+    2,
+    0,
+    48
+  ]
+}

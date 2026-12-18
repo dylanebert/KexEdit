@@ -576,9 +576,13 @@ endTick 7; Bun passes the returned packed rows and metadata to `readTrajectory`.
 The guard probes check exact diagnostics and precedence on a seeded publication,
 retained bytes and generation, next restart and dirty range. A bad endpoint
 leaves inputs active; an empty or oversized replacement with a matching endpoint
-clears the active count but retains the last endpoint, reason and path. A march
-then clears the retained Rust ticks, and a valid replacement recovers. The
-pin's active tick view truncates immediately when the count is cleared.
+clears the active count but retains the last endpoint, reason and path. Both
+release targets match the pin's immediate raw tick view: no ticks after failed
+replacement, the full view after direct capacity refusal, and the old prefix
+at the new count after valid shrink. Checkpoints and the published path are
+untouched before march. An empty march clears checkpoints and a valid
+replacement recovers. Reproduce the header and float-count capture with
+`bun oracle/rust-core/capture-execution-views.ts /path/to/bcadf862`.
 
 The overflow probe passes a finite `1e40` speed through direct path execution
 at `1e40` Hz: one metre of travel publishes a path, the raw rows expose infinite
