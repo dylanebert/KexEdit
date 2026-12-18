@@ -4,13 +4,12 @@
     import { getContext, onMount } from "svelte";
     import { assessWebGpu, blockCapability, type CapabilityOutcome } from "./capability";
     import { TRANSPORT_CONTEXT, type EditorTransport } from "./transport";
-    import { EditorScene, editorWorld, projectRideDocument, toggleRiderView } from "./world";
-    import type { SavedRideDocument } from "./authoring/document";
+    import { EditorScene, editorWorld, openSceneRide, toggleRiderView, type ProjectRide } from "./world";
     import { pageSubject } from "./page-subject";
 
     let { onCapability, onReady, onProject }: {
         onCapability: (outcome: CapabilityOutcome) => void; onReady: () => void;
-        onProject: (apply: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined) => void;
+        onProject: (apply: ProjectRide | undefined) => void;
     } = $props();
     const transport = getContext<EditorTransport>(TRANSPORT_CONTEXT);
     let canvas: HTMLCanvasElement;
@@ -39,7 +38,7 @@
                     initialize(world) {
                         attachCanvas(world, world.resource(EditorScene).camera, canvas);
                         transport.bind(world, () => toggleRiderView(world));
-                        onProject(document => projectRideDocument(world, document));
+                        if (active()) onProject((read, text) => openSceneRide(world, read, text));
                     },
                     systems: [{
                         name: "KexEditFirstFrame", group: "draw", update(world) {

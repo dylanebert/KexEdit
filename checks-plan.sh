@@ -1,10 +1,20 @@
 # Sourced by checks.sh; reads NUL-separated changed paths from Git.
 select_checks() {
-    local path benchmark= release_benchmark= kernel= authoring= native_cli= focus= application= gpu= browser=
+    local path benchmark= release_benchmark= kernel= authoring= native_cli= view_wasm= focus= application= gpu= browser=
     while IFS= read -r -d '' path; do
         # These generator inputs also keep their usual routes below.
         case "$path" in
             src/trajectory/fixtures.fixture.ts|src/authoring/first-drop.kex) release_benchmark=release-benchmark ;;
+        esac
+        case "$path" in
+            src/authoring/rust/src/bin/kexedit/*) ;;
+            src/authoring/rust/src/*|src/authoring/rust/Cargo.*|src/authoring/legacy_keys.rs|\
+            src/authoring/legacy_regions.rs|src/trajectory/kernel/*.rs|src/trajectory/kernel/Cargo.*|\
+            src/authoring/view-*.ts|oracle/rust-core/view-wasm.check.ts|scripts/build-view-wasm.sh|scripts/view-rustc.sh|\
+            oracle/rust-core/saved-ride-release-reference.jsonl|oracle/rust-core/v[56]-motion-reference.jsonl|\
+            oracle/rust-core/v1-v4-motion-reference.jsonl|src/authoring/first-drop.kex|\
+            src/path/path.ts|src/trajectory/trajectory.ts|src/authoring/prescriptions.ts|\
+            src/view-scene.check.ts|src/ride.ts|src/world.ts) view_wasm=view-wasm ;;
         esac
         # The candidate links authoring and the motion kernel; keep their existing checks too.
         case "$path" in
@@ -24,6 +34,10 @@ select_checks() {
             benchmarks/rust-core/release/.gitignore|benchmarks/rust-core/release/Cargo.*|\
             benchmarks/rust-core/release/src/*) release_benchmark=release-benchmark ;;
             benchmarks/*) ;; # benchmark data and manual tools do not qualify production code
+            oracle/rust-core/view-wasm.check.ts|src/view-scene.check.ts) ;;
+            src/authoring/view-*.ts|scripts/build-view-wasm.sh|scripts/view-rustc.sh) application=application; gpu=gpu; browser=browser ;;
+            src/testing/reference-scene.ts) application=application; gpu=gpu ;;
+            src/authoring/*.gpu.test.ts) application=application; gpu=gpu ;;
             tests/preload.ts) kernel=kernel; authoring=authoring-rust; application=application; gpu=gpu ;;
             src/authoring/preload.ts) printf '%s\n' "$all"; return ;;
             src/authoring/rust/*|oracle/rust-core/capture-v[56]-motion.ts|oracle/rust-core/saved-ride.check.ts|\
@@ -56,10 +70,10 @@ select_checks() {
                 benchmark=benchmark; kernel=kernel; application=application; gpu=gpu; browser=browser ;;
             src/*.svelte|src/*.css|src/path/*.ts|src/timeline/*.ts|src/authoring/*.kex|\
             src/main.ts|src/page-subject.ts|src/ride.ts|src/world.ts|src/playback.ts|src/transport.ts|\
-            src/presentation.ts|src/rider-view.ts|src/capability.ts)
+            src/presentation.ts|src/rider-view.ts|src/capability.ts|src/ride-selection.ts)
                 application=application; gpu=gpu; browser=browser ;;
             *) printf '%s\n' "$all"; return ;;
         esac
     done
-    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli ${application:-$focus} $gpu $browser"
+    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli $view_wasm ${application:-$focus} $gpu $browser"
 }

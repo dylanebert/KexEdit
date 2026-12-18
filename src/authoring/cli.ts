@@ -32,7 +32,10 @@ export async function runCli([verb, ...args]: string[]): Promise<Result> {
         operands[1] = resolve(operands[1]);
     }
     if (remote) return requestRide(location, verb, operands);
-    const local = async (file: string) => rideSession(file, openSavedRide(await readFile(file, "utf8")))(verb, operands);
+    const local = async (file: string) => {
+        const text = await readFile(file, "utf8");
+        return rideSession(file, text, openSavedRide(text))(verb, operands);
+    };
     return mutates(verb) ? withRideWriter(location, local) : local(location);
 }
 

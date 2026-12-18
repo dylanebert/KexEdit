@@ -1,12 +1,11 @@
 <script module lang="ts">
     import type { TransportSnapshot } from "./transport";
-    import type { SavedRideDocument } from "./authoring/document";
 
     declare global {
         interface Window {
             kexedit?: {
                 openRide(source: string | File): Promise<
-                    Pick<TransportSnapshot, "length" | "endReason" | "endTick"> & { version: SavedRideDocument["version"] }
+                    Pick<TransportSnapshot, "length" | "endReason" | "endTick"> & { version: number }
                 >;
             };
         }
@@ -17,18 +16,17 @@
     import type { CapabilityOutcome } from "./capability";
     import { onMount, setContext } from "svelte";
     import { createTransport, TRANSPORT_CONTEXT } from "./transport";
-    import { observationSeries } from "./timeline/observations";
-    import { observeTrajectory } from "./trajectory/observe";
-    const transport = createTransport((trajectory, offset) => observationSeries(observeTrajectory(trajectory, offset)));
+    const transport = createTransport();
     setContext(TRANSPORT_CONTEXT, transport);
     import Panel from "./Panel.svelte";
     import Timeline from "./Timeline.svelte";
     import View from "./View.svelte";
-    import { openSavedRide } from "./authoring/document";
+    import { loadSavedRideReader } from "./authoring/view-module";
+    import { createRideSelection } from "./ride-selection";
+    import type { ProjectRide } from "./world";
     import { hostViewExchange, hostViewOffsetHeader, hostViewPage, hostViewRide } from "./authoring/host-view-route";
-    import type { projectRideDocument } from "./world";
-
-    let project: ((document: SavedRideDocument) => ReturnType<typeof projectRideDocument>) | undefined;
+    let project: ProjectRide | undefined;
+    let reader: ReturnType<typeof loadSavedRideReader> | undefined;
     const hosted = location.pathname === hostViewPage;
     const sessionKey = "kexedit-host-view-session";
     const joinError = "Cannot join the host view. Restart the host for a new URL.";
@@ -36,26 +34,30 @@
     if (token) history.replaceState(history.state, "", hostViewPage);
     const lifetime = new AbortController();
     let poll: ReturnType<typeof setTimeout> | undefined;
-    let selection = 0;
+    const selection = createRideSelection();
     let shellReady = $state(false);
     let savedVerdict = $state<Awaited<ReturnType<typeof openRide>>>();
     let savedError = $state("");
     /** Open saved JSON text or a File read-only, and return the projected ride's verdict. */
     async function openRide(source: string | File, rewind = true, offset = 0) {
         if (!shellReady || !project) throw new Error("KexEdit view is not ready");
-        const selected = ++selection;
-        const text = typeof source === "string" ? source : await source.text();
-        if (!project || selected !== selection) throw new Error("Ride open was superseded");
-        const document = openSavedRide(text);
-        project(document);
-        transport.setObservationOffset(offset);
-        // Opening starts paused at zero; a followed host edit keeps the person's playback.
-        if (rewind) transport.setPlaying(false);
-        transport.scrub(rewind ? 0 : transport.snapshot()!.playhead);
-        const { length, endReason, endTick } = transport.snapshot()!;
-        const verdict = { version: document.version, length, endReason, endTick };
-        savedVerdict = verdict;
-        return verdict;
+        return selection.open(async check => {
+            const text = typeof source === "string" ? source : await source.text();
+            check();
+            reader ??= loadSavedRideReader().catch(error => { reader = undefined; throw error; });
+            return { text, read: await reader };
+        }, ({ read, text }) => {
+            if (!project) throw new Error("Ride open was superseded");
+            const version = project(read, text);
+            transport.setObservationOffset(offset);
+            // Opening starts paused at zero; a followed host edit keeps the person's playback.
+            if (rewind) transport.setPlaying(false);
+            transport.scrub(rewind ? 0 : transport.snapshot()!.playhead);
+            const { length, endReason, endTick } = transport.snapshot()!;
+            const verdict = { version, length, endReason, endTick };
+            savedVerdict = verdict;
+            return verdict;
+        });
     }
 
     async function viewReady() {
@@ -88,6 +90,7 @@
         let previous: string | undefined;
         let previousOffset: number | undefined;
         const follow = async () => {
+            const requested = selection.current();
             try {
                 const response = await request(hostViewRide, session);
                 if (response.status === 403) {
@@ -98,7 +101,7 @@
                 const text = await response.text();
                 if (lifetime.signal.aborted) return;
                 const offset = Number(response.headers.get(hostViewOffsetHeader) ?? 0);
-                if (text !== previous || offset !== previousOffset) {
+                if (requested() && (text !== previous || offset !== previousOffset)) {
                     const first = !savedVerdict;
                     // A committed ride can still fail to solve; name it and keep following the host.
                     previous = text;
@@ -107,7 +110,7 @@
                         await openRide(text, first, offset);
                         savedError = "";
                     } catch (error) {
-                        savedError = `Cannot show the host ride: ${error instanceof Error ? error.message : String(error)}`;
+                        if (!lifetime.signal.aborted) savedError = `Cannot show the host ride: ${error instanceof Error ? error.message : String(error)}`;
                     }
                 }
                 if (!lifetime.signal.aborted) poll = setTimeout(follow, 250);
@@ -137,7 +140,8 @@
         shell.addEventListener('pointerdown', preventFocus, true);
         shell.addEventListener('focusin', releaseFocus);
         return () => {
-            ++selection;
+            selection.dispose();
+            reader = undefined;
             if (window.kexedit === controls) delete window.kexedit;
             lifetime.abort();
             clearTimeout(poll);

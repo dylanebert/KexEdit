@@ -114,7 +114,7 @@ async function replaceRide(file: string, bytes: string) {
 }
 
 /** A file call uses a fresh session; a host keeps it across serialized requests. */
-export function rideSession(file: string, document: SavedRideDocument, defaultOffset = 0) {
+export function rideSession(file: string, text: string, document: SavedRideDocument, defaultOffset = 0) {
     const history: RideOp[][] = [];
     return async (verb: string, args: string[]): Promise<Result> => {
         try {
@@ -160,7 +160,7 @@ export function rideSession(file: string, document: SavedRideDocument, defaultOf
                     if (flag !== "--output" || !output || output.startsWith("--") ||
                         args.length > 3 || (args.length === 3 && replace !== "--replace")) break;
                     const { captureRide } = await import("./capture");
-                    return json(await captureRide(document, file, output, replace === "--replace"));
+                    return json(await captureRide(text, file, output, replace === "--replace"));
                 }
                 case "sample": {
                     if (args.length !== 1) break;
@@ -186,6 +186,7 @@ export function rideSession(file: string, document: SavedRideDocument, defaultOf
                     const next = applyOps(document, ops);
                     const bytes = saveKex(next.document);
                     await replaceRide(file, bytes);
+                    text = bytes;
                     document = next.document;
                     if (verb === "apply") {
                         history.push(next.inverse);

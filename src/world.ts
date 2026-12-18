@@ -9,8 +9,8 @@ import { PathGeometry, pathGizmo } from "./path/view";
 import { CAR_EDGE_WIDTH, carStations, carWireframe, DEFAULT_TRAIN_DISPLAY, minimumTrainLength, openingTrainCorners, PresentationPlugin, TrainCar, type TrainDisplay } from "./presentation";
 import { TransportObservationPlugin } from "./transport";
 import type { DisplayRanges } from "./timeline/lanes";
-import { createRideEntity, LaneDisplay, readRide, replaceRideEntity } from "./ride";
-import type { SavedRideDocument } from "./authoring/document";
+import { createRideEntity, LaneDisplay, publicationFrame, readRide, replaceRideEntity, type RideFrame } from "./ride";
+import type { SolvedRide } from "./authoring/view-wasm";
 import { TransportSystem } from "./playback";
 import { riderPose, RiderView } from "./rider-view";
 
@@ -85,10 +85,10 @@ function gizmo(world: World, asset: GizmoAsset): number {
     return eid;
 }
 
-function mountRide(world: World, document: SavedRideDocument): void {
+function mountRide(world: World, frame: RideFrame): void {
     const scene = world.resource(EditorScene);
-    scene.ride = createRideEntity(world, document);
-    const ride = readRide(world, scene.ride).ride;
+    scene.ride = createRideEntity(world, frame);
+    const ride = frame.pathSource;
     const published = ride?.path();
     const asset = published ? pathGizmo(published.path) : new GizmoAsset();
     scene.path = gizmo(world, asset);
@@ -108,20 +108,33 @@ function mountRide(world: World, document: SavedRideDocument): void {
     });
 }
 
-/** Project a saved document into the existing scene; presentation updates on the next step. */
-export function projectRideDocument(world: World, document: SavedRideDocument) {
+/** Project a solved frame into the existing scene; presentation updates on the next step. */
+export function projectRideFrame(world: World, frame: RideFrame) {
     const scene = world.resource(EditorScene);
     if (scene.ride === -1) {
-        mountRide(world, document);
+        mountRide(world, frame);
         frameRide(world);
-    } else replaceRideEntity(world, scene.ride, document);
+    } else replaceRideEntity(world, scene.ride, frame);
 }
+
+/** Solve saved text and transfer the publication to the scene. */
+export function openSceneRide(world: World, read: (text: string) => SolvedRide, text: string) {
+    const publication = read(text);
+    try {
+        projectRideFrame(world, publicationFrame(publication));
+    } catch (error) {
+        publication.dispose();
+        throw error;
+    }
+    return publication.version;
+}
+export type ProjectRide = (read: (text: string) => SolvedRide, text: string) => number;
 
 // Frame the solved prefix and the visible train once, without disturbing the orbit on live edits.
 function frameRide(world: World) {
     const scene = world.resource(EditorScene);
     const { camera } = scene;
-    const { ride, trajectory } = readRide(world, scene.ride);
+    const { pathSource: ride, trajectory } = readRide(world, scene.ride);
     if (!ride) return;
     const { path } = ride.path();
     if (!path.header.count) return;
@@ -151,16 +164,16 @@ function frameRide(world: World) {
 }
 
 /** Bind the newest startup document before the first simulation and draw, after renderer warmup. */
-export function liveRideStartup(initial: () => SavedRideDocument | undefined, latest: () => SavedRideDocument,
-    bind: (apply: (document: SavedRideDocument) => void) => void, active: () => boolean,
-    fail: (error: unknown) => void): System {
+export function liveRideStartup<T>(initial: () => T | undefined, latest: () => T,
+    bind: (apply: (document: T) => void) => void, active: () => boolean,
+    fail: (error: unknown) => void, project: (world: World, document: T) => void): System {
     let started = false;
     return {
         name: "KexEditLiveStartup", group: "setup", update(world) {
             if (started || !active()) return;
             started = true;
-            const apply = (document: SavedRideDocument) => {
-                if (active()) return projectRideDocument(world, document);
+            const apply = (document: T) => {
+                if (active()) return project(world, document);
             };
             try {
                 const current = latest();
@@ -172,7 +185,7 @@ export function liveRideStartup(initial: () => SavedRideDocument | undefined, la
 }
 
 /** Compose the retained editor scene. Train dimensions are presentation only, never saved. */
-export function editorWorld(initialRide?: () => SavedRideDocument, ranges: DisplayRanges = {},
+export function editorWorld(initialRide?: () => RideFrame, ranges: DisplayRanges = {},
     train: TrainDisplay = DEFAULT_TRAIN_DISPLAY): Plugin {
     return {
         name: "KexEditView", dependencies: [PresentationPlugin, TransportObservationPlugin, OrbitPlugin, GridPlugin],

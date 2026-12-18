@@ -11,7 +11,16 @@ const cli = "src/authoring/cli.ts";
 
 test.use({ headless: true, trace: "off" });
 
-test("host view requires its handle and follows apply and undo without replacing the editor", async ({ page, request }) => {
+for (const isolated of [false, true]) test(`host view follows apply, undo and playback (${isolated ? "isolated" : "unisolated"})`, async ({ page, request }) => {
+    if (isolated) {
+        // Change only the document policy; the host still serves the actual build, session and snapshots.
+        await page.route(url => url.pathname === "/view", async route => {
+            const response = await route.fetch();
+            await route.fulfill({ response, headers: { ...response.headers(),
+                "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp",
+            } });
+        });
+    }
     const dir = await mkdtemp(join(tmpdir(), "kexedit-view-"));
     const ride = join(dir, "ride.kex");
     const target = join(dir, "ride.sock");
@@ -43,6 +52,8 @@ test("host view requires its handle and follows apply and undo without replacing
             expect(exchanged.status()).toBe(200);
             expect(exchanged.headers()["cache-control"]).toBe("no-store");
             expect(page.url()).toBe(clean);
+            expect(await page.evaluate(() => ({ isolated: crossOriginIsolated, shared: typeof SharedArrayBuffer })))
+                .toEqual({ isolated, shared: isolated ? "function" : "undefined" });
             expect(navigation?.headers()["referrer-policy"]).toBe("no-referrer");
             const bearer = await exchanged.text();
             expect(/^[\w-]{43}$/.test(bearer) && bearer !== token).toBe(true);
@@ -95,7 +106,7 @@ test("host view requires its handle and follows apply and undo without replacing
             remote("undo");
             await assertLength("650");
             // The reader accepts an edit that cannot be solved; the view names its error and keeps following.
-            remote("apply", '[{"p":["transitions",0,"to"],"od":-0.2497659112738484,"oi":1e300}]');
+            remote("apply", '[{"p":["transitions",0,"to"],"od":-0.2497659112738484,"oi":1e100}]');
             // Playwright's FORCE_COLOR makes Bun color stderr.
             const solved = spawnSync("bun", [cli, "solve", "--target", target],
                 { encoding: "utf8", env: { ...process.env, FORCE_COLOR: undefined, NO_COLOR: "1" } });
@@ -191,7 +202,7 @@ test("host view recovers when the host starts on a ride that fails to solve", as
     const cliRun = (...args: string[]) => execFileSync("bun", [cli, ...args], { encoding: "utf8" });
     try {
         await copyFile("src/authoring/first-drop.kex", ride);
-        cliRun("apply", ride, '[{"p":["transitions",0,"to"],"od":-0.2497659112738484,"oi":1e300}]');
+        cliRun("apply", ride, '[{"p":["transitions",0,"to"],"od":-0.2497659112738484,"oi":1e100}]');
         const host = spawn("bun", [cli, "host", ride, "--target", target, "--view", "--no-open"],
             { stdio: ["ignore", "pipe", "inherit"] });
         const exited = once(host, "exit");
@@ -206,7 +217,7 @@ test("host view recovers when the host starts on a ride that fails to solve", as
             const alert = page.getByRole("alert");
             await expect(alert).toContainText(solved.stderr.trim().replace(/^evaluation error: /, ""));
             // The first ride the view can show arrives through a followed edit.
-            cliRun("apply", "--target", target, '[{"p":["transitions",0,"to"],"od":1e300,"oi":-0.2497659112738484}]');
+            cliRun("apply", "--target", target, '[{"p":["transitions",0,"to"],"od":1e100,"oi":-0.2497659112738484}]');
             const shell = page.locator('[data-region="shell"]');
             await expect(shell).toHaveAttribute("data-ride-length", "650");
             await expect(alert).toHaveCount(0);

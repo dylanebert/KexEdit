@@ -252,7 +252,9 @@ function compareObservations(ride: SolvedRide, label: string) {
 }
 
 if (!controls && !stage2) test("release reader: v1–v6 exact streams, lanes, observations, diagnostics and ownership", () => scratch(dir => {
-    const module = build(root, join(dir, "target"), 52_000);
+    const artifact = process.env.KEXEDIT_VIEW_ARTIFACT;
+    const module = artifact ? new WebAssembly.Module(readFileSync(artifact)) : build(root, join(dir, "target"), 52_000);
+    expect(WebAssembly.Module.imports(module)).toEqual([]);
     const memory = new WebAssembly.Instance(module).exports.memory as WebAssembly.Memory;
     expect(memory.buffer).toBeInstanceOf(ArrayBuffer);
     const read = createSavedRideReader(module), other = createSavedRideReader(module);

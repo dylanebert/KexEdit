@@ -25,9 +25,10 @@ export async function hostRide(ride: string, target: string, view?: { noOpen: bo
     if (existing) throw new Error(`target already exists: ${target}`);
     let stopClient: Socket | undefined;
     await withRideWriter(ride, async file => {
-        const document = openSavedRide(await readFile(file, "utf8"));
+        const text = await readFile(file, "utf8");
+        const document = openSavedRide(text);
         if (document.version !== 5 && document.version !== 6) throw new Error("host requires a version 5 or 6 ride");
-        const run = rideSession(file, document, view?.offsetMeters);
+        const run = rideSession(file, text, document, view?.offsetMeters);
         let queue = Promise.resolve();
         let stopping = false;
         const sockets = new Set<Socket>();

@@ -6,10 +6,11 @@ import { RideHeader } from "./ride";
 import { HELD_CAR_OPACITY, TrainCar, TrainDisplaySystem } from "./presentation";
 import { MotionPlugin } from "./playback";
 import { createTransport, TransportObservationPlugin } from "./transport";
-import { createRideEntity, readRide, RideExecutions } from "./ride";
+import { readRide, RideExecutions } from "./ride";
+import { createRideEntity, projectRideDocument } from "./testing/reference-scene";
 import { openRide } from "./authoring/document";
 import { withHeldKey } from "./testing/legacy-ride";
-import { EditorScene, projectRideDocument } from "./world";
+import { EditorScene } from "./world";
 import { sampledFixture, straightRates } from "./testing/sampled-ride";
 import { RIDE_INTENTS_STALLED, RIDE_START } from "./trajectory/ride.fixture";
 

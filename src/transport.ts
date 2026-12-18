@@ -3,7 +3,7 @@ import { LaneDisplay, readRide, RideHeader, Transport, type RideEntity } from ".
 import { scrub } from "./trajectory/transport";
 import { MotionPlugin, TransportSystem } from "./playback";
 import type { LaneSpan } from "./timeline/lanes";
-import { projectObservations, type ObservationSeries, type ObservationTrace } from "./timeline/observations";
+import { observationSeries, projectObservations, type ObservationSeries, type ObservationTrace } from "./timeline/observations";
 import type { Trajectory } from "./trajectory/trajectory";
 import { RiderView } from "./rider-view";
 
@@ -37,13 +37,13 @@ export function createTransport(readSeries?: ReadSeries) {
     let offset = 0;
     let cached: { source: RideEntity["ride"] | LaneSpan[][]; generation: number; offset: number; result: Observations } | undefined;
     function observations(world: World, ride: RideEntity): Observations | undefined {
-        if (!readSeries) return;
+        if (!ride.observe && !readSeries) return;
         const source = ride.ride ?? ride.lanes;
         const generation = ride.ride?.generation() ?? 0;
         if (cached?.source === source && cached.generation === generation && cached.offset === offset) return cached.result;
         let result: Observations;
         try {
-            const series = readSeries(ride.trajectory, offset);
+            const series = ride.observe ? observationSeries(ride.observe(offset)) : readSeries!(ride.trajectory, offset);
             result = { traces: projectObservations(series, ride.trajectory.header.endTick, world.resource(LaneDisplay).ranges) };
         } catch (error) {
             result = { error: error instanceof Error ? error.message : String(error) };

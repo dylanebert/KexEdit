@@ -7,8 +7,9 @@ import { createTransport, TransportObservationPlugin } from "./transport";
 import straight from "./authoring/straight.ride.json";
 import { resolveRide, validateRide, type RideDocument, type SavedRideDocument } from "./authoring/document";
 import { withHeldKey } from "./testing/legacy-ride";
-import { createRideEntity, readRide } from "./ride";
-import { EditorScene, editorWorld, liveRideStartup, projectRideDocument, toggleRiderView } from "./world";
+import { readRide } from "./ride";
+import { createRideEntity, editorWorld, projectRideDocument } from "./testing/reference-scene";
+import { EditorScene, liveRideStartup, toggleRiderView } from "./world";
 import { sampledFixture, straightRates } from "./testing/sampled-ride";
 import { TransportSystem } from "./playback";
 import type { Intent } from "./trajectory/policies";
@@ -183,7 +184,7 @@ test("a snapshot arriving during warmup is projected before simulation and the f
     const scene = world.resource(EditorScene);
     scene.ride = createRideEntity(world, initial);
     world.addSystem(liveRideStartup(() => initial, () => latest, project => { apply = project; },
-        () => active, error => { throw error; }));
+        () => active, error => { throw error; }, projectRideDocument));
     const observed: number[] = [];
     for (const group of ["simulation", "draw"] as const) {
         world.addSystem({ name: group, group, update: () => observed.push(readRide(world, scene.ride).header.endTick) });

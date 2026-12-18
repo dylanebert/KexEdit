@@ -2,8 +2,7 @@ import { type Plugin, type System } from "@dylanebert/shallot";
 import { drawLine, GizmoAsset, LinesPlugin } from "@dylanebert/shallot/extras";
 import type { Path } from "./path";
 import { visitSegments } from "./segments";
-import { RideExecutions, RideHeader, RidePlugin } from "../ride";
-import type { Ride } from "../trajectory/execution";
+import { RideExecutions, RideHeader, RidePlugin, type PathSource } from "../ride";
 
 export { PATH_BYTES } from "./segments";
 
@@ -14,12 +13,12 @@ export function pathGizmo(source: Path, asset = new GizmoAsset()): GizmoAsset {
     return asset;
 }
 
-export const PathGeometry = { create: () => new Map<number, { asset: GizmoAsset; ride?: Ride; generation: number }>() };
+export const PathGeometry = { create: () => new Map<number, { asset: GizmoAsset; ride?: PathSource; generation: number }>() };
 export const PathSyncSystem: System = {
     name: "KexEditPathSync", group: "simulation",
     update(world) {
         for (const [eid, view] of world.resource(PathGeometry)) {
-            const ride = world.exists(eid) ? world.resource(RideExecutions).get(eid)?.ride : undefined;
+            const ride = world.exists(eid) ? world.resource(RideExecutions).get(eid)?.pathSource : undefined;
             if (!ride) {
                 view.asset.segments.count = 0;
                 view.ride = undefined;

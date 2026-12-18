@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-all='selection benchmark release-benchmark kernel authoring-rust native-cli application gpu browser'
+all='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application gpu browser'
 authoring_targets=(./oracle/rust-core/{edit,envelope,legacy-document,v5,v6}-targets.check.ts)
 saved_ride_targets=(./oracle/rust-core/saved-ride.check.ts)
 
@@ -47,7 +47,7 @@ case "${1:-}" in
                     cargo test --locked --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib --tests
                     targets=(./tests/resolved-march/targets.check.ts)
                     for path in ./oracle/rust-core/*.check.ts; do
-                        case " ${authoring_targets[*]} ${saved_ride_targets[*]} " in
+                        case " ${authoring_targets[*]} ${saved_ride_targets[*]} ./oracle/rust-core/view-wasm.check.ts " in
                             *" $path "*) ;; # selected separately
                             *) targets+=("$path") ;;
                         esac
@@ -68,7 +68,13 @@ case "${1:-}" in
                     bun check
                     bun run typecheck
                     bun run test --path-ignore-patterns '**/*.gpu.test.ts' ;;
-                gpu) bun test .gpu.test.ts ;;
+                view-wasm)
+                    bun run build:view
+                    KEXEDIT_VIEW_ARTIFACT=src/authoring/rust/target/wasm32-unknown-unknown/release/kexedit_view.wasm \
+                        bun test ./oracle/rust-core/view-wasm.check.ts ./src/view-scene.check.ts ;;
+                gpu)
+                    bun run build:view
+                    bun test .gpu.test.ts ;;
                 browser-smoke) bunx playwright test --workers=1 --grep @shipped-kernel ;;
                 browser) bunx playwright test --workers=1 ;;
                 *) echo "Unknown check tier: $tier" >&2; exit 2 ;;

@@ -1,12 +1,11 @@
 import { component, entity, f32, type Plugin, type System, Transform, TransformPlugin, type World } from "@dylanebert/shallot";
 import { drawLine, Gizmo, GizmoAsset } from "@dylanebert/shallot/extras";
 import { MotionPlugin, TransportSystem } from "./playback";
-import { readRide, RideExecutions } from "./ride";
+import { readRide, RideExecutions, type PathSource as Ride } from "./ride";
 import { PathPlugin } from "./path/view";
 import { RiderView } from "./rider-view";
 import { pathOffsetPose } from "./path/placement";
 import { type Path, rotate, type Vec3 } from "./path/path";
-import type { Ride } from "./trajectory/execution";
 import { tickAt, TICK_FLOATS, TICK_LANES, type Trajectory } from "./trajectory/trajectory";
 
 /** Editor-only car dimensions and asset origin relative to the blended heartline frame, in metres. */
@@ -132,7 +131,7 @@ export const TrainDisplaySystem: System = {
                 gizmos.opacity.set(eid, 0);
                 continue;
             }
-            const { ride, trajectory, transport } = readRide(world, rideEid);
+            const { pathSource: ride, trajectory, transport } = readRide(world, rideEid);
             const { endTick, endReason } = trajectory.header;
             const tick = Math.max(0, Math.min(Math.floor(transport.playhead), endTick));
             if (!ride) {

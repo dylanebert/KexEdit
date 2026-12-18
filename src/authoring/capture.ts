@@ -4,11 +4,11 @@ import { openGpuApp } from "@dylanebert/shallot/testing/gpu";
 import { link, lstat, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PNG } from "pngjs";
-import { EditorScene, editorWorld, projectRideDocument } from "../world";
-import type { SavedRideDocument } from "./document";
+import { EditorScene, editorWorld, openSceneRide } from "../world";
+import { loadHeadlessRideReader } from "./view-module-headless";
 
 /** Draw the editor's initial view and publish only a complete PNG. */
-export async function captureRide(document: SavedRideDocument, ride: string, output: string, replace: boolean) {
+export async function captureRide(text: string, ride: string, output: string, replace: boolean) {
     const exists = () => new Error("artifact already exists; pass --replace or choose another --output path");
     const checkOutput = async () => {
         const entry = await lstat(output).catch(error => {
@@ -21,6 +21,7 @@ export async function captureRide(document: SavedRideDocument, ride: string, out
         if (source.dev === entry.dev && source.ino === entry.ino) throw new Error("capture cannot replace its ride");
     };
     await checkOutput();
+    const read = await loadHeadlessRideReader();
     const { width, height } = CAPTURE_CONTRACT;
     const app = await openGpuApp({ plugins: [editorWorld()] });
     let png: Buffer;
@@ -33,7 +34,7 @@ export async function captureRide(document: SavedRideDocument, ride: string, out
         // transport stays at tick zero while simulation places the train and the orbit snaps.
         world.step(0);
         await world.frameFence;
-        projectRideDocument(world, document);
+        openSceneRide(world, read, text);
         world.step(1 / 60);
         const { rgba } = await captureTexture(world, eid);
         await world.frameFence;

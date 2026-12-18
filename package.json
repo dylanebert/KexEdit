@@ -9,8 +9,9 @@
     },
     "scripts": {
         "kexedit": "bun src/authoring/cli.ts",
-        "dev": "vite",
-        "build": "vite build",
+        "build:view": "bash scripts/build-view-wasm.sh",
+        "dev": "bun run build:view && vite",
+        "build": "bun run build:view && vite build",
         "preview": "vite preview",
         "test": "bun test",
         "typecheck": "svelte-check --tsconfig ./tsconfig.json"

@@ -50,7 +50,7 @@ export async function serveHostView(readRide: () => Promise<string>, { noOpen, o
                         res.writeHead(405).end();
                         return;
                     }
-                    if (/^\/assets\/[\w.-]+\.(?:js|css)$/.test(req.url ?? "")) {
+                    if (/^\/assets\/[\w.-]+\.(?:js|css|wasm)$/.test(req.url ?? "")) {
                         next();
                         return;
                     }

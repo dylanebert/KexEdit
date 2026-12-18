@@ -1,8 +1,8 @@
 import { component, f32, type Plugin, type World, u8, u32 } from "@dylanebert/shallot";
 import type { Ride as ExecutionRide } from "./trajectory/execution";
 import type { Refusal } from "./trajectory/policies";
-import { evaluateRide } from "./trajectory/ride";
-import { resolveRide, type SavedRideDocument } from "./authoring/document";
+import type { SolvedRide } from "./authoring/view-wasm";
+import type { PrescriptionLanes } from "./authoring/prescriptions";
 import { type DisplayRanges, type LaneSpan, projectLanes } from "./timeline/lanes";
 import type { TransportValue } from "./trajectory/transport";
 import { END_REASONS, type EndReason, type Trajectory } from "./trajectory/trajectory";
@@ -16,15 +16,21 @@ export const Transport = component("KexEditTransport", {
     playhead: f32, playing: u8, rate: f32, loop: u8,
 }, { defaults: () => ({ playhead: 0, playing: 0, rate: 1, loop: 1 }) });
 
-type Evaluation = ReturnType<typeof evaluateRide>;
-type RideRecord = { refusal?: Refusal; lanes: LaneSpan[][] } & (
-    { ride: ExecutionRide } | { ride?: undefined; trajectory: Trajectory }
-);
+export type PathSource = Pick<ExecutionRide, "path" | "generation">;
+export type RideFrame = Pick<SolvedRide, "length" | "trajectory" | "refusal" | "lanes"> & {
+    ride?: ExecutionRide;
+    pathSource?: PathSource;
+    publication?: SolvedRide;
+};
+type RideRecord = Omit<RideFrame, "lanes"> & { lanes: LaneSpan[][] };
 
 /** Evaluations belong to the world, including when eids coincide across apps. */
 export const RideExecutions = { create(world: World) {
     const records = new Map<number, RideRecord>();
-    world.onDispose(() => records.clear());
+    world.onDispose(() => {
+        for (const record of records.values()) record.publication?.dispose();
+        records.clear();
+    });
     return records;
 } };
 export const RidePlugin: Plugin = { name: "KexEditRide", components: [RideHeader, Transport] };
@@ -35,40 +41,49 @@ export interface RideHeaderValue {
 
 export interface RideEntity {
     eid: number; header: RideHeaderValue; transport: TransportValue;
-    ride?: ExecutionRide; trajectory: Trajectory; refusal?: Refusal; lanes: LaneSpan[][];
+    ride?: ExecutionRide; pathSource?: PathSource; trajectory: Trajectory;
+    observe?: SolvedRide["observe"]; refusal?: Refusal; lanes: LaneSpan[][];
 }
 
 export const LaneDisplay = { create: (): { ranges: DisplayRanges } => ({ ranges: {} }) };
 
-function evaluateDocument(world: World, document: SavedRideDocument) {
-    const source = resolveRide(document);
-    return { ...evaluateRide(source), lanes: projectLanes(source.lanes, world.resource(LaneDisplay).ranges) };
+export function publicationFrame(publication: SolvedRide): RideFrame {
+    const { path, trajectory, length, refusal, lanes } = publication;
+    return { trajectory, length, refusal, lanes, publication,
+        pathSource: path && { path: () => path, generation: () => path.generation } };
 }
 
-/** Attach a document's lane projection and last-good execution to a new entity. */
-export function createRideEntity(world: World, document: SavedRideDocument): number {
-    const evaluation = evaluateDocument(world, document);
+function displayLanes(world: World, lanes: PrescriptionLanes) {
+    return projectLanes(lanes, world.resource(LaneDisplay).ranges);
+}
+
+/** Attach an already solved frame to a new entity. */
+export function createRideEntity(world: World, frame: RideFrame): number {
+    const lanes = displayLanes(world, frame.lanes);
     const eid = world.create();
-    attachEvaluation(world, eid, evaluation);
+    attachFrame(world, eid, { ...frame, lanes });
     world.add(eid, Transport);
     return eid;
 }
 
-/** Evaluate before replacing motion so errors leave the retained ride and transport intact. */
-export function replaceRideEntity(world: World, eid: number, document: SavedRideDocument): void {
+/** Keep transport when replacing a successfully solved frame. */
+export function replaceRideEntity(world: World, eid: number, frame: RideFrame): void {
     if (!world.exists(eid) || !world.has(eid, RideHeader) || !world.has(eid, Transport))
         throw new Error(`ride ${eid}: expected a live ride with transport`);
-    attachEvaluation(world, eid, evaluateDocument(world, document));
+    attachFrame(world, eid, { ...frame, lanes: displayLanes(world, frame.lanes) });
 }
 
-function attachEvaluation(world: World, eid: number, evaluation: Evaluation & { lanes: LaneSpan[][] }): void {
-    const { ride, trajectory, refusal, length, lanes } = evaluation;
+function attachFrame(world: World, eid: number, frame: RideRecord): void {
+    const { trajectory, length, pathSource } = frame;
     world.add(eid, RideHeader, {
         length, count: trajectory.header.count, rate: trajectory.header.rate,
         endReason: END_REASONS.indexOf(trajectory.header.endReason), endTick: trajectory.header.endTick,
-        generation: ride?.generation() ?? 0,
+        generation: pathSource?.generation() ?? 0,
     });
-    world.resource(RideExecutions).set(eid, ride ? { ride, refusal, lanes } : { trajectory, refusal, lanes });
+    const records = world.resource(RideExecutions);
+    const previous = records.get(eid)?.publication;
+    records.set(eid, frame);
+    if (previous !== frame.publication) previous?.dispose();
 }
 
 export function readRide(world: World, eid: number): RideEntity {
@@ -84,7 +99,8 @@ export function readRide(world: World, eid: number): RideEntity {
             endReason, endTick: h.endTick.get(eid), generation: h.generation.get(eid) },
         transport: { playhead: t.playhead.get(eid), playing: t.playing.get(eid) !== 0,
             rate: t.rate.get(eid), loop: t.loop.get(eid) !== 0 },
-        ride: record.ride, trajectory: record.ride ? record.ride.trajectory() : record.trajectory,
+        ride: record.ride, pathSource: record.pathSource, observe: record.publication?.observe,
+        trajectory: record.ride ? record.ride.trajectory() : record.trajectory,
         refusal: record.refusal, lanes: record.lanes,
     };
 }

@@ -29,7 +29,7 @@ put src/trajectory/kernel.wasm.ts
 put src/authoring/rust/src/lib.rs
 put oracle/rust-core/saved-ride.check.ts
 base=$(commit)
-full='selection benchmark release-benchmark kernel authoring-rust native-cli application gpu browser'
+full='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application gpu browser'
 expect '' "$base" HEAD
 put checks-plan.sh
 selector=$(commit)
@@ -71,22 +71,22 @@ rename=$(commit)
 expect 'benchmark kernel focus browser-smoke' "$shared_bench" "$rename"
 git rm -q src/authoring/rust/src/lib.rs
 deletion=$(commit)
-expect 'authoring-rust native-cli' "$rename" "$deletion"
+expect 'authoring-rust native-cli view-wasm' "$rename" "$deletion"
 put oracle/rust-core/capture-v6-motion.ts
 put oracle/rust-core/v6-motion-reference.jsonl
 sampled=$(commit)
-expect 'authoring-rust' "$deletion" "$sampled"
+expect 'authoring-rust view-wasm' "$deletion" "$sampled"
 put oracle/rust-core/capture-legacy-ride.ts
 put oracle/rust-core/v1-v4-motion-reference.jsonl
 saved=$(commit)
-expect 'authoring-rust' "$sampled" "$saved"
+expect 'authoring-rust view-wasm' "$sampled" "$saved"
 put src/trajectory/kernel/execution.rs
 native=$(commit)
-expect 'kernel native-cli' "$saved" "$native"
+expect 'kernel native-cli view-wasm' "$saved" "$native"
 put oracle/rust-core/execution-targets.check.ts
 oracle_execution=$(commit)
 expect 'kernel focus' "$native" "$oracle_execution"
-expect 'kernel native-cli focus' "$saved" "$oracle_execution"
+expect 'kernel native-cli view-wasm focus' "$saved" "$oracle_execution"
 put src/trajectory/observe.test.ts
 test=$(commit)
 expect 'focus' "$oracle_execution" "$test"
@@ -98,7 +98,7 @@ preload=$(commit)
 expect 'kernel authoring-rust application gpu' "$oracle" "$preload"
 put src/authoring/first-drop.kex
 fixture=$(commit)
-expect 'benchmark release-benchmark native-cli application gpu browser' "$preload" "$fixture"
+expect 'benchmark release-benchmark native-cli view-wasm application gpu browser' "$preload" "$fixture"
 put src/trajectory/fixtures.fixture.ts
 trajectory_fixture=$(commit)
 expect 'benchmark release-benchmark kernel application gpu browser' "$fixture" "$trajectory_fixture"
@@ -110,11 +110,11 @@ train=$(commit)
 expect 'application' "$observe" "$train"
 put src/path/path.ts
 path=$(commit)
-expect 'benchmark kernel application gpu browser' "$train" "$path"
+expect 'benchmark kernel view-wasm application gpu browser' "$train" "$path"
 put src/trajectory/kernel.wasm.ts
 mixed=$(commit)
-expect 'benchmark kernel application gpu browser' "$trajectory_fixture" "$mixed"
-expect 'benchmark release-benchmark kernel application gpu browser' "$fixture" "$mixed"
+expect 'benchmark kernel view-wasm application gpu browser' "$trajectory_fixture" "$mixed"
+expect 'benchmark release-benchmark kernel view-wasm application gpu browser' "$fixture" "$mixed"
 put .github/workflows/other.yml
 unknown=$(commit)
 expect "$full" "$mixed" "$unknown"
@@ -123,7 +123,7 @@ selector_test=$(commit)
 expect 'selection' "$unknown" "$selector_test"
 put src/trajectory/kernel/lib.rs
 selector_kernel=$(commit)
-expect 'selection kernel native-cli' "$unknown" "$selector_kernel"
+expect 'selection kernel native-cli view-wasm' "$unknown" "$selector_kernel"
 
 # The selector can forget to schedule its own contracts; the runner must not.
 mkdir "$tmp/mutant"
@@ -150,10 +150,10 @@ expect "$full" "$selector_kernel" "$runner_change"
 expect "$full" "$unknown" "$runner_change"
 put src/authoring/legacy_regions.rs
 legacy_regions=$(commit)
-expect 'kernel authoring-rust native-cli focus' "$runner_change" "$legacy_regions"
+expect 'kernel authoring-rust native-cli view-wasm focus' "$runner_change" "$legacy_regions"
 put src/trajectory/kernel/Cargo.toml
 manifest=$(commit)
-expect 'kernel native-cli' "$legacy_regions" "$manifest"
+expect 'kernel native-cli view-wasm' "$legacy_regions" "$manifest"
 put src/trajectory/kernel/build.ts
 build_driver=$(commit)
 expect 'kernel focus' "$manifest" "$build_driver"
@@ -176,6 +176,17 @@ for input in src/authoring/straight.ride.json src/authoring/manual.ride.json; do
     expect "$full" "$previous" "$next"
     previous=$next
 done
+
+view_base=$previous
+put src/authoring/rust/src/bin/kexedit_view.rs
+view_rust=$(commit)
+expect 'authoring-rust native-cli view-wasm' "$view_base" "$view_rust"
+put src/authoring/view-wasm.ts
+view_binding=$(commit)
+expect 'view-wasm application gpu browser' "$view_rust" "$view_binding"
+put oracle/rust-core/view-wasm.check.ts
+view_oracle=$(commit)
+expect 'view-wasm' "$view_binding" "$view_oracle"
 
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
 put tests/check-selection.sh 'echo selector-fixture'
@@ -228,5 +239,14 @@ for route in "$(bash "$runner" plan "$unknown_kernel" "$cli_only")" "$(bash "$ru
             exit 1
         fi
     done
+done
+for route in "$(bash "$runner" plan "$view_base" "$view_rust")" \
+    "$(bash "$runner" plan "$view_rust" "$view_binding")" "$(bash "$runner" plan)"; do
+    commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
+    check='bun test ./oracle/rust-core/view-wasm.check.ts ./src/view-scene.check.ts'
+    if [[ $(grep -Fxc "$check" <<< "$commands") != 1 ]]; then
+        printf 'View WASM route [%s] must run once: %s\n' "$route" "$check" >&2
+        exit 1
+    fi
 done
 printf 'Check selection passed\n'

@@ -1,7 +1,8 @@
 import { World } from "@dylanebert/shallot/ecs";
 import { test } from "bun:test";
 import { rotate } from "../path/path";
-import { createRideEntity, readRide } from "../ride";
+import { readRide } from "../ride";
+import { createRideEntity } from "../testing/reference-scene";
 import { sampledFixture } from "../testing/sampled-ride";
 import { FORCE_FLOOR, run } from "./policies";
 import {

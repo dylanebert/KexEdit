@@ -53,7 +53,7 @@ jobs:
         if: steps.checks.outputs.benchmark == 'true'
         run: bash checks.sh run benchmark
       - name: Rust WASM target
-        if: steps.checks.outputs.kernel == 'true' || steps.checks.outputs.authoring-rust == 'true' || steps.checks.outputs.release-benchmark == 'true'
+        if: steps.checks.outputs.kernel == 'true' || steps.checks.outputs.authoring-rust == 'true' || steps.checks.outputs.release-benchmark == 'true' || steps.checks.outputs.view-wasm == 'true' || steps.checks.outputs.gpu == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
         run: rustup target add wasm32-unknown-unknown
       - name: Rust release benchmark workloads
         if: steps.checks.outputs.release-benchmark == 'true'
@@ -71,6 +71,9 @@ jobs:
           if [[ $KERNEL == true ]]; then tiers+=(kernel); fi
           if [[ $AUTHORING_RUST == true ]]; then tiers+=(authoring-rust); fi
           bash checks.sh run "${tiers[@]}"
+      - name: Saved-ride view WASM
+        if: steps.checks.outputs.view-wasm == 'true'
+        run: bash checks.sh run view-wasm
       - name: Native CLI file and Unix socket contracts
         if: steps.checks.outputs.native-cli == 'true'
         run: bash checks.sh run native-cli
@@ -96,7 +99,7 @@ jobs:
       - name: Built page
         if: steps.checks.outputs.browser == 'true'
         run: bash checks.sh run browser
-      - name: Shipped kernel in the built page
+      - name: Focused shared-kernel browser contract
         if: steps.checks.outputs.browser-smoke == 'true'
         run: bash checks.sh run browser-smoke
       - uses: actions/upload-artifact@v6

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { openFixture } from "./ride-fixture";
+import { KERNEL_MAX_MEMORY, KERNEL_WASM_BASE64 } from "../src/trajectory/kernel.wasm";
 
 const shell = '[data-region="shell"][data-shell-ready="true"]';
 async function step(page: Page, dt = 0) {
@@ -68,10 +69,17 @@ test("startup has no ride until a saved ride is opened", async ({ page }) => {
     await expect(play).toBeEnabled();
 });
 
-test("built editor solves a saved ride with the shipped kernel", { tag: "@shipped-kernel" }, async ({ page }) => {
+test("the shipped reference ABI still runs in Chromium independently of the editor", { tag: "@shipped-kernel" }, async ({ page }) => {
     const errors = watchErrors(page);
     await start(page);
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+    const boundary = await page.evaluate(({ base64, maximum }) => {
+        const memory = new WebAssembly.Memory({ initial: 128, maximum, shared: true });
+        const module = new WebAssembly.Module(Uint8Array.from(atob(base64), ch => ch.charCodeAt(0)));
+        const instance = new WebAssembly.Instance(module, { env: { memory } });
+        return (instance.exports.boundaryFloats as () => number)();
+    }, { base64: KERNEL_WASM_BASE64, maximum: KERNEL_MAX_MEMORY / 65536 });
+    expect(boundary).toBe(9);
     expect(await openFixture(page)).toEqual({ version: 5, length: 650, endReason: "complete", endTick: 650 });
     await step(page);
     expect(await page.evaluate(() => window.kexeditSubject!.inspectRide().segments)).toBeGreaterThan(0);
