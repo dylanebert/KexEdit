@@ -1,5 +1,6 @@
 """Read saved ride bytes with the native solver; no Blender runtime needed."""
 
+from array import array
 import ctypes as C
 import json
 from pathlib import Path
@@ -30,7 +31,7 @@ class RideReader:
             raise RideError(f'native ride reader: missing stream {stream} data')
         return C.string_at(ptr, size.value) if size.value else b''
 
-    def read(self, document: bytes):
+    def read(self, document: bytes, *, packed=False):
         """Return detached verdict metadata and RGB line pairs in Blender meters."""
         if type(document) is not bytes:
             raise TypeError('expected saved ride bytes')
@@ -45,7 +46,7 @@ class RideReader:
         finally:
             self._free(result)
         path = metadata['path']
-        metadata['lines'] = _lines(poses, path['spacing']) if path is not None else {}
+        metadata['lines'] = _lines(poses, path['spacing'], packed) if path is not None else {}
         return metadata
 
 
@@ -53,25 +54,32 @@ def _blender(x, y, z):
     return (x, -z, y)
 
 
-def _lines(poses, spacing):
-    chords, lateral, normal = [], [], []
+def _lines(poses, spacing, packed):
+    chords, lateral, normal = (array('f') if packed else [] for _ in range(3))
+
+    def line(points, a, b):
+        if packed:
+            points.extend(a)
+            points.extend(b)
+        else:
+            points.extend((a, b))
     previous = None
     for px, py, pz, _, x, y, z, w in struct.iter_unpack('=8f', poses):
         p = _blender(px, py, pz)
         if previous is not None:
-            chords.extend((previous, p))
+            line(chords, previous, p)
         previous = p
         # Local +X and +Y rotated by (x, y, z, w), as in src/path/segments.ts.
-        lateral.extend((p, _blender(
+        line(lateral, p, _blender(
             px + spacing * (1 - 2 * (y*y + z*z)),
             py + spacing * (2 * (x*y + w*z)),
             pz + spacing * (2 * (x*z - w*y)),
-        )))
-        normal.extend((p, _blender(
+        ))
+        line(normal, p, _blender(
             px + spacing * (2 * (x*y - w*z)),
             py + spacing * (1 - 2 * (x*x + z*z)),
             pz + spacing * (2 * (y*z + w*x)),
-        )))
+        ))
     return {rgb: points for rgb, points in (
         (0xebdbb2, chords), (0xcc241d, lateral), (0x6b9d65, normal),
     ) if points}

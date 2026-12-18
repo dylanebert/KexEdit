@@ -1,12 +1,10 @@
-import json
-import subprocess
+import struct
 from pathlib import Path
 
 import bpy
 import gpu
 from bpy.app.handlers import persistent
 from bpy_extras.io_utils import ImportHelper
-from gpu_extras.batch import batch_for_shader
 from mathutils import Vector
 
 from .live import Watch
@@ -17,15 +15,23 @@ class Overlay:
         self.name, self.status, self.lines = geometry
         self.batches = []
 
+    def prepare_batches(self):
+        self.shader = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+        fmt = gpu.types.GPUVertFormat()
+        pos = fmt.attr_add(id='pos', comp_type='F32', len=3, fetch_mode='FLOAT')
+        for rgb, points in self.lines.items():
+            color = tuple(byte / 255 for byte in rgb.to_bytes(3, 'big')) + (1,)
+            count = len(points) // 12
+            vertices = gpu.types.GPUVertBuf(fmt, count)
+            vertices.attr_fill(pos, points.cast('f', shape=(count, 3)))
+            batch = gpu.types.GPUBatch(type='LINES', buf=vertices)
+            self.batches.append((color, batch))
+
     def draw(self):
-        if not bpy.context.space_data.overlay.show_overlays:
+        if not self.lines or not bpy.context.space_data.overlay.show_overlays:
             return
         if not self.batches:
-            self.shader = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
-            for rgb, points in self.lines.items():
-                color = tuple(byte / 255 for byte in rgb.to_bytes(3, 'big')) + (1,)
-                batch = batch_for_shader(self.shader, 'LINES', {'pos': points})
-                self.batches.append((color, batch))
+            self.prepare_batches()
         self.shader.bind()
         self.shader.uniform_float('viewportSize', gpu.state.viewport_get()[2:])
         self.shader.uniform_float('lineWidth', 2.0)
@@ -38,33 +44,6 @@ overlay = None
 handle = None
 watch = None
 watch_status = None
-
-
-def solver_path():
-    solver = Path(__file__).with_name('kexedit-path')
-    # Blender's ZIP extraction can discard executable bits.
-    if not solver.stat().st_mode & 0o100:
-        solver.chmod(0o755)
-    return solver
-
-
-def solve(name, path):
-    try:
-        proc = subprocess.run([solver_path(), path], capture_output=True,
-                              encoding='utf-8', check=True, timeout=30)
-    except subprocess.CalledProcessError as error:
-        raise ValueError(error.stderr.strip() or str(error)) from error
-    except subprocess.TimeoutExpired as error:
-        raise ValueError('Ride solve timed out') from error
-    return geometry(name, json.loads(proc.stdout))
-
-
-def geometry(name, result):
-    status = f"{result['endReason']} at tick {result['endTick']}"
-    # Right-handed Y-up, -Z forward to Blender Z-up, +Y forward.
-    lines = {int(rgb): [(x, -z, y) for x, y, z in points]
-             for rgb, points in result['lines'].items()}
-    return name, status, lines
 
 
 def poll_watch():
@@ -111,41 +90,11 @@ class KEXEDIT_OT_open(bpy.types.Operator, ImportHelper):
     filter_glob: bpy.props.StringProperty(default='*.kex;*.ride.json', options={'HIDDEN'})
 
     def execute(self, context):
-        global overlay
-        path = Path(bpy.path.abspath(self.filepath)).absolute()
-        try:
-            snapshot = solve(path.name, path)
-        except (OSError, ValueError) as error:
-            self.report({'ERROR'}, str(error))
-            return {'CANCELLED'}
-        stop_watch()
-        overlay = Overlay(snapshot)
-        redraw(context)
-        if not overlay.lines:
-            self.report({'WARNING'}, overlay.status)
-        return {'FINISHED'}
-
-
-class KEXEDIT_OT_follow(bpy.types.Operator):
-    bl_idname = 'kexedit.follow_host'
-    bl_label = 'Follow Host'
-
-    @classmethod
-    def poll(cls, context):
-        return bool(context.window_manager.kexedit_socket)
-
-    def execute(self, context):
         global watch, watch_status
-        target = str(Path(bpy.path.abspath(context.window_manager.kexedit_socket)).absolute())
-        try:
-            name = Path(target).name
-            following = Watch(target, solver_path(), lambda result: geometry(name, result))
-        except OSError as error:
-            self.report({'ERROR'}, str(error))
-            return {'CANCELLED'}
+        path = Path(bpy.path.abspath(self.filepath)).absolute()
         reset(None)
-        watch = following
-        watch_status = 'Connecting'
+        watch = Watch(path)
+        watch_status = 'Updating'
         bpy.app.timers.register(poll_watch)
         redraw(context)
         return {'FINISHED'}
@@ -170,8 +119,14 @@ class KEXEDIT_OT_frame(bpy.types.Operator):
         return bool(overlay and overlay.lines and context.area and context.area.type == 'VIEW_3D')
 
     def execute(self, context):
-        axes = list(zip(*(point for points in overlay.lines.values() for point in points)))
-        low, high = (Vector([fn(axis) for axis in axes]) for fn in (min, max))
+        low = [float('inf')] * 3
+        high = [-float('inf')] * 3
+        for points in overlay.lines.values():
+            for point in struct.iter_unpack('=3f', points):
+                for i, value in enumerate(point):
+                    low[i] = min(low[i], value)
+                    high[i] = max(high[i], value)
+        low, high = Vector(low), Vector(high)
         space = context.space_data
         region = next(r for r in context.area.regions if r.type == 'WINDOW')
         view = space.region_3d
@@ -200,15 +155,12 @@ class KEXEDIT_PT_path(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         layout.operator('kexedit.open_path', icon='FILE_FOLDER')
-        host = layout.column(align=True)
-        host.prop(context.window_manager, 'kexedit_socket', text='Socket')
-        host.operator('kexedit.follow_host')
         if watch:
-            host.label(text=f'{watch_status}: {Path(watch.target).name}')
+            layout.label(text=watch.target.name)
+            if not overlay:
+                layout.label(text=watch_status)
         if overlay:
             layout.label(text='Read-only overlay', icon='HIDE_OFF')
-            if not watch:
-                layout.label(text=overlay.name)
             layout.label(text=overlay.status)
             layout.label(text='Red: right     Green: up')
             if not context.space_data.overlay.show_overlays:
@@ -219,15 +171,13 @@ class KEXEDIT_PT_path(bpy.types.Panel):
             row.operator('kexedit.clear_path', text='Clear')
 
 
-classes = (KEXEDIT_OT_open, KEXEDIT_OT_follow, KEXEDIT_OT_clear, KEXEDIT_OT_frame, KEXEDIT_PT_path)
+classes = (KEXEDIT_OT_open, KEXEDIT_OT_clear, KEXEDIT_OT_frame, KEXEDIT_PT_path)
 
 
 def register():
     global handle
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.types.WindowManager.kexedit_socket = bpy.props.StringProperty(
-        name='Host Socket', options={'SKIP_SAVE'})
     bpy.app.handlers.load_pre.append(reset)
     bpy.app.handlers.exit_pre.append(reset)
     handle = bpy.types.SpaceView3D.draw_handler_add(draw, (), 'WINDOW', 'POST_VIEW')
@@ -238,6 +188,5 @@ def unregister():
     bpy.app.handlers.load_pre.remove(reset)
     bpy.app.handlers.exit_pre.remove(reset)
     reset(None)
-    del bpy.types.WindowManager.kexedit_socket
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
