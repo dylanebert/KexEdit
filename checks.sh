@@ -13,7 +13,17 @@ case "${1:-}" in
             head=$(git rev-parse --verify -q "${3}^{commit}") &&
             source "$(dirname "${BASH_SOURCE[0]}")/checks-plan.sh" &&
             plan=$(git diff --name-only --no-renames -z "$base" "$head" -- | select_checks); then
-            printf '%s\n' "$plan"
+            # A selector regression must not be able to skip its own contracts.
+            status=0
+            git diff --quiet --no-renames "$base" "$head" -- \
+                ':(top)checks-plan.sh' ':(top)tests/check-selection.sh' || status=$?
+            if (( status > 1 )); then
+                printf '%s\n' "$all"
+            elif (( status == 1 )) && [[ " $plan " != *' selection '* ]]; then
+                printf 'selection %s\n' "$plan"
+            else
+                printf '%s\n' "$plan"
+            fi
         else
             printf '%s\n' "$all"
         fi

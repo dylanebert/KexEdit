@@ -1,9 +1,9 @@
 # Sourced by checks.sh; reads NUL-separated changed paths from Git.
 select_checks() {
-    local path selection= benchmark= kernel= authoring= focus= application= gpu= browser=
+    local path benchmark= kernel= authoring= focus= application= gpu= browser=
     while IFS= read -r -d '' path; do
         case "$path" in
-            checks-plan.sh|tests/check-selection.sh) selection=selection ;;
+            checks-plan.sh|tests/check-selection.sh) ;; # contracts are scheduled by checks.sh
             README.md|docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md|\
             oracle/rust-core/*.md|tests/driven-policy/README.md|tests/resolved-march/README.md) ;;
             benchmarks/rust-core/reference.ts|benchmarks/rust-core/baseline.jsonl) benchmark=benchmark ;;
@@ -44,5 +44,5 @@ select_checks() {
             *) printf '%s\n' "$all"; return ;;
         esac
     done
-    printf '%s\n' "$selection $benchmark $kernel $authoring ${application:-$focus} $gpu $browser"
+    printf '%s\n' "$benchmark $kernel $authoring ${application:-$focus} $gpu $browser"
 }

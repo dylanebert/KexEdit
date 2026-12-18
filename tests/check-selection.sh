@@ -106,6 +106,26 @@ expect 'selection' "$unknown" "$selector_test"
 put src/trajectory/kernel/lib.rs
 selector_kernel=$(commit)
 expect 'selection kernel' "$unknown" "$selector_kernel"
+
+# The selector can forget to schedule its own contracts; the runner must not.
+mkdir "$tmp/mutant"
+cp "$runner" "$tmp/mutant/checks.sh"
+tee "$tmp/mutant/checks-plan.sh" >/dev/null <<'EOF'
+select_checks() {
+    local path
+    while IFS= read -r -d '' path; do
+        if [[ $path == src/trajectory/kernel/lib.rs ]]; then echo kernel; fi
+    done
+}
+EOF
+(
+    runner="$tmp/mutant/checks.sh"
+    expect 'selection' "$base" "$selector"
+    expect 'selection' "$unknown" "$selector_test"
+    expect 'selection kernel' "$unknown" "$selector_kernel"
+)
+rm -r "$tmp/mutant"
+
 put checks.sh
 runner_change=$(commit)
 expect "$full" "$selector_kernel" "$runner_change"
