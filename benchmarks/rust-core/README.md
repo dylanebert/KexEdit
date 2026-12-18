@@ -12,7 +12,30 @@ Stage 2 baseline for `bcadf86277e53c6a4e93072bcd96c33810129f5c`. Reference sourc
 
 ## Reproduce
 
-From the project root with the frozen dependencies installed. Use an idle equivalent Linux host and choose a CPU whose SMT sibling is idle. CPU 2 was used here.
+From the candidate repository root, extract the pinned tree and overlay only
+the original driver. Install from the pin's lockfile; do not link `src` or
+`node_modules` from the candidate. The pin predates the driver, which is taken
+from the baseline commit. The following runs only the reference equivalence check:
+
+```bash
+(
+    set -eu
+    tree=$(mktemp -d)
+    trap 'rm -rf "$tree"' EXIT
+    git archive bcadf86277e53c6a4e93072bcd96c33810129f5c | tar -x -C "$tree"
+    driver=benchmarks/rust-core/reference.ts
+    mkdir -p "$tree/$(dirname "$driver")"
+    git show b89323b:"$driver" > "$tree/$driver"
+    cd "$tree"
+    bun install --frozen-lockfile
+    bun build "$driver" --target=bun --minify --outfile=reference.js
+    timeout 10s env NODE_ENV=production bun reference.js check
+)
+```
+
+For a baseline measurement, replace the last two commands in the subshell
+with the block below (omit its fences). Use an idle equivalent Linux host and
+choose a CPU whose SMT sibling is idle. CPU 2 was used here.
 
 ```bash
 set -eu
@@ -43,7 +66,11 @@ From the repository root, with Bun dependencies installed and Rust's
 bash benchmarks/rust-core/check-release.sh
 ```
 
-This builds the native and import-free standalone WASM release drivers with
+Local and hosted checks run this as `bash checks.sh run release-benchmark`,
+without a sample. The separate `benchmark` check exercises the TypeScript
+driver in the current tree; it does not reproduce the pinned baseline.
+
+The release check builds the native and import-free standalone WASM drivers with
 `motion`, not `policy-test`. Both receive the documents and binary64 direct
 inputs generated from the same workload definitions as `reference.ts`. The
 check first submits the original suffix in place of the short edit on both

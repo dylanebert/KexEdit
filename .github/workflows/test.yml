@@ -53,8 +53,11 @@ jobs:
         if: steps.checks.outputs.benchmark == 'true'
         run: bash checks.sh run benchmark
       - name: Rust WASM target
-        if: steps.checks.outputs.kernel == 'true' || steps.checks.outputs.authoring-rust == 'true'
+        if: steps.checks.outputs.kernel == 'true' || steps.checks.outputs.authoring-rust == 'true' || steps.checks.outputs.release-benchmark == 'true'
         run: rustup target add wasm32-unknown-unknown
+      - name: Rust release benchmark workloads
+        if: steps.checks.outputs.release-benchmark == 'true'
+        run: bash checks.sh run release-benchmark
       - name: Pinned shared-memory WASM toolchain
         if: steps.checks.outputs.kernel == 'true'
         run: rustup toolchain install "$(<src/trajectory/kernel/nightly)" --profile minimal --component rust-src --target wasm32-unknown-unknown

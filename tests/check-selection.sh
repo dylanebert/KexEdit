@@ -29,7 +29,7 @@ put src/trajectory/kernel.wasm.ts
 put src/authoring/rust/src/lib.rs
 put oracle/rust-core/saved-ride.check.ts
 base=$(commit)
-full='selection benchmark kernel authoring-rust application gpu browser'
+full='selection benchmark release-benchmark kernel authoring-rust application gpu browser'
 expect '' "$base" HEAD
 put checks-plan.sh
 selector=$(commit)
@@ -51,10 +51,24 @@ expect 'benchmark kernel focus browser' "$docs" "$interaction"
 put benchmarks/rust-core/reference.ts
 benchmark=$(commit)
 expect 'benchmark' "$interaction" "$benchmark"
+put benchmarks/rust-core/baseline.jsonl
+put benchmarks/rust-core/notes/results.json
+assets=$(commit)
+expect '' "$benchmark" "$assets"
+put benchmarks/rust-core/check-release.sh 'echo release-workload-fixture'
+put benchmarks/rust-core/release/src/main.rs
+put benchmarks/rust-core/release/Cargo.toml
+put benchmarks/rust-core/release.ts
+put benchmarks/rust-core/generate.ts
+release_bench=$(commit)
+expect 'release-benchmark' "$assets" "$release_bench"
+put benchmarks/rust-core/workloads.ts
+shared_bench=$(commit)
+expect 'benchmark release-benchmark' "$release_bench" "$shared_bench"
 mkdir -p docs
 git mv src/trajectory/kernel.wasm.ts $'docs/old\nk ernel.md'
 rename=$(commit)
-expect 'benchmark kernel focus browser-smoke' "$benchmark" "$rename"
+expect 'benchmark kernel focus browser-smoke' "$shared_bench" "$rename"
 git rm -q src/authoring/rust/src/lib.rs
 deletion=$(commit)
 expect 'authoring-rust' "$rename" "$deletion"
@@ -146,6 +160,8 @@ expect "$full" "$build_driver" "$unknown_kernel"
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
 put tests/check-selection.sh 'echo selector-fixture'
 [[ $(bash "$runner" run selection | tail -n 1) == selector-fixture ]]
+commands=$(bash "$runner" run $(bash "$runner" plan "$assets" "$release_bench"))
+[[ $commands == $'\n== release-benchmark ==\nrelease-workload-fixture' ]]
 mkdir bin
 for tool in bun cargo bunx; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "${0##*/}" "$*"\n' > "bin/$tool"

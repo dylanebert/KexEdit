@@ -1,12 +1,17 @@
 # Sourced by checks.sh; reads NUL-separated changed paths from Git.
 select_checks() {
-    local path benchmark= kernel= authoring= focus= application= gpu= browser=
+    local path benchmark= release_benchmark= kernel= authoring= focus= application= gpu= browser=
     while IFS= read -r -d '' path; do
         case "$path" in
             checks-plan.sh|tests/check-selection.sh) ;; # contracts are scheduled by checks.sh
             README.md|docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md|\
             oracle/rust-core/*.md|tests/driven-policy/README.md|tests/resolved-march/README.md) ;;
-            benchmarks/rust-core/reference.ts|benchmarks/rust-core/baseline.jsonl) benchmark=benchmark ;;
+            benchmarks/rust-core/reference.ts) benchmark=benchmark ;;
+            benchmarks/rust-core/workloads.ts) benchmark=benchmark; release_benchmark=release-benchmark ;;
+            benchmarks/rust-core/check-release.sh|benchmarks/rust-core/generate.ts|benchmarks/rust-core/release.ts|\
+            benchmarks/rust-core/release/.gitignore|benchmarks/rust-core/release/Cargo.*|\
+            benchmarks/rust-core/release/src/*) release_benchmark=release-benchmark ;;
+            benchmarks/*) ;; # benchmark data and manual tools do not qualify production code
             tests/preload.ts) kernel=kernel; authoring=authoring-rust; application=application; gpu=gpu ;;
             src/authoring/preload.ts) printf '%s\n' "$all"; return ;;
             src/authoring/rust/*|oracle/rust-core/capture-v[56]-motion.ts|oracle/rust-core/saved-ride.check.ts|\
@@ -44,5 +49,5 @@ select_checks() {
             *) printf '%s\n' "$all"; return ;;
         esac
     done
-    printf '%s\n' "$benchmark $kernel $authoring ${application:-$focus} $gpu $browser"
+    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring ${application:-$focus} $gpu $browser"
 }
