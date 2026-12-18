@@ -1,7 +1,8 @@
 # CLI contract examples
 
-These are the intended commands and outputs, not the current CLI's help or
-default presentation. The process check reads the console examples on this page.
+The native candidate implements the headless examples below. The shipped Bun
+CLI still uses JSON for inspection. The process check reads these examples;
+changing a prompt or its output changes the contract.
 
 Run from the repository root. The reference mode checks the shipped command's
 JSON operations without expecting the new text or `--json` switches:
@@ -10,7 +11,8 @@ JSON operations without expecting the new text or `--json` switches:
 timeout 30s bun tests/cli-contract.ts reference -- bun "$PWD/src/authoring/cli.ts"
 ```
 
-Run the same contract with the intended presentation against a native candidate:
+On Unix, `bash checks.sh run native-cli` builds the native candidate and runs
+its Rust tests and release process contract. To check an existing binary:
 
 ```bash
 timeout 30s bun tests/cli-contract.ts native -- /absolute/path/to/kexedit
@@ -20,7 +22,8 @@ Supply an executable and any fixed arguments after `--`, not a shell command.
 The check runs headlessly from a temporary working directory, so use absolute
 paths for executables or arguments that name local files (or an executable on
 `PATH`). Put `--probe` before `--` to check just one JSON sample and, in native
-mode, top-level help.
+mode, top-level help. Use `--files` instead to exercise file operations without
+starting a Unix socket host. A file-only pass does not qualify live sessions.
 
 Copy `src/authoring/first-drop.kex` to `drop.kex` and `live.kex` in a scratch
 directory and run the examples there. Start `kexedit host live.kex --target ride.sock`

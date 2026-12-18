@@ -211,6 +211,6 @@ try {
     rmSync(cwd, { recursive: true, force: true });
     assert(!existsSync(cwd), `temporary session remains: ${cwd}`);
 }
-const cases = probe ? "discovery/sample probe" : filesOnly ? "file cases only (Unix sockets not run)" :
+const cases = probe ? (native ? "help and sample probe" : "sample probe") : filesOnly ? "file cases only (Unix sockets not run)" :
     "file and Unix socket cases; host stopped, socket and locks removed";
 console.log(`${mode} (${process.platform}): ${cases}; temporary directory removed`);
