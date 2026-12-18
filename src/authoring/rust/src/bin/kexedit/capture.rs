@@ -126,10 +126,10 @@ fn publish(
         match fs::symlink_metadata(parent_path.join(leaf)) {
             Ok(_) if !replace => Err(io::Error::other(EXISTS)),
             Ok(entry) if !entry.is_file() => {
-                Err(io::Error::other("capture can only replace a regular file"))
+                Err(io::Error::other("can only replace a regular file"))
             }
             Ok(entry) if same_file(source, &entry) => {
-                Err(io::Error::other("capture cannot replace its ride"))
+                Err(io::Error::other("cannot replace its ride"))
             }
             Ok(_) => Ok(()),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
