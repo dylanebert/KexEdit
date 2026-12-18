@@ -6,15 +6,18 @@ import { join, resolve } from "node:path";
 const root = resolve(import.meta.dir, "../..");
 const authoring = "src/authoring/rust";
 const kernel = "src/trajectory/kernel";
-const cargo = ["cargo", "test", "--offline", "--locked", "--release", "--manifest-path",
-    `${authoring}/Cargo.toml`, "--features", "motion", "--test"];
+const cargo = ["cargo", "test", "--locked", "--release", "--manifest-path",
+    `${authoring}/Cargo.toml`, "--features", "motion"];
 const v5 = Bun.env.KEX_V5_MOTION_MUTATION === "1";
 const v6 = Bun.env.KEX_V6_MOTION_MUTATION === "1";
 
 function run(cwd: string, args: string[], timeout: number) {
-    const result = Bun.spawnSync([...cargo, ...args], {
+    const isolated = cwd !== root;
+    // The shared suite can be the first authoring Cargo invocation on CI.
+    // Only scratch mutations require a populated cache and no network.
+    const result = Bun.spawnSync([...cargo, ...(isolated ? ["--offline"] : []), "--test", ...args], {
         cwd, timeout,
-        ...(cwd !== root ? { env: { ...process.env, CARGO_TARGET_DIR: join(cwd, "target") } } : {}),
+        ...(isolated ? { env: { ...process.env, CARGO_TARGET_DIR: join(cwd, "target") } } : {}),
     });
     return { code: result.exitCode, out: result.stdout.toString() + result.stderr.toString() };
 }
