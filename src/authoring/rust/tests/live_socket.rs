@@ -1,4 +1,4 @@
-#![cfg(all(unix, feature = "motion"))]
+#![cfg(all(unix, feature = "cli"))]
 
 use std::{
     fs,
