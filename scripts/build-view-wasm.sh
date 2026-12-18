@@ -5,7 +5,14 @@ root=src/authoring/rust
 wrapper=./scripts/view-rustc.sh
 # Include the wrapper contents in Cargo's fingerprint, not its checkout path.
 read -r fingerprint _ < <(cksum < "$wrapper")
-KEXEDIT_VIEW_BUILD_ROOT=$(pwd -P) RUSTC_WRAPPER="$wrapper" \
+# The launcher path may survive a toolchain upgrade. Query it here and let
+# Cargo refresh its compiler fingerprint for both host and WASM dependencies.
+compiler=${RUSTC:-rustc}
+commit=$("$compiler" -vV | awk '/^commit-hash: / { print $2 }')
+[[ $commit =~ ^[0-9a-f]{40}$ ]]
+sysroot=$("$compiler" --print sysroot)
+KEXEDIT_VIEW_BUILD_ROOT=$(pwd -P) KEXEDIT_VIEW_RUST_SOURCE="$sysroot/lib/rustlib/src/rust" \
+    KEXEDIT_VIEW_RUST_COMMIT="$commit" RUSTC_WRAPPER="$wrapper" CARGO_CACHE_RUSTC_INFO=0 \
     CARGO_ENCODED_RUSTFLAGS=$(printf '%s\x1f%s' '-Cstrip=symbols' "--cfg=kexedit_view_wrapper_$fingerprint") \
     cargo build --locked --release --manifest-path "$root/Cargo.toml" --target-dir "$root/target" \
     --target wasm32-unknown-unknown --no-default-features --features view --bin kexedit_view

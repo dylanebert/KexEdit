@@ -10,4 +10,5 @@ case ${CARGO_PKG_NAME:-} in
         done ;;
 esac
 exec "${args[@]}" "--remap-path-prefix=$KEXEDIT_VIEW_BUILD_ROOT=/kexedit" \
-    "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+    "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
+    "--remap-path-prefix=$KEXEDIT_VIEW_RUST_SOURCE=/rustc/$KEXEDIT_VIEW_RUST_COMMIT"

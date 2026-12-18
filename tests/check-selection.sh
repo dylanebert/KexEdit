@@ -207,6 +207,10 @@ view_input oracle/rust-core/v1-v4-motion-reference.jsonl 'authoring-rust view-wa
 view_input oracle/rust-core/v5-motion-reference.jsonl 'authoring-rust view-wasm'
 view_input oracle/rust-core/v6-motion-reference.jsonl 'authoring-rust view-wasm'
 view_input oracle/rust-core/saved-ride-release-reference.jsonl 'kernel authoring-rust view-wasm focus'
+view_input scripts/build-view-wasm.sh 'view-wasm application gpu browser'
+view_build_driver=$previous
+view_input scripts/view-rustc.sh 'view-wasm application gpu browser'
+view_build_wrapper=$previous
 expect 'authoring-rust view-wasm' "$view_base" "$view_rust"
 
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
@@ -263,7 +267,8 @@ for route in "$(bash "$runner" plan "$unknown_kernel" "$cli_only")" "$(bash "$ru
 done
 for route in "$(bash "$runner" plan "$view_base" "$view_rust")" \
     "$(bash "$runner" plan "$view_rust" "$view_binding")" \
-    "$(bash "$runner" plan "$view_oracle" "$view_scene_input")" "$(bash "$runner" plan)"; do
+    "$(bash "$runner" plan "$view_oracle" "$view_scene_input")" \
+    "$(bash "$runner" plan "$view_build_driver" "$view_build_wrapper")" "$(bash "$runner" plan)"; do
     commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
     check='bun test ./oracle/rust-core/view-wasm.check.ts ./src/view-scene.check.ts'
     if [[ $(grep -Fxc "$check" <<< "$commands") != 1 ]]; then
