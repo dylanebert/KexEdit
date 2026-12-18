@@ -19,10 +19,11 @@ pub fn open_shaped_ride(text: &str) -> Result<LaneDocument, Vec<u16>> {
 /// Expand transition samples, leaving holds and ride-wide energy as regions.
 /// The input is the result of validation or a validated edit batch.
 pub fn read_shaped_prescriptions(document: &LaneDocument) -> Result<shaped::ShapedRegions, String> {
-    if document.length > usize::MAX as f64 {
-        return Err("ride samples: authored length exceeds the target index range".into());
-    }
-    let length = document.length as usize;
+    // Validated ticks convert exactly to u64. Use the same region index range
+    // on native and wasm32; compact holds do not use the expansion budget.
+    let length = u32::try_from(document.length as u64)
+        .map_err(|_| "ride samples: authored length exceeds the target index range")?
+        as usize;
     let seeds = document.initial_lanes.each_ref().map(|seed| {
         seed.as_ref().map(|seed| shaped::Seed {
             quantity: seed.quantity,
@@ -62,6 +63,7 @@ pub fn read_shaped_prescriptions(document: &LaneDocument) -> Result<shaped::Shap
 /// Resolve the same regions exposed to sample readers, then evaluate only the
 /// solvable prefix. Refusal does not alter the document or any prescriptions.
 pub fn solve_shaped_ride(document: &LaneDocument) -> Result<motion::Evaluation, String> {
+    shaped::check_intent_capacity(document.length as u64).map_err(|error| error.to_string())?;
     let intents = read_shaped_prescriptions(document)?
         .resolve()
         .map_err(|error| error.to_string())?;

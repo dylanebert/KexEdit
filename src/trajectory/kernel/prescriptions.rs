@@ -71,7 +71,7 @@ pub struct Lanes<'a> {
 #[derive(Debug)]
 pub enum Error {
     IntentCapacity {
-        length: usize,
+        length: u64,
     },
     Missing {
         tick: usize,

@@ -1,12 +1,21 @@
 //! Build v5 regions from decoded built-in transitions. No document or motion I/O.
 
+use super::motion::MAX_AUTHORED_TICKS;
 use super::policy::{Energy, Intent, Shape as MotionShape};
 use super::prescriptions::{self, Lanes, Quantity, Region, Samples, Speed};
 use super::shapes::{Shape, ShapeError, ShapeParams};
 use core::fmt;
 
-// Bound eager expansion even on hosts that overcommit virtual memory.
-const EXPANSION_BYTES: usize = 128 * 1024 * 1024;
+// A fitting ride may have transitions on all three angular lanes on every tick.
+const MAX_SAMPLES: usize = 3 * MAX_AUTHORED_TICKS;
+
+/// Reject non-fitting authored lengths before allocating or narrowing tick indices.
+pub fn check_intent_capacity(length: u64) -> Result<(), prescriptions::Error> {
+    if length > MAX_AUTHORED_TICKS as u64 {
+        return Err(prescriptions::Error::IntentCapacity { length });
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lane {
@@ -134,6 +143,8 @@ impl ShapedRegions {
     }
 
     pub fn resolve(&self) -> Result<Vec<Intent>, prescriptions::Error> {
+        let length = self.speed.end;
+        check_intent_capacity(length as u64)?;
         let [pitch, yaw, roll] = self.angular().map(|(_, quantity, regions)| {
             regions
                 .iter()
@@ -161,13 +172,12 @@ impl ShapedRegions {
                 },
             },
         }];
-        let length = self.speed.end;
-        let capacity = || prescriptions::Error::IntentCapacity { length };
         let mut output = Vec::new();
-        if length > EXPANSION_BYTES / size_of::<Intent>() {
-            return Err(capacity());
-        }
-        output.try_reserve_exact(length).map_err(|_| capacity())?;
+        output
+            .try_reserve_exact(length)
+            .map_err(|_| prescriptions::Error::IntentCapacity {
+                length: length as u64,
+            })?;
         output.resize(
             length,
             Intent {
@@ -218,14 +228,13 @@ pub fn build<'a>(
     if quantities != ["normalG", "lateralG", "rollRadPerSecond", "none"] {
         return Err(Error::Unsupported(quantities));
     }
-    ordered.iter().try_fold(
-        EXPANSION_BYTES / size_of::<f64>(),
-        |remaining, (_, span)| {
+    ordered
+        .iter()
+        .try_fold(MAX_SAMPLES, |remaining, (_, span)| {
             remaining
                 .checked_sub(span.end - span.start)
                 .ok_or(Error::SampleCapacity)
-        },
-    )?;
+        })?;
     let regions = |lane, seed: Seed<'a>| {
         lane_regions(
             length,

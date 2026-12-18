@@ -27,6 +27,7 @@ expect() {
 put docs/notes.md
 put src/trajectory/kernel.wasm.ts
 put src/authoring/rust/src/lib.rs
+put oracle/rust-core/v5-motion.check.ts
 base=$(commit)
 full='benchmark kernel authoring-rust application gpu browser'
 expect "$full"
@@ -87,6 +88,7 @@ unknown=$(commit)
 expect "$full" "$mixed" "$unknown"
 
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
+put tests/check-selection.sh ':'
 mkdir bin
 for tool in bun cargo bunx; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "${0##*/}" "$*"\n' > "bin/$tool"
@@ -109,4 +111,13 @@ if grep -Eq 'authoring/rust/Cargo|/edit-targets\.check\.ts|bun check|typecheck|=
     printf 'Shipped-kernel route ran an unrelated check:\n%s\n' "$commands" >&2
     exit 1
 fi
+for route in "$(bash "$runner" plan "$rename" "$deletion")" \
+    "$(bash "$runner" plan "$deletion" "$native")" "$(bash "$runner" plan)"; do
+    commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
+    count=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "./oracle/rust-core/v5-motion.check.ts") n++ } END { print n+0 }' <<< "$commands")
+    if [[ $count != 1 ]]; then
+        printf 'Expected one integrated v5 check for [%s], got %s\n' "$route" "$count" >&2
+        exit 1
+    fi
+done
 printf 'Check selection passed\n'

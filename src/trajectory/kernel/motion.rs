@@ -1,18 +1,31 @@
 //! Evaluate a scene-free source and publish an editable resolved-input march.
 //! Enable `motion` for a native or standalone WASM Rust caller.
 
+use crate::State;
 use crate::execution::{EndReason, Execution};
 use crate::path_execution::PathExecution;
 use crate::policy::{Constants, Intent};
 use crate::publication::{self, Publication, Verdict};
-use crate::State;
 use std::num::NonZeroUsize;
 
 const CHUNK: usize = 1024;
 const DEFAULT_SPACING: f64 = 0.5;
 // Capacity is a compatibility limit, not a description of native allocations.
-const ALIGNED_HEAP_BASE: f64 = 1_049_152.0;
-const MAX_BYTES: f64 = 268_435_456.0;
+const ALIGNED_HEAP_BASE: usize = 1_049_152;
+const MAX_BYTES: usize = 268_435_456;
+const TICK_STRIDES: [usize; 4] = [32, 64, 8, 4];
+const RESTART_BYTES: usize = 72;
+const POSE_STRIDE: usize = 32;
+const PASS_BYTES: usize = 16;
+
+// A stationary path still reserves two pose buffers of one chunk each.
+// The tick allocation includes the initial row, which is not an authored tick.
+pub(crate) const MAX_AUTHORED_TICKS: usize = {
+    let [input, row, station, index] = TICK_STRIDES;
+    let tick_chunk_bytes = CHUNK * (input + row + station + index) + RESTART_BYTES;
+    let fixed_bytes = ALIGNED_HEAP_BASE + 2 * CHUNK * POSE_STRIDE + PASS_BYTES;
+    ((MAX_BYTES - fixed_bytes) / tick_chunk_bytes) * CHUNK - 1
+};
 
 pub struct Source<'a> {
     /// Numeric length from the caller, checked before converting to an index.
@@ -134,21 +147,22 @@ fn capacities(length: usize, travel: f64, spacing: f64) -> Result<(usize, usize)
     // Match the ordered sum of the aligned reference regions. Each region is
     // already a multiple of eight bytes with this chunk size. Keep the sum in
     // binary64 for the reference diagnostic even far above the memory limit.
-    let mut bytes = ALIGNED_HEAP_BASE;
+    let [input, row, station, index] = TICK_STRIDES;
+    let mut bytes = ALIGNED_HEAP_BASE as f64;
     for region in [
-        tick_cap * 32.0,
-        tick_cap * 64.0,
-        tick_chunks * 72.0,
-        tick_cap * 8.0,
-        tick_cap * 4.0,
-        pose_cap * 32.0,
-        pose_cap * 32.0,
-        16.0,
+        tick_cap * input as f64,
+        tick_cap * row as f64,
+        tick_chunks * RESTART_BYTES as f64,
+        tick_cap * station as f64,
+        tick_cap * index as f64,
+        pose_cap * POSE_STRIDE as f64,
+        pose_cap * POSE_STRIDE as f64,
+        PASS_BYTES as f64,
     ] {
         bytes += region;
     }
     // The limit is page-aligned, so a page-rounded check makes the same decision.
-    if bytes > MAX_BYTES {
+    if bytes > MAX_BYTES as f64 {
         return Err(format!(
             "ride capacity: {} bytes exceeds the kernel's {MAX_BYTES}",
             number.format(bytes)
@@ -168,4 +182,20 @@ fn capacities(length: usize, travel: f64, spacing: f64) -> Result<(usize, usize)
         });
     }
     Ok((tick_cap as usize, pose_cap as usize))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shaped_regions::check_intent_capacity;
+
+    #[test]
+    fn shaped_expansion_includes_the_last_fitting_stationary_ride() {
+        let fit = 2_472_959;
+        assert_eq!(capacities(fit, 0.0, DEFAULT_SPACING), Ok((fit + 1, CHUNK)));
+        assert!(capacities(fit + 1, 0.0, DEFAULT_SPACING).is_err());
+        assert!(check_intent_capacity(2_400_000).is_ok());
+        assert!(check_intent_capacity(fit as u64).is_ok());
+        assert!(check_intent_capacity(fit as u64 + 1).is_err());
+    }
 }

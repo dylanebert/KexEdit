@@ -254,22 +254,23 @@ fn expansion_is_separate_from_opening() {
     raw["length"] = json!(9_007_199_254_740_991u64);
     let document = open_shaped_ride(&raw.to_string()).unwrap();
     assert_eq!(document.length, 9_007_199_254_740_991.0);
-    if cfg!(target_pointer_width = "32") {
-        assert_eq!(
-            read_shaped_prescriptions(&document).err().unwrap(),
-            "ride samples: authored length exceeds the target index range"
-        );
-    }
-    raw["length"] = json!(20_000_000);
-    let document = open_shaped_ride(&raw.to_string()).unwrap();
-    assert!(
-        read_shaped_prescriptions(&document).is_ok(),
-        "holds do not expand"
-    );
     assert_eq!(
         solve_shaped_ride(&document).err().unwrap(),
-        "ride intents: cannot materialize 20000000 ticks"
+        "ride intents: cannot materialize 9007199254740991 ticks"
     );
+    assert_eq!(
+        read_shaped_prescriptions(&document).err().unwrap(),
+        "ride samples: authored length exceeds the target index range"
+    );
+    raw["length"] = json!(u32::MAX);
+    let document = open_shaped_ride(&raw.to_string()).unwrap();
+    let regions = read_shaped_prescriptions(&document).expect("holds do not expand");
+    assert_eq!(regions.speed().end, u32::MAX as usize);
+    assert_eq!(
+        regions.resolve().err().unwrap().to_string(),
+        "ride intents: cannot materialize 4294967295 ticks"
+    );
+    raw["length"] = json!(20_000_000);
     raw["transitions"] = json!([{ "lane":"pitch", "quantity":"normalG", "start":0, "end":20000000, "to":2, "shape":{"id":"linear", "params":null} }]);
     let document = open_shaped_ride(&raw.to_string()).unwrap();
     assert_eq!(

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 all='benchmark kernel authoring-rust application gpu browser'
-authoring_targets=(./oracle/rust-core/{edit,envelope,legacy-document,v5,v6}-targets.check.ts ./oracle/rust-core/v5-motion.check.ts)
+authoring_targets=(./oracle/rust-core/{edit,envelope,legacy-document,v5,v6}-targets.check.ts)
+v5_motion_target=./oracle/rust-core/v5-motion.check.ts
 
 select_checks() {
     local path benchmark= kernel= authoring= focus= application= gpu= browser=
@@ -60,6 +61,7 @@ case "${1:-}" in
         ;;
     run)
         shift
+        v5_motion_pending=1
         for tier in "$@"; do
             printf '\n== %s ==\n' "$tier"
             case "$tier" in
@@ -74,8 +76,8 @@ case "${1:-}" in
                     cargo test --locked --manifest-path src/trajectory/kernel/Cargo.toml --features policy-test --lib --tests
                     targets=(./tests/resolved-march/targets.check.ts)
                     for path in ./oracle/rust-core/*.check.ts; do
-                        case " ${authoring_targets[*]} " in
-                            *" $path "*) ;; # handled by authoring-rust below
+                        case " ${authoring_targets[*]} $v5_motion_target " in
+                            *" $path "*) ;; # selected separately
                             *) targets+=("$path") ;;
                         esac
                     done
@@ -94,6 +96,10 @@ case "${1:-}" in
                 browser) bunx playwright test --workers=1 ;;
                 *) echo "Unknown check tier: $tier" >&2; exit 2 ;;
             esac
+            if [[ $v5_motion_pending == 1 && ( $tier == kernel || $tier == authoring-rust ) ]]; then
+                bun test "$v5_motion_target"
+                v5_motion_pending=0
+            fi
         done
         ;;
     *) echo 'Usage: bash checks.sh plan [BASE HEAD] | run [TIER ...]' >&2; exit 2 ;;
