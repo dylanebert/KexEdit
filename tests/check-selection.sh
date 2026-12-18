@@ -29,7 +29,7 @@ put src/trajectory/kernel.wasm.ts
 put src/authoring/rust/src/lib.rs
 put oracle/rust-core/saved-ride.check.ts
 base=$(commit)
-full='selection benchmark release-benchmark kernel authoring-rust application gpu browser'
+full='selection benchmark release-benchmark kernel authoring-rust native-cli application gpu browser'
 expect '' "$base" HEAD
 put checks-plan.sh
 selector=$(commit)
@@ -71,7 +71,7 @@ rename=$(commit)
 expect 'benchmark kernel focus browser-smoke' "$shared_bench" "$rename"
 git rm -q src/authoring/rust/src/lib.rs
 deletion=$(commit)
-expect 'authoring-rust' "$rename" "$deletion"
+expect 'authoring-rust native-cli' "$rename" "$deletion"
 put oracle/rust-core/capture-v6-motion.ts
 put oracle/rust-core/v6-motion-reference.jsonl
 sampled=$(commit)
@@ -82,11 +82,11 @@ saved=$(commit)
 expect 'authoring-rust' "$sampled" "$saved"
 put src/trajectory/kernel/execution.rs
 native=$(commit)
-expect 'kernel' "$saved" "$native"
+expect 'kernel native-cli' "$saved" "$native"
 put oracle/rust-core/execution-targets.check.ts
 oracle_execution=$(commit)
 expect 'kernel focus' "$native" "$oracle_execution"
-expect 'kernel focus' "$saved" "$oracle_execution"
+expect 'kernel native-cli focus' "$saved" "$oracle_execution"
 put src/trajectory/observe.test.ts
 test=$(commit)
 expect 'focus' "$oracle_execution" "$test"
@@ -98,7 +98,7 @@ preload=$(commit)
 expect 'kernel authoring-rust application gpu' "$oracle" "$preload"
 put src/authoring/first-drop.kex
 fixture=$(commit)
-expect 'benchmark release-benchmark application gpu browser' "$preload" "$fixture"
+expect 'benchmark release-benchmark native-cli application gpu browser' "$preload" "$fixture"
 put src/trajectory/fixtures.fixture.ts
 trajectory_fixture=$(commit)
 expect 'benchmark release-benchmark kernel application gpu browser' "$fixture" "$trajectory_fixture"
@@ -123,7 +123,7 @@ selector_test=$(commit)
 expect 'selection' "$unknown" "$selector_test"
 put src/trajectory/kernel/lib.rs
 selector_kernel=$(commit)
-expect 'selection kernel' "$unknown" "$selector_kernel"
+expect 'selection kernel native-cli' "$unknown" "$selector_kernel"
 
 # The selector can forget to schedule its own contracts; the runner must not.
 mkdir "$tmp/mutant"
@@ -150,10 +150,10 @@ expect "$full" "$selector_kernel" "$runner_change"
 expect "$full" "$unknown" "$runner_change"
 put src/authoring/legacy_regions.rs
 legacy_regions=$(commit)
-expect 'kernel authoring-rust focus' "$runner_change" "$legacy_regions"
+expect 'kernel authoring-rust native-cli focus' "$runner_change" "$legacy_regions"
 put src/trajectory/kernel/Cargo.toml
 manifest=$(commit)
-expect 'kernel' "$legacy_regions" "$manifest"
+expect 'kernel native-cli' "$legacy_regions" "$manifest"
 put src/trajectory/kernel/build.ts
 build_driver=$(commit)
 expect 'kernel focus' "$manifest" "$build_driver"
@@ -161,12 +161,29 @@ put src/trajectory/kernel/extra-input.bin
 unknown_kernel=$(commit)
 expect "$full" "$build_driver" "$unknown_kernel"
 
+previous=$unknown_kernel
+for input in docs/cli-contract.md tests/cli-contract.ts tests/cli-contract-results.json \
+    src/authoring/rust/src/bin/kexedit/main.rs src/authoring/rust/tests/live_socket.rs; do
+    put "$input"
+    next=$(commit)
+    expect 'native-cli' "$previous" "$next"
+    previous=$next
+done
+cli_only=$previous
+for input in src/authoring/straight.ride.json src/authoring/manual.ride.json; do
+    put "$input"
+    next=$(commit)
+    expect "$full" "$previous" "$next"
+    previous=$next
+done
+
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
 put tests/check-selection.sh 'echo selector-fixture'
 [[ $(bash "$runner" run selection | tail -n 1) == selector-fixture ]]
 commands=$(bash "$runner" run $(bash "$runner" plan "$assets" "$release_bench"))
 [[ $commands == $'\n== release-benchmark ==\nrelease-workload-fixture' ]]
-mkdir bin
+mkdir bin target
+export CARGO_TARGET_DIR="$tmp/target"
 for tool in bun cargo bunx; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "${0##*/}" "$*"\n' > "bin/$tool"
     chmod +x "bin/$tool"
@@ -184,7 +201,7 @@ for required in \
         exit 1
     fi
 done
-if grep -Eq 'authoring/rust/Cargo|/edit-targets\.check\.ts|bun check|typecheck|== gpu ==' <<< "$commands"; then
+if grep -Eq 'native-cli|authoring/rust/Cargo|/edit-targets\.check\.ts|bun check|typecheck|== gpu ==' <<< "$commands"; then
     printf 'Shipped-kernel route ran an unrelated check:\n%s\n' "$commands" >&2
     exit 1
 fi
@@ -197,5 +214,19 @@ for route in "$(bash "$runner" plan "$rename" "$deletion")" \
         printf 'Expected one shared saved-ride check for [%s], got %s\n' "$route" "$count" >&2
         exit 1
     fi
+done
+for route in "$(bash "$runner" plan "$unknown_kernel" "$cli_only")" "$(bash "$runner" plan)"; do
+    commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
+    cargo_args="--locked --manifest-path src/authoring/rust/Cargo.toml --target-dir $CARGO_TARGET_DIR"
+    for required in \
+        "cargo test $cargo_args --features cli --bin kexedit" \
+        "cargo test $cargo_args --features cli --test live_socket" \
+        "cargo build $cargo_args --release --features cli --bin kexedit" \
+        "bun tests/cli-contract.ts native -- $CARGO_TARGET_DIR/release/kexedit"; do
+        if [[ $(grep -Fxc "$required" <<< "$commands") != 1 ]]; then
+            printf 'Native CLI route [%s] must run once: %s\n' "$route" "$required" >&2
+            exit 1
+        fi
+    done
 done
 printf 'Check selection passed\n'

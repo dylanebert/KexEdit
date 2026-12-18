@@ -6,10 +6,13 @@ import expected from "./cli-contract-results.json";
 
 const [mode, ...options] = Bun.argv.slice(2);
 const probe = options[0] === "--probe";
-if (probe) options.shift();
+const filesOnly = options[0] === "--files";
+if (probe || filesOnly) options.shift();
 const [separator, ...command] = options;
 assert((mode === "reference" || mode === "native") && separator === "--" && command.length,
-    "Usage: bun tests/cli-contract.ts (reference|native) [--probe] -- EXECUTABLE [ARG...]");
+    "Usage: bun tests/cli-contract.ts (reference|native) [--probe|--files] -- EXECUTABLE [ARG...]");
+assert(probe || filesOnly || process.platform !== "win32",
+    "The full contract requires Unix sockets; use --files for the file contract only");
 const native = mode === "native";
 const root = join(import.meta.dir, "..");
 const guide = readFileSync(join(root, "docs/cli-contract.md"), "utf8");
@@ -144,6 +147,30 @@ function editRide(ride: string, location: string[], live: boolean) {
     }
 }
 
+async function checkUnixSocket() {
+    writeFileSync(join(cwd, "live.kex"), original);
+    const process = Bun.spawn([...command, "host", "live.kex", ...target], {
+        cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe",
+    });
+    host = process;
+    hostLogs = Promise.all([new Response(process.stdout).text(), new Response(process.stderr).text()]);
+    const deadline = performance.now() + 3000;
+    while (!existsSync(socket) && host.exitCode === null && performance.now() < deadline) await Bun.sleep(10);
+    assert(existsSync(socket) && lstatSync(socket).isSocket(), "host did not bind ride.sock");
+    inspect(target);
+    editRide("live.kex", target, true);
+    bytes("drop.kex", original);
+    text(["stop", ...target], "");
+    const exit = await Promise.race([host.exited, Bun.sleep(3000).then(() => "timeout")]);
+    assert.equal(exit, 0, "host exit after stop");
+    const [stdout, stderr] = await hostLogs;
+    assert.equal(stdout, "", "headless host stdout");
+    if (!native || stderr) assert.equal(stderr, "host listening: ride.sock\n", "headless host stderr");
+    assert(!existsSync(socket), "host socket remains after stop");
+    assert(!existsSync(hostLock), "host writer lock remains after stop");
+    stopped = true;
+}
+
 try {
     writeFileSync(join(cwd, file[0]), original);
     const discovery = (args: string[], status = 0) => {
@@ -168,28 +195,10 @@ try {
         writeFileSync(join(cwd, "evaluation-error.ride.json"), JSON.stringify(broken));
         diagnostic(readArgs(["solve", "evaluation-error.ride.json"]), 2, /normal discriminant/i);
 
-        writeFileSync(join(cwd, "live.kex"), original);
-        const process = Bun.spawn([...command, "host", "live.kex", ...target], {
-            cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe",
-        });
-        host = process;
-        hostLogs = Promise.all([new Response(process.stdout).text(), new Response(process.stderr).text()]);
-        const deadline = performance.now() + 3000;
-        while (!existsSync(socket) && host.exitCode === null && performance.now() < deadline) await Bun.sleep(10);
-        assert(existsSync(socket) && lstatSync(socket).isSocket(), "host did not bind ride.sock");
-        inspect(target);
-        editRide("live.kex", target, true);
-        bytes("drop.kex", original);
-        text(["stop", ...target], "");
-        const exit = await Promise.race([host.exited, Bun.sleep(3000).then(() => "timeout")]);
-        assert.equal(exit, 0, "host exit after stop");
-        const [stdout, stderr] = await hostLogs;
-        assert.equal(stdout, "", "headless host stdout");
-        if (!native || stderr) assert.equal(stderr, "host listening: ride.sock\n", "headless host stderr");
-        assert(!existsSync(socket), "host socket remains after stop");
-        assert(!existsSync(hostLock), "host writer lock remains after stop");
-        stopped = true;
-        assert.deepEqual(examples.filter(entry => !matched.has(entry)).map(entry => entry.command), [],
+        if (!filesOnly) await checkUnixSocket();
+        const unchecked = examples.filter(entry => !matched.has(entry) &&
+            !(filesOnly && entry.command.split(" ").includes("--target")));
+        assert.deepEqual(unchecked.map(entry => entry.command), [],
             "Unchecked console prompts");
     }
 } finally {
@@ -202,4 +211,6 @@ try {
     rmSync(cwd, { recursive: true, force: true });
     assert(!existsSync(cwd), `temporary session remains: ${cwd}`);
 }
-console.log(`${mode}: ${probe ? "discovery/sample probe" : "file and live cases; host stopped, socket and locks removed"}; temporary directory removed`);
+const cases = probe ? "discovery/sample probe" : filesOnly ? "file cases only (Unix sockets not run)" :
+    "file and Unix socket cases; host stopped, socket and locks removed";
+console.log(`${mode} (${process.platform}): ${cases}; temporary directory removed`);

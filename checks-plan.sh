@@ -1,12 +1,20 @@
 # Sourced by checks.sh; reads NUL-separated changed paths from Git.
 select_checks() {
-    local path benchmark= release_benchmark= kernel= authoring= focus= application= gpu= browser=
+    local path benchmark= release_benchmark= kernel= authoring= native_cli= focus= application= gpu= browser=
     while IFS= read -r -d '' path; do
         # These generator inputs also keep their usual routes below.
         case "$path" in
             src/trajectory/fixtures.fixture.ts|src/authoring/first-drop.kex) release_benchmark=release-benchmark ;;
         esac
+        # The candidate links authoring and the motion kernel; keep their existing checks too.
         case "$path" in
+            src/authoring/rust/src/*|src/authoring/rust/Cargo.*|src/authoring/legacy_keys.rs|\
+            src/authoring/legacy_regions.rs|src/trajectory/kernel/*.rs|src/trajectory/kernel/Cargo.*|\
+            src/authoring/first-drop.kex) native_cli=native-cli ;;
+        esac
+        case "$path" in
+            src/authoring/rust/src/bin/kexedit/*|src/authoring/rust/tests/live_socket.rs|\
+            docs/cli-contract.md|tests/cli-contract.ts|tests/cli-contract-results.json) native_cli=native-cli ;;
             checks-plan.sh|tests/check-selection.sh) ;; # contracts are scheduled by checks.sh
             README.md|docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md|\
             oracle/rust-core/*.md|tests/driven-policy/README.md|tests/resolved-march/README.md) ;;
@@ -53,5 +61,5 @@ select_checks() {
             *) printf '%s\n' "$all"; return ;;
         esac
     done
-    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring ${application:-$focus} $gpu $browser"
+    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli ${application:-$focus} $gpu $browser"
 }

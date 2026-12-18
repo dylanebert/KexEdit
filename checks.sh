@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-all='selection benchmark release-benchmark kernel authoring-rust application gpu browser'
+all='selection benchmark release-benchmark kernel authoring-rust native-cli application gpu browser'
 authoring_targets=(./oracle/rust-core/{edit,envelope,legacy-document,v5,v6}-targets.check.ts)
 saved_ride_targets=(./oracle/rust-core/saved-ride.check.ts)
 
@@ -56,6 +56,13 @@ case "${1:-}" in
                 authoring-rust)
                     cargo test --locked --manifest-path src/authoring/rust/Cargo.toml
                     bun test --timeout 10000 "${authoring_targets[@]}" ;;
+                native-cli)
+                    manifest=src/authoring/rust/Cargo.toml
+                    target=${CARGO_TARGET_DIR:-$PWD/src/authoring/rust/target}
+                    cargo test --locked --manifest-path "$manifest" --target-dir "$target" --features cli --bin kexedit
+                    cargo test --locked --manifest-path "$manifest" --target-dir "$target" --features cli --test live_socket
+                    cargo build --locked --manifest-path "$manifest" --target-dir "$target" --release --features cli --bin kexedit
+                    bun tests/cli-contract.ts native -- "$(cd "$target" && pwd)/release/kexedit" ;;
                 focus) bun test --path-ignore-patterns '**/*.gpu.test.ts' src/trajectory src/path oracle/rust-core tests/driven-policy tests/resolved-march ;;
                 application)
                     bun check
