@@ -34,6 +34,39 @@ timeout 180s bash -ec '
 
 The positive check compares published headers and the bytes of ticks, boundary states and poses to a fresh execution of the same edited inputs, then also checks restoration. It requires changes in the published poses themselves, not just an edited input or a bumped generation. The negative control writes the original suffix and calls `pass`; even though publication advances, the no-op gate must fail.
 
+## Check the Rust release workloads
+
+From the repository root, with Bun dependencies installed and Rust's
+`wasm32-unknown-unknown` target available:
+
+```bash
+bash benchmarks/rust-core/check-release.sh
+```
+
+This builds the native and import-free standalone WASM release drivers with
+`motion`, not `policy-test`. Both receive the documents and binary64 direct
+inputs generated from the same workload definitions as `reference.ts`. The
+check first submits the original suffix in place of the short edit on both
+targets. The pass must still restart and publish, but unchanged poses must
+fail the check. The positive run checks completion of all four fresh solves,
+then verifies the three execution edits, restoration, and the row-2047 control
+against fresh same-target headers, packed ticks, checkpoints and poses.
+
+To inspect one sample per target without running the baseline measurement loop:
+
+```bash
+taskset -c 2 bash benchmarks/rust-core/check-release.sh sample short-incremental
+```
+
+Choose an available CPU if CPU 2 is not usable. For `*-full`, the timed call
+opens the in-memory text, solves, and retains the published result. For edits,
+setup resolves the accepted suffixes and creates the base execution before the
+clock starts; the timed call only replaces inputs and runs `pass`. Native times
+that call inside the release process. WASM times a single call with a scalar
+argument, without copying or serializing the results across the host boundary.
+Both check the retained result after the clock stops. These single samples do
+not qualify a budget.
+
 ## Measurements and budgets
 
 2026-12-17, Ryzen 9 5900X (x86-64, 12 cores / 24 threads), ~64 GiB RAM, Linux `7.3.6-17-omarchy`, `amd-pstate` powersave governor, Bun 1.4.5, one logical CPU pinned (2, sibling 14; affinity is not exclusive reservation). Scene-free, minified production bundle; checked-in SIMD128/shared-memory kernel from Cargo release (`rustc 1.100.0-nightly a36d05efa`). No frontend, GPU, native Rust port, or worker threads for the march. Positive check took 0.792 s, negative control failed as intended, and the sequential isolated run took 83.077 s. See [raw per-process summaries](baseline.jsonl).

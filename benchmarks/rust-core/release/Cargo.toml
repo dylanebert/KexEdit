@@ -1,0 +1,9 @@
+[package]
+name = "kexedit-release-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kexedit-authoring = { path = "../../../src/authoring/rust", features = ["motion"] }
+kexedit-trajectory-kernel = { path = "../../../src/trajectory/kernel", features = ["motion"] }
