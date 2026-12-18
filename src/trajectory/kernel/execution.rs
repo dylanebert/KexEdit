@@ -17,7 +17,6 @@ pub struct Execution {
     initial: Option<State>,
     inputs: Vec<Input>,
     pending: usize,
-    #[cfg(feature = "policy-test")]
     unpublished: usize,
     end_reason: EndReason,
     end_tick: usize,
@@ -35,7 +34,6 @@ impl Execution {
             initial: None,
             inputs: Vec::new(),
             pending: 0,
-            #[cfg(feature = "policy-test")]
             unpublished: 0,
             end_reason: EndReason::Complete,
             end_tick: 0,
@@ -126,10 +124,7 @@ impl Execution {
 
     fn invalidate_from(&mut self, tick: usize) {
         self.pending = self.pending.min(tick);
-        #[cfg(feature = "policy-test")]
-        {
-            self.unpublished = self.unpublished.min(tick);
-        }
+        self.unpublished = self.unpublished.min(tick);
     }
 
     fn restart_for(&self, tick: usize) -> usize {
@@ -141,13 +136,11 @@ impl Execution {
         self.restart_for(self.pending)
     }
 
-    #[cfg(feature = "policy-test")]
     pub(crate) fn publication_boundary(&self) -> (usize, usize) {
         let chunk = self.chunk.get();
         (self.restart_for(self.unpublished) * chunk, chunk)
     }
 
-    #[cfg(feature = "policy-test")]
     pub(crate) fn mark_published(&mut self) {
         self.unpublished = usize::MAX;
     }
