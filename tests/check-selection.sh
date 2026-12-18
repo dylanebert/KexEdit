@@ -34,6 +34,18 @@ expect '' "$base" HEAD
 put checks-plan.sh
 selector=$(commit)
 expect 'selection' "$base" "$selector"
+# Exercise the documented entry point without running the selected tiers.
+git branch fixture-base "$base"
+git branch --set-upstream-to=fixture-base >/dev/null
+put checks.sh 'if [[ $1 == plan ]]; then echo "$2"; else echo "${2:-full}"; fi'
+for ref in HEAD~1 ''; do
+    actual=$(bash "${runner%/*}/pre-land.sh" "$ref")
+    if [[ $actual != "$base" ]]; then
+        echo "pre-land.sh ${ref:-upstream}: expected merge base $base, got $actual" >&2
+        exit 1
+    fi
+done
+rm checks.sh
 expect "$full"
 expect "$full" missing HEAD
 put docs/notes.md changed

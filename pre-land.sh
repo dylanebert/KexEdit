@@ -3,7 +3,8 @@ set -euo pipefail
 
 base=
 if [[ ${1:-} != --full ]]; then
-    base=$(git merge-base "${1:-@{upstream}}" HEAD 2>/dev/null) || base=
+    upstream='@{upstream}'
+    base=$(git merge-base "${1:-$upstream}" HEAD 2>/dev/null) || base=
 fi
 plan=$(bash checks.sh plan "$base" HEAD)
 # The planner emits only fixed tier names.
