@@ -13,6 +13,7 @@ const v5 = Bun.env.KEX_V5_MOTION_MUTATION === "1";
 const v6 = Bun.env.KEX_V6_MOTION_MUTATION === "1";
 const release = Bun.env.KEX_SAVED_RIDE_RELEASE_MUTATION === "1";
 const signedZero = Bun.env.KEX_SAVED_SAMPLE_ZERO_MUTATION === "1";
+const legacyPin = Bun.env.KEX_SAVED_SAMPLE_PIN_MUTATION === "1";
 const suite = "saved_ride_release";
 
 function run(cwd: string, command: "build" | "test", args: string[], timeout: number) {
@@ -121,7 +122,17 @@ if (signedZero) test("WASM detects the sign change in a stored raw sample", () =
                 /WASM .*v6 vertical stop tick 2 pitch: expected -0\.0, got 0\.0/s);
         });
 }, 10_000);
-if (!legacy && !v5 && !v6 && !release && !signedZero) {
+if (legacyPin) test("native and WASM detect a one-ULP change in the v2 tick 18 speed pin", () => {
+    inMutatedTree("src/authoring/legacy_keys.rs", "return Ok(hit.value);",
+        "return Ok(if tick == 18 { hit.value.next_up() } else { hit.value });", cwd => {
+            const diagnostic = "v2 transitions tick 18 speed target: expected 19.0, got 19.000000000000004";
+            const native = Bun.spawnSync([buildSuite(cwd, 9_000, false)], { cwd, timeout: 1_000 });
+            expect(native.exitCode).toBe(101);
+            expect(native.stderr.toString()).toContain(diagnostic);
+            expect(() => wasmSuite(cwd, 9_000, 2)).toThrow(diagnostic);
+        });
+}, 20_000);
+if (!legacy && !v5 && !v6 && !release && !signedZero && !legacyPin) {
     test("native release v1–v6: raw saved rides through motion and queries", () => {
         const artifact = buildSuite(root, 55_000, false);
         const result = Bun.spawnSync([artifact], { cwd: root, timeout: 4_000 });

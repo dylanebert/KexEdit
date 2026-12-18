@@ -7,6 +7,7 @@ const { rideSession } = await import(`${root}/src/authoring/verbs.ts`) as typeof
 const rawJSON = (JSON as typeof JSON & { rawJSON(text: string): object }).rawJSON;
 const serialize = (value: unknown) => JSON.stringify(value, (_, item) => Object.is(item, -0) ? rawJSON("-0") : item);
 const lanes = ["pitch", "yaw", "roll", "speed"] as const;
+const legacyKeys = { pitch: "normal", yaw: "lateral", roll: "roll", speed: "target" } as const;
 
 async function capture(name: string, text: string, ties = false) {
     const document = openSavedRide(text);
@@ -24,8 +25,17 @@ async function capture(name: string, text: string, ties = false) {
         // Only the v2 curve fixture needs rounding allowance: its computed
         // values have magnitude <= 20 and the formula uses short arithmetic
         // chains on intervals at least one tick wide. Never allow a zero-sign change.
-        const rounded = document.version === 2 ? lanes.filter(lane => regions[lane].some(region =>
-            region.start <= tick && tick < region.end && "transition" in region && region.transition)) : [];
+        // A transition region can include exact authored keys, transition
+        // endpoints and custom pins. Its flag alone does not imply interpolation.
+        const rounded = document.version === 2 ? lanes.filter(lane => {
+            const region = regions[lane].find(region => region.start <= tick && tick < region.end);
+            if (!region || !("transition" in region && region.transition)) return false;
+            const span = document.spans.find(span => span.start <= tick && tick < span.end)!;
+            if (span[legacyKeys[lane]].some(key => key.tick === tick)) return false;
+            const transitions = lane === "speed" ? document.targetTransitions : lane === "roll" ? document.rollTransitions : [];
+            return !transitions?.some(transition => transition.start === tick || transition.end === tick ||
+                ("keys" in transition && transition.keys?.some(pin => transition.start + pin.offset === tick)));
+        }) : [];
         samples.push({ tick, lanes: lanes.map(lane => sample[lane]), rounded });
     }
     let extremes;
