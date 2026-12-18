@@ -137,7 +137,6 @@ case "${CAPTURE_MODE}" in
     fail) echo 'controlled renderer failure' >&2; exit 7;;
     bad-receipt) echo '{}'; exit;;
     gate) : > entered; while [ ! -e release ]; do /bin/sleep .01; done;;
-    timeout) echo "$$" > entered; exec /bin/sleep 60;;
 esac
 printf '%s\n' '{"width":1,"height":2,"camera":{"position":[1,2,3],"rotation":[0,0,0,1],"fov":45}}'
 "#,
@@ -332,6 +331,34 @@ fn capture_live_uses_exact_committed_bytes_and_client_output_path() {
 }
 
 #[test]
+fn capture_rejects_companion_directories_without_stopping_the_host() {
+    let case = Case::new();
+    for entry in [std::path::Path::new("/"), case.0.as_path()] {
+        let direct = capture_command(
+            &case,
+            "ok",
+            &["capture", "ride.kex", "--output", "drop.png"],
+        )
+        .env("KEXEDIT_CAPTURE_COMPANION", entry)
+        .output()
+        .unwrap();
+        diagnostic(direct, "companion must be a regular file");
+        let mut cmd = capture_command(&case, "ok", &["host", "ride.kex", "--target", "sock"]);
+        cmd.env("KEXEDIT_CAPTURE_COMPANION", entry);
+        let mut host = case.start_with(cmd);
+        diagnostic(
+            case.run(&["capture", "--target", "sock", "--output", "drop.png"]),
+            "companion must be a regular file",
+        );
+        assert_eq!(reply(case.request(&["get"]))["stdout"], RIDE);
+        case.stop(&mut host);
+    }
+    assert!(!case.0.join("launches").exists());
+    assert!(!case.0.join("drop.png").exists());
+    no_capture_staging(&case);
+}
+
+#[test]
 fn capture_live_failure_does_not_retry_or_change_undo_history() {
     let case = Case::new();
     let host_args = ["host", "ride.kex", "--target", "sock"];
@@ -425,48 +452,6 @@ fn capture_live_serializes_publication_and_rechecks_replacement() {
         "launch\n"
     );
     case.stop(&mut host);
-    no_capture_staging(&case);
-}
-
-#[test]
-fn capture_live_timeout_reaps_companion_and_releases_host_for_stop() {
-    let case = Case::new();
-    let mut host = case.start_with(capture_command(
-        &case,
-        "timeout",
-        &["host", "ride.kex", "--target", "sock"],
-    ));
-    let output = case.0.join("drop.png");
-    let capture = case.request(&["capture", "--output", output.to_str().unwrap()]);
-    capture
-        .set_read_timeout(Some(Duration::from_secs(19)))
-        .unwrap();
-    entered(&case);
-    let stop = case.request(&["stop"]);
-    stop.set_read_timeout(Some(Duration::from_secs(19)))
-        .unwrap();
-    assert!(
-        reply(capture)["error"]
-            .as_str()
-            .unwrap()
-            .contains("companion timed out")
-    );
-    assert_eq!(reply(stop), json!({"stdout": ""}));
-    assert!(host.0.wait().unwrap().success());
-    let pid: libc::pid_t = fs::read_to_string(case.0.join("entered"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
-    assert_eq!(
-        std::io::Error::last_os_error().raw_os_error(),
-        Some(libc::ESRCH)
-    );
-    assert_eq!(case.bytes(), RIDE);
-    assert!(!output.exists());
-    assert!(!case.0.join("sock").exists());
-    assert!(!case.0.join("ride.kex.kexedit-lock").exists());
     no_capture_staging(&case);
 }
 

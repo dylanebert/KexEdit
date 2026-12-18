@@ -5,7 +5,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Component, Path, PathBuf},
-    process::Command,
+    process::{Child, Command, ExitStatus},
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -157,22 +157,7 @@ fn publish(
     let mut child = command
         .spawn()
         .map_err(|err| io::Error::other(format!("cannot start companion: {err}")))?;
-    let start = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if start.elapsed() < Duration::from_secs(15) => {
-                thread::sleep(Duration::from_millis(10))
-            }
-            result => {
-                let _ = child.kill();
-                child.wait()?;
-                return Err(result
-                    .err()
-                    .unwrap_or_else(|| io::Error::other("companion timed out")));
-            }
-        }
-    };
+    let status = wait_for_companion(&mut child, Duration::from_secs(15))?;
     if !status.success() {
         let mut message = Vec::new();
         dir.read(c"diagnostic")?
@@ -206,6 +191,23 @@ fn publish(
     Ok(receipt)
 }
 
+fn wait_for_companion(child: &mut Child, timeout: Duration) -> io::Result<ExitStatus> {
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if start.elapsed() < timeout => thread::sleep(Duration::from_millis(10)),
+            result => {
+                let _ = child.kill();
+                child.wait()?;
+                return Err(result
+                    .err()
+                    .unwrap_or_else(|| io::Error::other("companion timed out")));
+            }
+        }
+    }
+}
+
 fn companion() -> io::Result<Command> {
     let configured = |key| {
         env::var_os(key)
@@ -218,9 +220,13 @@ fn companion() -> io::Result<Command> {
     let bun = configured("KEXEDIT_CAPTURE_BUN")?;
     let entry = fs::canonicalize(configured("KEXEDIT_CAPTURE_COMPANION")?)
         .map_err(|err| io::Error::other(format!("cannot locate companion: {err}")))?;
+    let invalid_entry = || io::Error::other("companion must be a regular file");
+    if !fs::metadata(&entry)?.is_file() {
+        return Err(invalid_entry());
+    }
     let mut command = Command::new(bun);
     command
-        .current_dir(entry.parent().expect("companion has a parent"))
+        .current_dir(entry.parent().ok_or_else(invalid_entry)?)
         .arg(entry);
     Ok(command)
 }
@@ -250,6 +256,33 @@ fn receipt(output: &Path, text: &[u8]) -> io::Result<String> {
         value["height"],
         camera
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::process::ExitStatusExt;
+
+    #[test]
+    fn companion_timeout_kills_and_reaps_the_child() {
+        let mut child = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        let err = wait_for_companion(&mut child, Duration::from_millis(20)).unwrap_err();
+        assert_eq!(err.to_string(), "companion timed out");
+        assert_eq!(
+            child.try_wait().unwrap().unwrap().signal(),
+            Some(libc::SIGKILL)
+        );
+        let mut status = 0;
+        assert_eq!(
+            unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) },
+            -1
+        );
+        assert_eq!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+    }
 }
 
 struct Staging(OwnedDir);
