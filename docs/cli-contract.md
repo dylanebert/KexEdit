@@ -140,9 +140,12 @@ Read speed, forces and roll rate, including at the last solved tick.
 At zero offset, tick N uses the state and rates at the end of step N-1.
 Tick 0 uses the initial state and first step's rates, if available.
 
---offset selects a station in signed meters from the reference heart
-(positive ahead), not a time shift. Defaults to zero for files or the host's
-offset. Nonzero offsets require forward travel and a covered, moving station.
+--offset moves the reading along the path in meters (positive ahead).
+Speed and forward acceleration stay at the requested tick. Loads use the
+station's orientation. Angular rates, including the reported roll rate, are
+scaled by tick speed / station speed. Nonzero offsets require forward travel
+and a moving station on the solved path.
+The default is zero for a file or the host's configured offset.
 
 Example: kexedit observe drop.kex 325
 ```
@@ -152,8 +155,12 @@ orientation to choose the pitch rate, then holds that rate for 10 ms. At tick
 325, the speed and orientation have changed, so the same rate gives about
 −0.25922 g. Even at zero offset, the end load need not equal the input.
 
-The native CLI accepts signed decimal values
-and unsigned binary, octal or hexadecimal integers (`0b`, `0o`, `0x`). Round
+An offset changes the position on the train, not the time. For example, if
+the train is moving at 6 m/s and a station was traversed at 9 m/s with a
+roll rate of 1 rad/s, the reported rate there is 2/3 rad/s. Longitudinal g
+can change with the slope even though forward acceleration stays the same.
+
+`--offset` accepts signed decimals and unsigned binary, octal or hexadecimal integers (`0b`, `0o`, `0x`). Round
 once to the nearest binary64 value, ties to even. Reject nonfinite results.
 For large integers this can differ from Bun 1.4.5, even on whether a value
 overflows.

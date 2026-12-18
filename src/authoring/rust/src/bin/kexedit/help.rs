@@ -68,9 +68,12 @@ Read speed, forces and roll rate, including at the last solved tick.
 At zero offset, tick N uses the state and rates at the end of step N-1.
 Tick 0 uses the initial state and first step's rates, if available.
 
---offset selects a station in signed meters from the reference heart
-(positive ahead), not a time shift. Defaults to zero for files or the host's
-offset. Nonzero offsets require forward travel and a covered, moving station.
+--offset moves the reading along the path in meters (positive ahead).
+Speed and forward acceleration stay at the requested tick. Loads use the
+station's orientation. Angular rates, including the reported roll rate, are
+scaled by tick speed / station speed. Nonzero offsets require forward travel
+and a moving station on the solved path.
+The default is zero for a file or the host's configured offset.
 
 Example: kexedit observe drop.kex 325
 ",
