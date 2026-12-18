@@ -5,7 +5,7 @@ import { preview } from "vite";
 import { hostViewExchange, hostViewOffsetHeader, hostViewPage, hostViewRide } from "./host-view-route";
 
 /** Serve the built editor and a read-only snapshot of the host's committed document. */
-export async function serveHostView(readRide: () => Promise<string>, { noOpen, offsetMeters }: { noOpen: boolean; offsetMeters: number }) {
+export async function serveHostView(readRide: () => Promise<string>, { noOpen, offsetMeters, root }: { noOpen: boolean; offsetMeters: number; root?: string }) {
     const token = randomBytes(32).toString("base64url");
     let active = false;
     const session = randomBytes(32).toString("base64url");
@@ -14,6 +14,7 @@ export async function serveHostView(readRide: () => Promise<string>, { noOpen, o
         return bytes.length === expected.length && timingSafeEqual(bytes, Buffer.from(expected));
     };
     const server = await preview({
+        root,
         configFile: false,
         logLevel: "silent",
         preview: { host: "127.0.0.1", port: 0, strictPort: true, open: false, cors: false },
@@ -87,7 +88,7 @@ export async function serveHostView(readRide: () => Promise<string>, { noOpen, o
     if (!noOpen) {
         try {
             const command = process.platform === "darwin" ? "open" : "xdg-open";
-            const browser = Bun.spawn([command, url], { stdout: "ignore", stderr: "ignore" });
+            const browser = Bun.spawn([command, url], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
             void browser.exited.then(code => {
                 if (code !== 0) console.error("Could not launch the browser; use the printed URL.");
             });

@@ -36,8 +36,8 @@ impl Case {
     fn cmd(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_kexedit"));
         cmd.current_dir(&self.0)
-            .env_remove("KEXEDIT_CAPTURE_BUN")
-            .env_remove("KEXEDIT_CAPTURE_COMPANION")
+            .env_remove("KEXEDIT_PRESENTATION_BUN")
+            .env_remove("KEXEDIT_PRESENTATION_COMPANION")
             .args(args);
         cmd
     }
@@ -146,8 +146,8 @@ printf '%s\n' '{"width":1,"height":2,"camera":{"position":[1,2,3],"rotation":[0,
         fs::write(case.0.join("entry.ts"), "unused by the controlled renderer").unwrap();
     }
     let mut cmd = case.cmd(args);
-    cmd.env("KEXEDIT_CAPTURE_BUN", companion)
-        .env("KEXEDIT_CAPTURE_COMPANION", case.0.join("entry.ts"))
+    cmd.env("KEXEDIT_PRESENTATION_BUN", companion)
+        .env("KEXEDIT_PRESENTATION_COMPANION", case.0.join("entry.ts"))
         .env("CAPTURE_MODE", mode);
     cmd
 }
@@ -159,6 +159,108 @@ fn diagnostic(output: Output, expected: &str) {
         String::from_utf8_lossy(&output.stderr).contains(expected),
         "{output:?}"
     );
+}
+
+const VIEW: &[&str] = &[
+    "host",
+    "ride.kex",
+    "--target",
+    "sock",
+    "--view",
+    "--no-open",
+    "--offset",
+    "-1",
+];
+
+fn view_command(case: &Case, script: &str) -> Command {
+    let runner = case.0.join("viewer");
+    let entry = case.0.join("view.ts");
+    fs::write(&runner, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
+    fs::set_permissions(&runner, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(&entry, "unused by the controlled viewer").unwrap();
+    let mut command = case.cmd(VIEW);
+    command
+        .env("KEXEDIT_PRESENTATION_BUN", runner)
+        .env("KEXEDIT_PRESENTATION_COMPANION", entry);
+    command
+}
+
+#[test]
+fn view_startup_failure_releases_host_ownership() {
+    let case = Case::new();
+    let mut failed = view_command(&case, "echo 'controlled startup failure' >&2; exit 7");
+    diagnostic(case.run(VIEW), "set KEXEDIT_PRESENTATION_BUN");
+    diagnostic(failed.output().unwrap(), "controlled startup failure");
+    assert!(!case.0.join("sock").exists());
+    assert!(!case.0.join("ride.kex.kexedit-lock").exists());
+    assert_eq!(case.bytes(), RIDE);
+    case.stop(&mut case.start());
+}
+
+#[test]
+fn viewer_without_a_reader_does_not_hold_apply_or_stop() {
+    let case = Case::new();
+    let mut ride: Value = serde_json::from_str(RIDE).unwrap();
+    ride["length"] = json!(4096);
+    let transition = ride["transitions"][0].clone();
+    ride["transitions"] = json!(
+        (0..4096)
+            .map(|tick| {
+                let mut row = transition.clone();
+                row["start"] = json!(tick);
+                row["end"] = json!(tick + 1);
+                row
+            })
+            .collect::<Vec<_>>()
+    );
+    fs::write(case.0.join("ride.kex"), ride.to_string()).unwrap();
+    // Request a snapshot larger than a socket buffer, then never read it.
+    let command = view_command(
+        &case,
+        r#"
+[ "$2 $3 $4" = '--host-view -1 --no-open' ]
+printf '%s' "$$" > viewer.pid
+printf '!?' >&0
+exec /bin/sleep 60
+"#,
+    );
+    let mut host = case.start_with(command);
+    assert!(reply(case.request(&["apply", EDIT]))["stdout"].is_string());
+    assert!(reply(case.request(&["undo"]))["stdout"].is_string());
+    case.stop(&mut host);
+    let pid = fs::read_to_string(case.0.join("viewer.pid"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "viewer survived stop");
+}
+
+#[test]
+fn companion_disconnect_stops_host_and_drops_writer_ownership() {
+    let case = Case::new();
+    let command = view_command(
+        &case,
+        r#"printf '%s' "$$" > viewer.pid; printf '!' >&0; exec /bin/sleep 60"#,
+    );
+    let mut host = case.start_with(command);
+    assert!(reply(case.request(&["get"]))["stdout"].is_string());
+    let pid = fs::read_to_string(case.0.join("viewer.pid"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+    let started = Instant::now();
+    loop {
+        if let Some(status) = host.0.try_wait().unwrap() {
+            assert_eq!(status.code(), Some(1));
+            break;
+        }
+        assert!(started.elapsed() < WAIT, "host survived companion failure");
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!case.0.join("sock").exists());
+    assert!(!case.0.join("ride.kex.kexedit-lock").exists());
+    assert_eq!(case.bytes(), RIDE);
 }
 
 fn no_capture_staging(case: &Case) {
@@ -177,17 +279,17 @@ fn capture_file_uses_explicit_companion_and_keeps_existing_artifacts_on_failure(
     let args = ["capture", "ride.kex", "--output", "drop.png"];
     let mut control = capture_command(&case, "ok", &args);
     let unconfigured = case.cmd(&args).env("PATH", &case.0).output().unwrap();
-    diagnostic(unconfigured, "set KEXEDIT_CAPTURE_BUN");
+    diagnostic(unconfigured, "set KEXEDIT_PRESENTATION_BUN");
     diagnostic(
         capture_command(&case, "ok", &args)
-            .env("KEXEDIT_CAPTURE_COMPANION", "entry.ts")
+            .env("KEXEDIT_PRESENTATION_COMPANION", "entry.ts")
             .output()
             .unwrap(),
-        "set KEXEDIT_CAPTURE_COMPANION",
+        "set KEXEDIT_PRESENTATION_COMPANION",
     );
     diagnostic(
         capture_command(&case, "ok", &args)
-            .env("KEXEDIT_CAPTURE_BUN", case.0.join("absent"))
+            .env("KEXEDIT_PRESENTATION_BUN", case.0.join("absent"))
             .output()
             .unwrap(),
         "cannot start companion",
@@ -339,12 +441,12 @@ fn capture_rejects_companion_directories_without_stopping_the_host() {
             "ok",
             &["capture", "ride.kex", "--output", "drop.png"],
         )
-        .env("KEXEDIT_CAPTURE_COMPANION", entry)
+        .env("KEXEDIT_PRESENTATION_COMPANION", entry)
         .output()
         .unwrap();
         diagnostic(direct, "companion must be a regular file");
         let mut cmd = capture_command(&case, "ok", &["host", "ride.kex", "--target", "sock"]);
-        cmd.env("KEXEDIT_CAPTURE_COMPANION", entry);
+        cmd.env("KEXEDIT_PRESENTATION_COMPANION", entry);
         let mut host = case.start_with(cmd);
         diagnostic(
             case.run(&["capture", "--target", "sock", "--output", "drop.png"]),
@@ -371,7 +473,7 @@ fn capture_live_failure_does_not_retry_or_change_undo_history() {
         "--replace",
     ];
     let mut host = case.start();
-    diagnostic(case.run(&args), "set KEXEDIT_CAPTURE_BUN");
+    diagnostic(case.run(&args), "set KEXEDIT_PRESENTATION_BUN");
     case.stop(&mut host);
 
     let mut host = case.start_with(capture_command(&case, "fail", &host_args));

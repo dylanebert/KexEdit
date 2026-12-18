@@ -8,6 +8,10 @@ mod inspect;
 #[cfg(unix)]
 mod live;
 mod offset;
+#[cfg(unix)]
+mod presentation;
+#[cfg(unix)]
+mod viewer;
 
 use std::{
     env, fs,
@@ -25,6 +29,12 @@ enum Read {
     Sample(i64),
     Solve,
     Observe { tick: i64, offset: Option<f64> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct View {
+    no_open: bool,
+    offset: f64,
 }
 
 #[derive(Debug, PartialEq)]
@@ -48,6 +58,7 @@ enum Command<'a> {
     Host {
         path: &'a str,
         target: &'a str,
+        view: Option<View>,
     },
     Live {
         target: &'a str,
@@ -90,8 +101,26 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
     let valid_path = |path: &str| !path.is_empty() && !path.starts_with("--");
     if verb == "host" {
         return match args {
-            [path, "--target", target] if valid_path(path) && valid_path(target) => {
-                Ok(Command::Host { path, target })
+            [path, "--target", target, options @ ..] if valid_path(path) && valid_path(target) => {
+                let view = match options {
+                    [] => None,
+                    ["--view", options @ ..] => {
+                        let (no_open, options) = match options {
+                            ["--no-open", rest @ ..] => (true, rest),
+                            _ => (false, options),
+                        };
+                        let offset = match options {
+                            [] => 0.0,
+                            ["--offset", value] => {
+                                offset::parse(value).ok_or("offset: expected finite meters")?
+                            }
+                            _ => return Err(invalid()),
+                        };
+                        Some(View { no_open, offset })
+                    }
+                    _ => return Err(invalid()),
+                };
+                Ok(Command::Host { path, target, view })
             }
             _ => Err(invalid()),
         };
@@ -207,7 +236,7 @@ fn run(args: &[&str]) -> Result<String, Failure> {
         #[cfg(unix)]
         Command::Capture { path, capture } => capture::file(path, capture),
         #[cfg(unix)]
-        Command::Host { path, target } => live::host(path, target),
+        Command::Host { path, target, view } => live::host(path, target, view),
         #[cfg(unix)]
         Command::Live { target, action } => live::client(target, action),
         #[cfg(not(unix))]

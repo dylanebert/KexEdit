@@ -15,9 +15,10 @@ use kexedit_authoring::SavedRide;
 use serde_json::{Value, json};
 
 use super::{
-    Failure, Live, Read, capture,
+    Failure, Live, Read, View, capture,
     file_edit::{Edit, Ops, Session},
     help, input_error, inspect, parse_read,
+    viewer::Viewer,
 };
 
 type Reply = Result<String, Failure>;
@@ -119,7 +120,7 @@ impl Drop for Endpoint<'_> {
     }
 }
 
-pub fn host(path: &str, target: &str) -> Reply {
+pub fn host(path: &str, target: &str, view: Option<View>) -> Reply {
     match fs::symlink_metadata(target) {
         Ok(_) => return Err(input_error(format!("target already exists: {target}"))),
         Err(err) if err.kind() == io::ErrorKind::NotFound => (),
@@ -151,8 +152,19 @@ pub fn host(path: &str, target: &str) -> Reply {
         )));
     }
     listener.set_nonblocking(true).map_err(socket_error)?;
+    let mut viewer = view
+        .map(Viewer::start)
+        .transpose()
+        .map_err(|err| input_error(format!("host --view: {err}")))?;
     eprintln!("host listening: {target}");
-    let mut stop = serve(&listener, &mut session).map_err(socket_error)?;
+    let mut stop = serve(
+        &listener,
+        &mut session,
+        view.map(|view| view.offset),
+        viewer.as_mut(),
+    )
+    .map_err(socket_error)?;
+    drop(viewer);
     let unlink = endpoint.remove().map_err(socket_error);
     drop(listener);
     let unlock = session.close().map_err(input_error);
@@ -170,7 +182,12 @@ fn envelope(result: Reply) -> Vec<u8> {
     value.to_string().into_bytes()
 }
 
-fn run_request(session: &mut Session, verb: &str, args: &[&str]) -> Reply {
+fn run_request(
+    session: &mut Session,
+    verb: &str,
+    args: &[&str],
+    default_offset: Option<f64>,
+) -> Reply {
     match (verb, args) {
         ("describe", []) => Ok(help::TOP.into()),
         ("apply", [ops]) => session
@@ -182,9 +199,12 @@ fn run_request(session: &mut Session, verb: &str, args: &[&str]) -> Reply {
             capture::parse(args).ok_or_else(|| input_error("invalid host capture request"))?,
         ),
         ("get" | "sample" | "solve" | "observe", _) => {
-            let (read, json) = parse_read(verb, args).map_err(input_error)?;
+            let (mut read, json) = parse_read(verb, args).map_err(input_error)?;
             if json {
                 return Err(input_error("invalid host request"));
+            }
+            if let Read::Observe { offset, .. } = &mut read {
+                *offset = offset.or(default_offset);
             }
             inspect::read(&session.ride, read)
         }
@@ -214,7 +234,12 @@ impl Peer {
 
 // Each connection supplies one JSON array framed by write EOF. Only complete
 // requests enter the serial session. Reply delivery cannot roll back an edit.
-fn serve(listener: &UnixListener, session: &mut Session) -> io::Result<UnixStream> {
+fn serve(
+    listener: &UnixListener,
+    session: &mut Session,
+    default_offset: Option<f64>,
+    mut viewer: Option<&mut Viewer>,
+) -> io::Result<UnixStream> {
     use libc::{POLLIN, POLLOUT, pollfd};
     let mut peers: Vec<Peer> = Vec::new();
     let mut fds = Vec::new();
@@ -235,6 +260,9 @@ fn serve(listener: &UnixListener, session: &mut Session) -> io::Result<UnixStrea
             },
             revents: 0,
         }));
+        if let Some(viewer) = &viewer {
+            fds.push(viewer.pollfd());
+        }
         // All descriptors stay open and the pollfd array is writable during poll.
         if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
             let err = io::Error::last_os_error();
@@ -242,6 +270,11 @@ fn serve(listener: &UnixListener, session: &mut Session) -> io::Result<UnixStrea
                 continue;
             }
             return Err(err);
+        }
+        if let Some(viewer) = &mut viewer {
+            viewer
+                .service(fds[peers.len() + 1].revents, &session.ride)
+                .map_err(|err| io::Error::other(format!("host --view: {err}")))?;
         }
         let mut i = 0;
         let mut stop = None;
@@ -265,6 +298,7 @@ fn serve(listener: &UnixListener, session: &mut Session) -> io::Result<UnixStrea
                             session,
                             &words[0],
                             &words[1..].iter().map(String::as_str).collect::<Vec<_>>(),
+                            default_offset,
                         ),
                         _ => Err(input_error("invalid host request")),
                     };
@@ -309,7 +343,7 @@ fn serve(listener: &UnixListener, session: &mut Session) -> io::Result<UnixStrea
     }
 }
 
-fn transient(err: &io::Error) -> bool {
+pub(super) fn transient(err: &io::Error) -> bool {
     matches!(
         err.kind(),
         io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted

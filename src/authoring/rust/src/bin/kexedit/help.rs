@@ -56,6 +56,7 @@ Example: kexedit apply drop.kex --ops-file edit.json > inverse.json
        kexedit observe --target <socket> <tick> [--offset <meters>] [--json]
 
 Read realized motion at a solved tick. Positive offsets look ahead along the ride.
+Without --offset, use the host's offset or zero for a file.
 --json  Include the solve verdict and an observation, or null if unavailable.
 
 Example: kexedit observe drop.kex 325 --offset 1
@@ -77,9 +78,13 @@ Example: kexedit undo drop.kex --ops-file inverse.json
     ),
     (
         "host",
-        "Usage: kexedit host <ride> --target <socket>
+        "Usage: kexedit host <ride> --target <socket> [--view [--no-open] [--offset <meters>]]
 
-Example: kexedit host drop.kex --target ride.sock
+--view     Print and open a private URL for a read-only browser view.
+--no-open  Print the URL without opening a browser.
+--offset   Set the signed observation offset for the view and hosted observe.
+
+Example: kexedit host drop.kex --target ride.sock --view --no-open --offset -1
 ",
     ),
     (

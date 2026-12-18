@@ -5,7 +5,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Component, Path, PathBuf},
-    process::{Child, Command, ExitStatus},
+    process::{Child, ExitStatus},
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -141,7 +141,7 @@ fn publish(
         }
     };
     check_output()?;
-    let mut command = companion()?;
+    let mut command = super::presentation::command()?;
     let (staging, path) = loop {
         let leaf = staging_name();
         match OwnedDir::create(parent.clone(), CString::new(leaf.as_str()).unwrap()) {
@@ -212,29 +212,6 @@ fn wait_for_companion(child: &mut Child, timeout: Duration) -> io::Result<ExitSt
     }
 }
 
-fn companion() -> io::Result<Command> {
-    let configured = |key| {
-        env::var_os(key)
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .ok_or_else(|| {
-                io::Error::other(format!("set {key} to an absolute path to enable capture"))
-            })
-    };
-    let bun = configured("KEXEDIT_CAPTURE_BUN")?;
-    let entry = fs::canonicalize(configured("KEXEDIT_CAPTURE_COMPANION")?)
-        .map_err(|err| io::Error::other(format!("cannot locate companion: {err}")))?;
-    let invalid_entry = || io::Error::other("companion must be a regular file");
-    if !fs::metadata(&entry)?.is_file() {
-        return Err(invalid_entry());
-    }
-    let mut command = Command::new(bun);
-    command
-        .current_dir(entry.parent().ok_or_else(invalid_entry)?)
-        .arg(entry);
-    Ok(command)
-}
-
 fn receipt(output: &Path, text: &[u8]) -> io::Result<String> {
     let invalid = || io::Error::other("invalid companion receipt");
     let value: Value = serde_json::from_slice(text).map_err(|_| invalid())?;
@@ -269,7 +246,10 @@ mod tests {
 
     #[test]
     fn companion_timeout_kills_and_reaps_the_child() {
-        let mut child = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
         let pid = child.id() as libc::pid_t;
         let err = wait_for_companion(&mut child, Duration::from_millis(20)).unwrap_err();
         assert_eq!(err.to_string(), "companion timed out");
