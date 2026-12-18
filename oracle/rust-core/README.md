@@ -589,7 +589,7 @@ The kernel tier selects the release suite explicitly; ordinary `bun test`
 discovery excludes it. This does not qualify the shipped browser WASM or
 integrated editing and rendering.
 
-## Native asset placement
+## Asset placement
 
 `placement-reference.jsonl` records `stationsAtTicks` and `pathOffsetPose` at
 `bcadf862`. With dependencies installed, replay the capture and compare bytes:
@@ -601,10 +601,10 @@ timeout 20s bun test ./oracle/rust-core/placement-native.check.ts
 
 The capture script runs the fixture inputs in a disposable archive of the pin.
 It adds only an export to the archived `stationsAtTicks`; neither function is
-loaded from the candidate. The native suite is opt-in and checks the pin and
-independent geometry. It does not qualify standalone WASM or editor integration.
+loaded from the candidate. The native example check compares the pin and
+independent geometry.
 
-For the negative control, build `place_assets` in a disposable kernel copy with
+For the backing-direction negative control, build `place_assets` in a disposable kernel copy with
 `(0, s * directions[0])` changed to `(0, s)` in `sample_station`. Run the
 filtered test against that executable; the backing rear axle must fail on
 `analytic.position.z` (expected `-0.5`, got `0.5`).
@@ -612,6 +612,28 @@ filtered test against that executable; the backing rear axle must fail on
 ```bash
 KEXEDIT_PLACEMENT_NATIVE_BINARY=/absolute/path/to/mutant/place_assets \
   timeout 5s bun test ./oracle/rust-core/placement-native.check.ts -t 'backing rear axle'
+```
+
+The release suite passes packed poses, ticks and query inputs to the same Rust
+query in a native shared library and a standalone WASM module instantiated
+without imports. It checks traversal and station exactly, and compares position
+and all three rotated axes with the pin and independent straight/helix geometry.
+Quaternion sign is immaterial. The helix inputs are rounded analytic knots, so
+the placement bound includes chord and packing error, not march or Hermite error.
+This does not qualify the shipped browser WASM, editor integration or physical
+train motion.
+
+For a frame-only negative control, copy the kernel sources to a disposable
+directory. In `placement.rs:place_asset`, replace only the returned `q` with
+`[0.0, 0.0, core::f64::consts::FRAC_1_SQRT_2, core::f64::consts::FRAC_1_SQRT_2]`,
+leaving the position and offset calculation intact. The isolated run must fail
+at `wasm straight/short-final station 2.125 m analytic.up.x`: a quarter-roll
+leaves the forward axis unchanged. Then run the full corpus on both clean targets:
+
+```bash
+KEXEDIT_PLACEMENT_MUTANT=/absolute/path/to/copied/kernel \
+  timeout 10s bun test ./oracle/rust-core/placement-targets.check.ts
+timeout 60s bun test ./oracle/rust-core/placement-targets.check.ts
 ```
 
 ## Reusing the cases
