@@ -62,7 +62,8 @@ fn completed(result: &Evaluation, length: usize) -> &PathExecution {
     assert_eq!(ride.execution().end_tick(), length);
     assert_eq!(ride.execution().end_reason(), EndReason::Complete);
     assert_eq!(ride.execution().ticks().len(), length + 1);
-    let path = ride.path().unwrap();
+    // Also called inside the worker clock; keep its publication read raw.
+    let path = ride.raw_path().unwrap();
     assert_eq!(path.generation, 1);
     assert_eq!(path.header.count, path.poses.len());
     assert!(!path.poses.is_empty());

@@ -20,7 +20,7 @@ pub struct Row {
 }
 
 const ROW_FLOATS: usize = size_of::<Row>() / size_of::<f32>();
-const UNIT_TOLERANCE: f64 = 1e-4;
+pub(crate) const UNIT_TOLERANCE: f64 = 1e-4;
 
 // Derive diagnostic lane positions from the native row; the oracle checks its
 // layout against the external schema.
@@ -114,7 +114,8 @@ fn number(value: f64) -> String {
 
 // Match the pinned Bun reader's four-argument Math.hypot accumulation.
 // Both the norm threshold and the diagnostic use f64, after f32 packing.
-fn norm(rotation: &[f32]) -> f64 {
+// Callers handle non-finite lanes before computing the norm.
+pub(crate) fn norm(rotation: &[f32]) -> f64 {
     let (mut max, mut sum) = (0.0_f64, 0.0_f64);
     for &component in rotation {
         let abs = f64::from(component).abs();

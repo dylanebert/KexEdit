@@ -68,9 +68,15 @@ fn run(script: &str) -> String {
                     "distance" => (0.0, extra),
                     _ => unreachable!(),
                 };
+                let mut rotation = [0.0, 0.0, 0.0, 1.0];
+                if let Some(frame) = fields.next() {
+                    for (lane, value) in rotation.iter_mut().zip(frame.split(',')) {
+                        *lane = value.parse().unwrap();
+                    }
+                }
                 ride.execution_mut().set_initial(State {
                     position: [x, 0.0, 0.0],
-                    rotation: [0.0, 0.0, 0.0, 1.0],
+                    rotation,
                     speed,
                     distance,
                 });
@@ -95,7 +101,15 @@ fn run(script: &str) -> String {
                 ride.execution_mut().march().unwrap(),
                 read(ride.path().unwrap())
             ),
-            "read" => ride.path().map(read).unwrap_or_else(str::to_owned),
+            "read" => ride.path().map(read).unwrap_or_else(|error| error),
+            "raw" => ride
+                .raw_path()
+                .map(|path| format!("{}\t{}", path.generation, path.header.count))
+                .unwrap_or_else(str::to_owned),
+            "publish" => ride
+                .pass()
+                .map(|result| result.generation.to_string())
+                .unwrap_or_else(|error| error),
             "pass" => match ride.pass() {
                 Ok(result) => {
                     let current = read(ride.path().unwrap());

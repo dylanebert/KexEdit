@@ -620,6 +620,16 @@ bash oracle/rust-core/check-path-release.sh # isolated retained-byte mutant, 10 
 timeout 60s bun test ./oracle/rust-core/path-targets.check.ts
 ```
 
+The `read` cases replay `path-read-reference.tsv`, captured with
+`bun oracle/rust-core/capture-path-read.ts /path/to/bcadf862`. The stationary
+zero frame must publish before the validated read refuses; the raw read still
+returns the same generation. The edge frames have packed norms that round to
+`1 ± 1e-4`; their neighbors change just one binary32 component. A late yaw
+edit leaves poses 0–2 readable and makes poses 3–4 invalid; the read reports
+pose 3, and repairing the edit restores the original pose bytes in a new
+generation. As a negative control, delegating `path()` directly to `raw_path()`
+in an isolated kernel copy fails `zero-read` on both release targets.
+
 The kernel tier selects the release suite explicitly; ordinary `bun test`
 discovery excludes it. This does not qualify the shipped browser WASM or
 integrated editing and rendering.

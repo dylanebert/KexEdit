@@ -1,0 +1,49 @@
+unpublished	ride path: no generation published
+zero	ok
+stationary	ok
+zero-pass	1
+zero-read	path rotation: pose 0 quaternion norm 0 is not unit
+zero-generation	1	1
+zero-reread	path rotation: pose 0 quaternion norm 0 is not unit
+lower-outside	ok
+lower-outside-pass	2
+lower-outside-read	path rotation: pose 0 quaternion norm 0.9998999999999973 is not unit
+lower-outside-generation	2	1
+lower-edge	ok
+lower-edge-pass	3
+lower-edge-read	3	1	1	0.5	0	[]	00000000000000000000000000000000e2033f39333c1a331135322d72f97f3f
+lower-edge-generation	3	1
+lower-inside	ok
+lower-inside-pass	4
+lower-inside-read	4	1	1	0.5	0	[]	00000000000000000000000000000000e3033f39333c1a331135322d72f97f3f
+lower-inside-generation	4	1
+upper-outside	ok
+upper-outside-pass	5
+upper-outside-read	path rotation: pose 0 quaternion norm 1.000100000000013 is not unit
+upper-outside-generation	5	1
+upper-edge	ok
+upper-edge-pass	6
+upper-edge-read	6	1	1	0.5	0	[]	00000000000000000000000000000000e286ed396c031a347811812e4603803f
+upper-edge-generation	6	1
+upper-inside	ok
+upper-inside-pass	7
+upper-inside-read	7	1	1	0.5	0	[]	00000000000000000000000000000000e186ed396c031a347811812e4603803f
+upper-inside-generation	7	1
+infinity-wins	ok
+infinity-wins-pass	8
+infinity-wins-read	path rotation: pose 0 quaternion norm Infinity is not unit
+infinity-wins-generation	8	1
+moving	ok
+moving-rows	ok
+moving-pass	9
+moving-read	9	1	5	0.5	2	[]	000000000000000000000000000000000000000000000000000000000000803f0000000000000000000000bf000000000000000000000000000000000000803f0000000000000000000080bf000000000000000000000000000000000000803f00000000000000000000c0bf000000000000000000000000000000000000803f0000000000000000000000c0000000000000000000000000000000000000803f
+moving-generation	9	5
+later-frame	ok
+later-frame-pass	10
+later-frame-read	path rotation: pose 3 quaternion norm NaN is not unit
+later-frame-generation	10	5
+later-frame-reread	path rotation: pose 3 quaternion norm NaN is not unit
+repair	ok
+repair-pass	11
+repair-read	11	1	5	0.5	2	[]	000000000000000000000000000000000000000000000000000000000000803f0000000000000000000000bf000000000000000000000000000000000000803f0000000000000000000080bf000000000000000000000000000000000000803f00000000000000000000c0bf000000000000000000000000000000000000803f0000000000000000000000c0000000000000000000000000000000000000803f
+repair-generation	11	5

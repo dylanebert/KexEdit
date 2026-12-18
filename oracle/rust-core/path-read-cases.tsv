@@ -1,0 +1,49 @@
+unpublished	read
+zero	initial	0	0	0,0,0,0
+stationary	set	0
+zero-pass	publish
+zero-read	read
+zero-generation	raw
+zero-reread	read
+lower-outside	initial	0	0	0.00018216624448541552,3.591066999319992e-8,1.0129911666434399e-11,0.9998999834060669
+lower-outside-pass	publish
+lower-outside-read	read
+lower-outside-generation	raw
+lower-edge	initial	0	0	0.00018216625903733075,3.591066999319992e-8,1.0129911666434399e-11,0.9998999834060669
+lower-edge-pass	publish
+lower-edge-read	read
+lower-edge-generation	raw
+lower-inside	initial	0	0	0.00018216627358924598,3.591066999319992e-8,1.0129911666434399e-11,0.9998999834060669
+lower-inside-pass	publish
+lower-inside-read	read
+lower-inside-generation	raw
+upper-outside	initial	0	0	0.00045304661034606397,1.434361251995142e-7,5.869343899789214e-11,1.0000998973846436
+upper-outside-pass	publish
+upper-outside-read	read
+upper-outside-generation	raw
+upper-edge	initial	0	0	0.0004530465812422335,1.434361251995142e-7,5.869343899789214e-11,1.0000998973846436
+upper-edge-pass	publish
+upper-edge-read	read
+upper-edge-generation	raw
+upper-inside	initial	0	0	0.00045304655213840306,1.434361251995142e-7,5.869343899789214e-11,1.0000998973846436
+upper-inside-pass	publish
+upper-inside-read	read
+upper-inside-generation	raw
+infinity-wins	initial	0	0	NaN,0,-Infinity,0
+infinity-wins-pass	publish
+infinity-wins-read	read
+infinity-wins-generation	raw
+moving	initial	1	0	0,0,0,1
+moving-rows	set	0,0
+moving-pass	publish
+moving-read	read
+moving-generation	raw
+later-frame	edit	1	0:1e308
+later-frame-pass	publish
+later-frame-read	read
+later-frame-generation	raw
+later-frame-reread	read
+repair	edit	1	0
+repair-pass	publish
+repair-read	read
+repair-generation	raw

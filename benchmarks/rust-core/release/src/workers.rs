@@ -12,7 +12,7 @@ fn solve(id: usize) -> Vec<u8> {
     let result = fresh(text).unwrap();
     let ride = completed(&result, length);
     let execution = ride.execution();
-    let path = ride.path().unwrap();
+    let path = ride.raw_path().unwrap();
     let mut bytes = Vec::with_capacity(
         36 + execution.ticks().len() * 64
             + execution.checkpoints().len() * 72

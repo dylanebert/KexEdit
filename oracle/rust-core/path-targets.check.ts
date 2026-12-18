@@ -19,6 +19,17 @@ function comparePath(id: string, actual: string[], expected: string[]) {
     }
 }
 
+function runSequence(pathSequence: Awaited<ReturnType<typeof loadPolicyTransfers<"pathSequence">>>["pathSequence"],
+    config: string, cases: string, label: string) {
+    const script = new TextEncoder().encode(`${config}\n${cases}`);
+    const input = new Float64Array(Math.ceil(script.length / 8));
+    new Uint8Array(input.buffer).set(script);
+    const output = new Uint8Array(32_768);
+    const size = pathSequence(input, script.length, Float64Array.of(output.length), output);
+    assert.ok(size > 0 && size <= output.length, `${label}: transcript length ${size}`);
+    return new TextDecoder("utf-8", { fatal: true }).decode(output.subarray(0, size));
+}
+
 const transcripts = new Map<string, string>();
 for (const target of targets) {
     let producer: ReturnType<typeof loadPolicyTransfers<"pathSequence">> | undefined;
@@ -27,14 +38,8 @@ for (const target of targets) {
         const cases = await Bun.file(`${import.meta.dir}/path-${fixture}-cases.tsv`).text();
         const pins = rows(await Bun.file(`${import.meta.dir}/path-${fixture}-reference.tsv`).text());
         const config = fixture === "pass" ? "8\t4\tx" : "16\t24\tdistance";
-        const script = new TextEncoder().encode(`${config}\n${cases}`);
-        const input = new Float64Array(Math.ceil(script.length / 8));
-        new Uint8Array(input.buffer).set(script);
-        const output = new Uint8Array(32_768);
-        const size = pathSequence(input, script.length, Float64Array.of(output.length), output);
         const label = `${target} ${fixture}`;
-        assert.ok(size > 0 && size <= output.length, `${label}: transcript length ${size}`);
-        const text = new TextDecoder("utf-8", { fatal: true }).decode(output.subarray(0, size));
+        const text = runSequence(pathSequence, config, cases, label);
         const actual = rows(text), operations = rows(cases);
         assert.equal(actual.length, operations.length, `${label}: result count`);
         assert.equal(pins.length, operations.length, `${label}: pin count`);
@@ -99,5 +104,21 @@ for (const target of targets) {
         const other = transcripts.get(fixture);
         if (other !== undefined) assert.equal(text, other, `${label}: release transcript parity`);
         else transcripts.set(fixture, text);
+    }, 60_000);
+    test(`release path ${target} read`, async () => {
+        const { pathSequence } = await (producer ??= loadPolicyTransfers(target, ["pathSequence"], { mutant, offline: true }));
+        const cases = await Bun.file(`${import.meta.dir}/path-read-cases.tsv`).text();
+        const pins = rows(await Bun.file(`${import.meta.dir}/path-read-reference.tsv`).text());
+        const label = `${target} read`;
+        const actual = rows(runSequence(pathSequence, "8\t8\tx", cases, label));
+        assert.equal(actual.length, pins.length, `${label}: result count`);
+        for (const [i, line] of pins.entries()) {
+            const [name, ...expected] = split(line);
+            const [operation, ...result] = split(actual[i]);
+            const id = `${label} ${name}`;
+            assert.equal(operation, name, `${id}: operation`);
+            if (expected.length === 7) comparePath(id, result, expected);
+            else assert.deepEqual(result, expected, `${id}: result`);
+        }
     }, 60_000);
 }

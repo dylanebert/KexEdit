@@ -2,6 +2,7 @@
 
 use super::{
     execution::Execution,
+    publication::{norm, UNIT_TOLERANCE},
     spatial::{prepare_detailed, PackedPose, PreparationFailure, PrepareError},
 };
 
@@ -54,10 +55,35 @@ impl PathExecution {
         &mut self.execution
     }
 
-    pub fn path(&self) -> Result<&PublishedPath, &'static str> {
+    /// Inspect the active publication without checking the packed frames.
+    pub fn raw_path(&self) -> Result<&PublishedPath, &'static str> {
         self.active
             .as_ref()
             .ok_or("ride path: no generation published")
+    }
+
+    /// Read the typed base path, checking packed frame norms in pose order.
+    /// A refusal leaves the active publication and generation unchanged.
+    pub fn path(&self) -> Result<&PublishedPath, String> {
+        let path = self.raw_path()?;
+        for (index, pose) in path.poses.iter().enumerate() {
+            let rotation = &pose[4..];
+            // Math.hypot gives infinity precedence over NaN.
+            let length = if rotation.iter().any(|v| v.is_infinite()) {
+                f64::INFINITY
+            } else if rotation.iter().any(|v| v.is_nan()) {
+                f64::NAN
+            } else {
+                norm(rotation)
+            };
+            if !((length - 1.0).abs() <= UNIT_TOLERANCE) {
+                return Err(format!(
+                    "path rotation: pose {index} quaternion norm {} is not unit",
+                    ryu_js::Buffer::new().format(length)
+                ));
+            }
+        }
+        Ok(path)
     }
 
     /// March, sample, then publish. A failed pass may advance the march but does
