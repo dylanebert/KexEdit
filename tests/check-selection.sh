@@ -38,13 +38,19 @@ expect 'selection' "$base" "$selector"
 git branch fixture-base "$base"
 git branch --set-upstream-to=fixture-base >/dev/null
 put checks.sh 'if [[ $1 == plan ]]; then echo "$2"; else echo "${2:-full}"; fi'
-for ref in HEAD~1 ''; do
-    actual=$(bash "${runner%/*}/pre-land.sh" "$ref")
-    if [[ $actual != "$base" ]]; then
-        echo "pre-land.sh ${ref:-upstream}: expected merge base $base, got $actual" >&2
+expect_base() {
+    local wanted=$1 actual
+    shift
+    actual=$(bash "${runner%/*}/pre-land.sh" "$@")
+    if [[ $actual != "$wanted" ]]; then
+        echo "pre-land.sh ${1:-upstream}: expected merge base $wanted, got $actual" >&2
         exit 1
     fi
-done
+}
+expect_base "$base"
+expect_base "$selector" HEAD
+expect_base full --full
+expect_base full missing
 rm checks.sh
 expect "$full"
 expect "$full" missing HEAD
