@@ -55,12 +55,16 @@ jobs:
       - name: Pinned shared-memory WASM toolchain
         if: steps.checks.outputs.kernel == 'true'
         run: rustup toolchain install "$(<src/trajectory/kernel/nightly)" --profile minimal --component rust-src --target wasm32-unknown-unknown
-      - name: Kernel bytes, Cargo and release targets
-        if: steps.checks.outputs.kernel == 'true'
-        run: bash checks.sh run kernel
-      - name: Authoring Cargo and release targets
-        if: steps.checks.outputs.authoring-rust == 'true'
-        run: bash checks.sh run authoring-rust
+      - name: Rust kernel and authoring checks
+        if: steps.checks.outputs.kernel == 'true' || steps.checks.outputs.authoring-rust == 'true'
+        env:
+          KERNEL: ${{ steps.checks.outputs.kernel }}
+          AUTHORING_RUST: ${{ steps.checks.outputs.authoring-rust }}
+        run: |
+          tiers=()
+          if [[ $KERNEL == true ]]; then tiers+=(kernel); fi
+          if [[ $AUTHORING_RUST == true ]]; then tiers+=(authoring-rust); fi
+          bash checks.sh run "${tiers[@]}"
       - name: Focused trajectory and oracle contracts
         if: steps.checks.outputs.focus == 'true'
         run: bash checks.sh run focus
