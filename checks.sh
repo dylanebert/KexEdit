@@ -2,6 +2,7 @@
 set -euo pipefail
 
 all='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application native-presentation gpu browser blender-package'
+hosts='native-macos native-windows'
 authoring_targets=(./oracle/rust-core/{edit,envelope,legacy-document,v5,v6}-targets.check.ts)
 saved_ride_targets=(./oracle/rust-core/saved-ride.check.ts)
 
@@ -10,7 +11,7 @@ case "${1:-}" in
         hosted=false
         if [[ ${2:-} == --hosted ]]; then
             hosted=true
-            all+=' native-macos native-windows'
+            all+=" $hosts"
             shift
         fi
         # Both endpoints of a rename count. Empty or unavailable endpoints qualify everything.
@@ -18,7 +19,10 @@ case "${1:-}" in
             base=$(git rev-parse --verify -q "${2}^{commit}") &&
             head=$(git rev-parse --verify -q "${3}^{commit}") &&
             source "$(dirname "${BASH_SOURCE[0]}")/checks-plan.sh" &&
-            plan=$(git diff --name-only --no-renames -z "$base" "$head" -- | select_checks); then
+            plan=$(git diff --name-only --no-renames -z "$base" "$head" -- | select_checks && printf '.'); then
+            # Keep extra line breaks visible to the CI plan reader.
+            plan=${plan%.}
+            plan=${plan%$'\n'}
             # A selector regression must not be able to skip its own contracts.
             status=0
             git diff --quiet --no-renames "$base" "$head" -- \
@@ -33,6 +37,30 @@ case "${1:-}" in
         else
             printf '%s\n' "$all"
         fi
+        ;;
+    ci-outputs)
+        invalid_plan() { echo 'Invalid hosted check plan' >&2; exit 1; }
+        # Accept one newline-terminated line, including an empty plan, but no NULs.
+        if IFS= read -r -d '' plan; then invalid_plan; fi
+        [[ $plan == *$'\n' ]] || invalid_plan
+        plan=${plan%$'\n'}
+        [[ $plan =~ ^[a-z0-9\ -]*$ ]] || invalid_plan
+        read -ra tiers <<< "$plan"
+        known=" $all focus browser-smoke $hosts "
+        output='|'
+        needs_bun=false
+        for tier in "${tiers[@]}"; do
+            if [[ $known != *" $tier "* || $output == *"|$tier|"* ]]; then
+                echo "Invalid hosted check tier: $tier" >&2
+                exit 1
+            fi
+            output+="$tier|"
+            case "$tier" in
+                selection|blender-package|native-macos|native-windows) ;;
+                *) needs_bun=true ;;
+            esac
+        done
+        printf 'plan=%s\nneeds-bun=%s\n' "$output" "$needs_bun"
         ;;
     run|run-local)
         mode=$1

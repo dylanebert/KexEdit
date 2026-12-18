@@ -7,7 +7,11 @@ select_checks() {
             case "$path" in
                 docs/cli-contract.md|tests/cli-contract.ts|tests/cli-contract-results.json|scripts/native-inspection.ts|\
                 src/authoring/first-drop.kex|src/authoring/shape-definitions.ts|\
-                src/authoring/rust/Cargo.*|src/trajectory/kernel/Cargo.*|\
+                src/authoring/rust/Cargo.*|src/trajectory/kernel/Cargo.*|scripts/test-named.sh|\
+                src/authoring/rust/src/edit.rs|src/authoring/rust/src/save.rs|\
+                src/authoring/rust/src/lane_document.rs|src/authoring/rust/src/state.rs|\
+                src/authoring/rust/src/json.rs|src/authoring/rust/src/envelope.rs|\
+                src/authoring/rust/src/saved_ride.rs|src/authoring/rust/src/lib.rs|\
                 src/authoring/rust/src/bin/kexedit/file_edit.rs|src/authoring/rust/src/bin/kexedit/help.rs|\
                 src/authoring/rust/src/bin/kexedit/inspect.rs|src/authoring/rust/src/bin/kexedit/main.rs|\
                 src/authoring/rust/src/bin/kexedit/offset.rs)
@@ -75,7 +79,8 @@ select_checks() {
             tests/native-launcher.sh) native_cli=native-cli ;;
             scripts/build-native-cli.sh|scripts/kexedit-native.sh|scripts/native-inspection.ts)
                 native_cli=native-cli; application=application; browser=browser ;;
-            tests/native-host-view.ts|src/authoring/presentation-companion.ts|src/authoring/rust/tests/windows_file.rs) ;;
+            tests/native-host-view.ts|src/authoring/presentation-companion.ts|\
+            src/authoring/rust/tests/windows_file.rs|scripts/test-named.sh) ;;
             checks-plan.sh|tests/check-selection.sh) ;; # contracts are scheduled by checks.sh
             README.md|docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md|\
             oracle/rust-core/*.md|tests/driven-policy/README.md|tests/resolved-march/README.md) ;;

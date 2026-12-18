@@ -26,27 +26,16 @@ jobs:
         with:
           fetch-depth: 0
       - name: Select checks
+        shell: bash
         id: checks
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           FULL: ${{ inputs.full || github.event_name == 'workflow_dispatch' }}
         run: |
-          if [[ "$FULL" == true ]]; then
-            plan=$(bash checks.sh plan --hosted)
-          else
-            plan=$(bash checks.sh plan --hosted "$BASE" HEAD)
-          fi
-          read -ra tiers <<< "$plan"
-          echo "Checks: ${tiers[*]}"
-          (IFS='|'; echo "plan=|${tiers[*]}|") >> "$GITHUB_OUTPUT"
-          needs_bun=false
-          for tier in "${tiers[@]}"; do
-            case "$tier" in
-              selection|blender-package|native-macos|native-windows) ;;
-              *) needs_bun=true ;;
-            esac
-          done
-          echo "needs-bun=$needs_bun" >> "$GITHUB_OUTPUT"
+          refs=()
+          if [[ "$FULL" != true ]]; then refs=("$BASE" HEAD); fi
+          outputs=$(bash checks.sh plan --hosted "${refs[@]}" | bash checks.sh ci-outputs)
+          printf '%s\n' "$outputs" | tee -a "$GITHUB_OUTPUT"
 
   editor:
     needs: select
@@ -146,21 +135,9 @@ jobs:
           bun --no-install tests/cli-contract.ts native -- "$PWD/scripts/kexedit-native.sh"
       - name: Directory sync, permissions, aliases and shutdown
         run: |
-          run_cases() {
-            local target=$1 suite=$2 listed name
-            shift 2
-            local command=(cargo test --locked --manifest-path src/authoring/rust/Cargo.toml --features cli "$target" "$suite")
-            listed=$("${command[@]}" -- --list --exact "$@")
-            for name; do
-              if ! grep -Fxq "$name: test" <<< "$listed"; then
-                echo "Missing native test in $suite: $name" >&2
-                return 1
-              fi
-            done
-            "${command[@]}" -- --exact "$@"
-          }
-          run_cases --bin kexedit file_edit::tests::live_history_follows_rename_even_when_directory_sync_fails
-          run_cases --test live_socket \
+          bash scripts/test-named.sh --locked --manifest-path src/authoring/rust/Cargo.toml --features cli --bin kexedit -- \
+            file_edit::tests::live_history_follows_rename_even_when_directory_sync_fails
+          bash scripts/test-named.sh --locked --manifest-path src/authoring/rust/Cargo.toml --features cli --test live_socket -- \
             writer_alias_and_existing_endpoints_are_protected \
             failed_lock_acquisition_under_restrictive_umask_leaves_no_marker \
             moved_parent_keeps_the_new_host_lock_when_the_old_host_stops \
@@ -178,7 +155,11 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Native replacement, writer exclusion and Unix-only refusals
-        run: cargo test --locked --manifest-path src/authoring/rust/Cargo.toml --target-dir src/authoring/rust/target --release --features cli --test windows_file
+        shell: bash
+        run: |
+          bash scripts/test-named.sh --locked --manifest-path src/authoring/rust/Cargo.toml --target-dir src/authoring/rust/target --release --features cli --test windows_file -- \
+            held_lock_and_denied_replacement_preserve_bytes_then_allow_retry \
+            unix_only_commands_refuse_without_side_effects
       - run: bun install --frozen-lockfile
       - name: Executable file contract
         run: |

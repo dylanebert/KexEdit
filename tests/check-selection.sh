@@ -64,6 +64,17 @@ put oracle/rust-core/README.md
 docs=$(commit)
 expect '' "$selector" "$docs"
 expect '' --hosted "$selector" "$docs"
+[[ $(bash "$runner" plan --hosted "$selector" "$docs" | bash "$runner" ci-outputs) == $'plan=|\nneeds-bun=false' ]]
+for bad in $'native-cli\nunknown\n' $'native-cli\n\n' $'unknown\n' $'native-cli|native-windows\n' \
+    $'native-cli native-cli\n' $'native-cli\r\n' ''; do
+    if output=$(printf '%s' "$bad" | bash "$runner" ci-outputs 2> bad-plan); then
+        printf 'Accepted malformed hosted plan: %q\n' "$bad" >&2
+        exit 1
+    fi
+    [[ -z $output ]]
+    grep -q 'Invalid hosted check' bad-plan
+    rm bad-plan
+done
 put src/trajectory/kernel.wasm.ts changed
 kernel=$(commit)
 expect 'benchmark kernel view-wasm focus browser-smoke' "$docs" "$kernel"
@@ -224,6 +235,12 @@ for input in src/authoring/rust/src/bin/kexedit/file_edit.rs src/authoring/rust/
 done
 host_input src/authoring/rust/tests/windows_file.rs '' native-windows
 cli_only=$previous
+host_input scripts/test-named.sh '' 'native-macos native-windows'
+for module in edit save lane_document state json envelope saved_ride lib; do
+    host_input "src/authoring/rust/src/$module.rs" 'authoring-rust native-cli view-wasm blender-package' 'native-macos native-windows'
+done
+[[ $(bash "$runner" plan --hosted "$previous^" "$previous" | bash "$runner" ci-outputs) == \
+    $'plan=|authoring-rust|native-cli|view-wasm|blender-package|native-macos|native-windows|\nneeds-bun=true' ]]
 put src/authoring/shape-definitions.ts
 shape_definitions=$(commit)
 expect 'benchmark kernel native-cli view-wasm application gpu browser' "$previous" "$shape_definitions"
