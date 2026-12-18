@@ -20,6 +20,9 @@ pub mod execution;
 pub mod path_execution;
 
 #[cfg(feature = "policy-test")]
+mod path_oracle;
+
+#[cfg(feature = "policy-test")]
 mod execution_oracle;
 
 #[cfg(feature = "policy-test")]

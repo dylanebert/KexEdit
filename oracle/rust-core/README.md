@@ -574,7 +574,19 @@ Publication discrepancies for release qualification (stage 3):
   and bytes. The next success advances from the retained generation and uses
   its valid count for the dirty end.
 
-These checks cover native publication, not standalone WASM publication.
+Release qualification replays both sequences through Rust `PathExecution` in
+native and standalone WASM builds. The test transport only dispatches operations
+and returns metadata, diagnostics and pose bytes; it does not publish a path.
+The checks compare the pin (with the exceptions above), verify retained reads,
+and compare each successful publication with a fresh solve on the same target.
+
+```bash
+bash oracle/rust-core/check-path-release.sh # isolated retained-byte mutant, 10 s
+timeout 60s bun test ./oracle/rust-core/path-targets.check.ts
+```
+
+The stage also runs through default `bun test` discovery. It does not qualify
+the shipped browser WASM or integrated editing and rendering.
 
 ## Reusing the cases
 
