@@ -12,6 +12,20 @@ timeout 60s bun test oracle/rust-core src/authoring src/trajectory src/path \
 
 The first test run proves the comparisons reject a wrong refusal tick, lost signed zero, changed canonical or packed byte, out-of-bound scalar, lost roll, and a change in quaternion magnitude that normalization alone would hide. Each perturbation must identify the case and field; a sign flip alone must pass the geometric comparison. The wider run adds real producers, authored inputs, both marches, publication and queries. The adapter corpus checks both RK4 convergence and [absolute endpoint bounds](convergence.md) on unpacked resolved-march boundaries. Pinned source-side smoke thresholds do not become cross-target tolerances.
 
+## Motion source precision
+
+The routine `motion-source.check.ts` compares the native producer's accepted
+binary64 inputs with the pin. To prove that comparison detects rounding without
+changing the packed policy prefix, run the isolated control on demand from the
+repository root:
+
+```sh
+timeout 5s bun test ./oracle/rust-core/motion-input-precision.control.ts
+```
+
+The control builds a mutant in a temporary directory and requires the first
+mismatch at `input[0].omega[0]`. Routine kernel checks do not build the mutant.
+
 ## Native packed policy prefix
 
 `packed-reference.jsonl` records the header and every Float32 bit pattern from
