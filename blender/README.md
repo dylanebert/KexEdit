@@ -4,25 +4,25 @@ In **Edit → Preferences → Add-ons**, choose **Install from Disk** from the t
 
 In the 3D Viewport, press **N**, open the **KexEdit** tab, then **Open KexEdit Ride**. Choose a saved `.kex` and click **Fit Path**. The picker also shows legacy `.ride.json` rides. This centers the path and expands the viewport clipping range if needed without editing the scene camera. Leave **Show Overlays** on. Each Blender unit represents one meter: +Y forward, +Z up. The cream line follows the heart; red ticks point right and green ticks point up in the train's frame.
 
-The panel reports where the solve ended. A stalled or unsatisfiable ride shows only its solved prefix. Open the file again to refresh the snapshot. **Clear** removes it from all viewports. No scene objects are created and the path isn't saved in the blend file.
+The panel reports where the solve ended. A stalled or unsatisfiable ride shows only its solved prefix. Save changes to the same file to refresh the overlay. **Clear** stops following the file and removes the overlay from all viewports. No scene objects are created and the path isn't saved in the blend file.
 
 ## Build and check from the repository root
 
-With dependencies installed, run:
+With Cargo, Python 3, `zip`, `unzip` and Blender 5.3 installed, run:
 
 ```sh
 dir=$(mktemp -d)
 sh blender/build.sh "$dir/kexedit_path.zip"
 unzip -q "$dir/kexedit_path.zip" -d "$dir/kexedit_path"
-python blender/check.py "$dir/kexedit_path"
-BLENDER_USER_RESOURCES="$dir/user" blender -b --factory-startup --python-exit-code 1 -P blender/check.py -- "$dir/kexedit_path"
+python3 blender/check.py "$dir/kexedit_path"
+BLENDER_USER_RESOURCES="$dir/user" blender -b --factory-startup --python-exit-code 1 -P blender/check.py -- "$dir/kexedit_path.zip"
 ```
 
-These check the compiled export, the picker's registered filters and Blender operators, not drawing. To check the viewport, install the zip, pick `src/authoring/first-drop.kex`, fit the drop, toggle overlays, then clear it.
+These check file updates, the installed extension’s operators and worker shutdown, not drawing. To check the viewport, install the zip, pick `src/authoring/first-drop.kex`, fit the drop, toggle overlays, then clear it.
 
 ## Native reader development (Linux x64)
 
-The native reader is not yet in the extension zip. From the repository root, run the focused checks first, then build and exercise the shared library in plain Python:
+To check the reader independently of Blender, run from the repository root:
 
 ```sh
 dir=$(mktemp -d)
@@ -35,4 +35,4 @@ python3 -B blender/check-native.py "$dir/release/libkexedit_authoring.so"
 python3 -B blender/check-native.py --wrong-axis "$dir/release/libkexedit_authoring.so"
 ```
 
-A worker can load `native.RideReader(library_path)` once and call `reader.read(saved_bytes)` for each snapshot. It returns `endReason`, `endTick`, `refusal`, `path`, and `lines`. The line pairs are already in Blender axes, keyed by integer RGB; do not apply the old export's axis conversion again. A physical refusal returns the solved prefix (empty if no tick was accepted); invalid input or failed publication raises `native.RideError`. All returned data is Python-owned. The reader neither opens nor watches the ride file, and the solve is synchronous.
+`native.RideReader.read` solves synchronously, so call it in the worker, not on Blender’s UI thread. Its line pairs are already in Blender axes.
