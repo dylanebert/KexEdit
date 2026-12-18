@@ -1,17 +1,17 @@
 # CLI contract examples
 
-The native candidate implements the headless examples below. The shipped Bun
-CLI still uses JSON for inspection. The process check reads these examples;
-changing a prompt or its output changes the contract.
+The process check runs these examples against the native CLI. Changing a
+prompt or its output changes the contract.
 
-Run from the repository root. The reference mode checks the shipped command's
-JSON results against the same expected values, without expecting native text:
+For comparison during migration, invoke the TypeScript reference directly
+from the repository root. Reference mode checks its JSON results against
+the same expected values, without expecting native text:
 
 ```bash
 timeout 30s bun tests/cli-contract.ts reference -- bun "$PWD/src/authoring/cli.ts"
 ```
 
-On Unix, `bash checks.sh run native-cli` builds the native candidate and runs
+On Unix, `bash checks.sh run native-cli` builds the native CLI and runs
 its Rust tests and release process contract. To check an existing binary:
 
 ```bash

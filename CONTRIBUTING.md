@@ -6,19 +6,19 @@ For anyone changing KexEdit, person or agent. Each API's contract is the JSDoc b
 
 KexEdit is a Vite and Svelte app using Shallot as a library. The project owns `index.html` and `vite.config.ts`; `View.svelte` imports the plugins it runs. The view pane owns the one canvas: `View.svelte` starts Shallot when it mounts and disposes the app when it unmounts. There is one canvas, one engine and no iframe.
 
-The viewer and headless capture use `src/authoring/view-wasm.ts` to read the Rust solver’s publication from unshared WASM memory. The Bun CLI still uses `src/trajectory/ride.ts` for inspection. `src/ride.ts` attaches results to world entities, `src/playback.ts` advances transport, and `src/world.ts` composes the scene. Car placement and path drawing live in `src/presentation.ts` and `src/path/view.ts`; the UI bridge lives in `src/transport.ts`. Presentation reads motion outputs, never writes them. Tune `DEFAULT_TRAIN_DISPLAY` or pass a `TrainDisplay` as the third argument to `editorWorld` to change the editor's car count, dimensions, gaps, wheelbases or local offsets without changing the saved ride.
+The viewer and headless capture use `src/authoring/view-wasm.ts` to read the Rust solver’s publication from unshared WASM memory. The native CLI calls the same Rust core directly. `src/ride.ts` attaches results to world entities, `src/playback.ts` advances transport, and `src/world.ts` composes the scene. Car placement and path drawing live in `src/presentation.ts` and `src/path/view.ts`; the UI bridge lives in `src/transport.ts`. Presentation reads motion outputs, never writes them. Tune `DEFAULT_TRAIN_DISPLAY` or pass a `TrainDisplay` as the third argument to `editorWorld` to change the editor's car count, dimensions, gaps, wheelbases or local offsets without changing the saved ride.
 
 `src/path/path.ts` defines the derived spatial artifact. Its frame is Shallot's: right-handed, `-Z` forward, `+Y` up, `+X` right. A rotation is a unit quaternion stored `(x, y, z, w)`; roll is derived, never stored. Strides and WGSL structs come from the typegpu schemas, never typed by hand. Check physics against analytic fixtures or independent integration, not the march's own arithmetic.
 
 Chrome and canvas are not page content: no text selection, tap highlight, drag, long-press callout or keyboard focus. Passive chrome uses the default cursor. Editor bindings own keyboard access. Enabled text fields, including readonly fields, retain focus and selection; other copyable content, such as diagnostics, retains selection.
 
-## CLI migration
+## Native CLI
 
 The [executable examples](docs/cli-contract.md) specify the native CLI. `solve`, `sample` and `observe` print one full-precision text result for both people and scripts. Keep the same format for files and live targets, terminals and pipes. `get`, `apply` and `undo` print reusable JSON documents or operations.
 
-Build the native candidate with `bash scripts/build-native-cli.sh` from the checkout. Run `scripts/kexedit-native.sh` by absolute path from another directory; ride and output paths are relative to the caller. Ordinary commands need Bash and the compiled binary, not Bun. For `capture` or `host --view`, install the project dependencies, put Bun on `PATH` and build the [viewer](#commands) (`build:view` for capture, `build` for hosting). The launcher locates the companion in this checkout.
+From the checkout, build with `bash scripts/build-native-cli.sh` and run `scripts/kexedit-native.sh --help`. Rebuild after Rust changes. To run from another directory, use the launcher’s absolute path. Ride and output paths are relative to the caller.
 
-The Bun commands below still print JSON for inspection. Switch each reader’s parser with its executable. Reference mode checks the old behavior; native mode also checks the text contract.
+`bun run kexedit` asks Cargo to refresh the binary before each invocation. Use `bun run --silent kexedit` to suppress Bun’s script echo. Only `capture` and `host --view` need Bun on `PATH` when using the launcher directly. For those commands, install the project dependencies and build the [viewer](#commands) (`build:view` for capture, `build` for hosting).
 
 ## Commands
 
@@ -33,7 +33,7 @@ bun run typecheck       # Svelte diagnostics
 bun src/trajectory/headless.example.ts # scene-free motion
 ```
 
-`bun run kexedit describe` lists the verbs and their arguments. `get` prints canonical `.kex` JSON. `"kex": 1` identifies the file revision; `version` identifies the authored motion schema. Legacy `.ride.json` versions 1–6 still open and solve. `apply` and `undo` write native JSON in place for v5 rides, without renaming the file. To import a legacy ride without changing it, redirect `get` to a new `.kex` file. Copy a fixture before editing it:
+Use `bun run kexedit --help` to list commands and `bun run kexedit apply --help` for edit syntax. `"kex": 1` identifies the file revision; `version` identifies the motion schema. Versions 1–6 open and solve. To import a legacy `.ride.json` without changing it, redirect `get` to a new `.kex` file. Only v5 rides are editable. Copy a fixture before editing it:
 
 ```bash
 dir=$(mktemp -d)
@@ -45,7 +45,7 @@ bun run kexedit sample "$ride" 0
 bun run kexedit undo "$ride" --ops-file "$dir/inverse.json"
 ```
 
-`apply` prints the inverse op list; `undo` prints the restored document. Both accept op lists as JSON text or via `--ops-file` where an op list argument is required. An op with a mismatched old value refuses the whole edit. `sample` prints lane prescriptions at a tick in `[0, length)`, without solving. V5 shapes are sampled at tick centers. Driven Speed reports the target and acceleration limit; free motion reports `free`. `solve` exits 0 for completion or a physical refusal and prints either verdict on stdout. Input or operation errors exit 1; solve evaluation errors exit 2. Failures print diagnostics on stderr instead of data.
+`apply` prints the inverse op list; `undo` prints the restored document. An op with a mismatched old value refuses the whole edit. `sample` reads the inputs for a step without solving. `observe` reads the motion arriving at a tick. See the [paired example](docs/cli-contract.md) for timing, offsets and exit codes.
 
 To share a ride between CLI clients, start `bun run kexedit host "$ride" --target "$dir/ride.sock"` in one shell. In another, replace the ride path with `--target SOCKET`, for example `bun run kexedit get --target "$dir/ride.sock"`. The host writes the ride and keeps undo history in memory; host `undo` takes no inverse argument. It completes one operation before starting another. A client disconnect does not stop it. If a mutation reports `outcome_unknown`, read the current document before deciding what to do; the client does not resend it.
 
@@ -74,10 +74,10 @@ Run `bun run kexedit capture "$ride" --output "$dir/drop.png"`, or replace `"$ri
 
 ## Tests
 
-- `bun run test` runs cheap and GPU checks using Shallot's testing timeouts. `bash checks.sh run gpu` builds the viewer module and native CLI before running the GPU checks
+- `bun run test` builds the native CLI and viewer WASM, then runs cheap and GPU checks. Raw `bun test` does not build either artifact. Use `bash checks.sh run gpu` to build and run just the GPU tier
 - `bash checks.sh run native-presentation` checks the native host’s HTTP guards, GPU capture and browser follow. When `gpu` or `browser` runs in the same invocation, that tier covers the corresponding presentation check
 - Run cheap checks alone with `bun run test --path-ignore-patterns '**/*.gpu.test.ts'`, or Dawn checks with `bun test src/view.gpu.test.ts src/authoring/capture.gpu.test.ts`; missing adapters fail rather than skip
-- After `bunx playwright install chromium`, `bunx playwright test --workers=1` builds the page and checks stepped presentation, interaction and lifecycle
+- After `bunx playwright install chromium`, `bunx playwright test --workers=1` builds the native CLI and editor, then checks stepped presentation, interaction and lifecycle
 - Run `bash pre-land.sh BASE` to check the committed changes since the merge base with the branch you intend to land on. With no argument it uses the configured upstream; with no usable base it runs all tiers.
 - Rust checks need Cargo and `wasm32-unknown-unknown` for the default toolchain. The kernel tier also needs the nightly in `src/trajectory/kernel/nightly` with `rust-src` and the WASM target. It compares the shipped WASM to a release build without regenerating it.
 - `checks.sh` selects the same tiers locally and in CI. Changes confined to `checks-plan.sh` or its tests run the selector contracts. Kernel Rust changes compare the shipped bytes and run native and WASM release oracles, including saved rides. The `view-wasm` tier checks the release binding and scene ownership. The browser smoke check for the older shared kernel verifies its ABI separately from opening a ride in the editor. Changes to trajectory or path code used by the editor run the project typechecks, application and CLI contracts, Dawn, and the full browser interaction suite. The train fixture helper is used only by Bun tests, so its changes run the application tier alone.
