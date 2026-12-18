@@ -8,8 +8,9 @@ use std::{
 };
 
 use kexedit_authoring::{
-    ComponentRefusal, FileRevision, LaneBatchError, SavedRide, Value, apply_lane_batch_detailed,
-    open_saved_ride, read_edit_ops, save_lane_document, serialize_edit_inverse,
+    ComponentRefusal, FileRevision, Json, LaneBatchError, Node, SavedRide, Value,
+    apply_lane_batch_detailed, open_saved_ride, read_edit_ops, save_lane_document,
+    serialize_edit_inverse,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,35 +57,70 @@ pub fn commit(path: &str, edit: Edit, input: Ops<'_>) -> Result<String, String> 
         unreachable!("read_edit_ops requires an array")
     };
     let (next, inverse) = apply_lane_batch_detailed(&document, &ops, components)
-        .map_err(|err| refusal(err, components.len()))?;
+        .map_err(|err| refusal(err, &ops, components.len()))?;
     let bytes = save_lane_document(&next, FileRevision::Stamped);
-    replace(&file, &bytes)
-        .map_err(|err| format!("{path}: cannot replace ride: {err}\nNo changes written."))?;
+    replace(&file, &bytes).map_err(|error| match error {
+        ReplaceError::NotReplaced(err) => format!("{path}: cannot replace ride: {err}\nNo changes written."),
+        #[cfg(unix)]
+        ReplaceError::Replaced(err) => format!("{path}: ride replaced, but could not sync its directory: {err}\nDurability is unconfirmed. Read the ride before taking further action."),
+    })?;
     Ok(match edit {
         Edit::Apply => serialize_edit_inverse(&inverse),
         Edit::Undo => bytes,
     })
 }
 
-fn refusal(error: LaneBatchError, count: usize) -> String {
+fn dotted_path(ops: &Json, path: Node) -> Option<String> {
+    let Value::Array(parts) = ops.get(path) else {
+        return None;
+    };
+    if parts.is_empty() {
+        return None;
+    }
+    let mut dotted = String::new();
+    for &part in parts {
+        let Value::String(key) = ops.get(part) else {
+            return None;
+        };
+        let key = String::from_utf16(key).ok()?;
+        let mut bytes = key.bytes();
+        if !bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+            || !bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return None;
+        }
+        if !dotted.is_empty() {
+            dotted.push('.');
+        }
+        dotted.push_str(&key);
+    }
+    Some(dotted)
+}
+
+fn refusal(error: LaneBatchError, ops: &Json, count: usize) -> String {
     match error {
         LaneBatchError::InvalidResult(reason) => String::from_utf16_lossy(&reason),
         LaneBatchError::Component(error) => match error.reason {
             ComponentRefusal::Invalid(_) => error.message(),
             ComponentRefusal::Stale {
                 path,
+                path_node,
                 expected,
                 found,
                 replacement_matches,
             } => {
-                let speed = path == r#"["initial","speed"]"#;
-                let path = if speed { "initial.speed" } else { &path };
+                let dotted = dotted_path(ops, path_node);
+                let path = dotted.as_deref().unwrap_or(&path);
                 let expected = expected.as_deref().unwrap_or("an absent value");
                 let found = found.as_deref().unwrap_or("an absent value");
-                let advice = if speed && count == 1 && replacement_matches {
-                    "The requested speed is already set."
-                } else {
-                    "Read the ride again and review the edit before retrying."
+                let advice = match (count, replacement_matches, dotted.as_deref()) {
+                    (1, true, Some(path)) => {
+                        let field = path.rsplit('.').next().expect("nonempty path");
+                        format!("The requested {field} is already set.")
+                    }
+                    _ => "Read the ride again and review the edit before retrying.".into(),
                 };
                 format!(
                     "Edit refused at {path} (op {}): expected {expected}, found {found}.\nNo changes written. {advice}",
@@ -116,9 +152,25 @@ impl Drop for PrivateDir {
     }
 }
 
-fn replace(file: &Path, bytes: &str) -> io::Result<()> {
-    let permissions = fs::metadata(file)?.permissions();
+#[derive(Debug)]
+enum ReplaceError {
+    NotReplaced(io::Error),
+    #[cfg(unix)]
+    Replaced(io::Error),
+}
+
+fn replace(file: &Path, bytes: &str) -> Result<(), ReplaceError> {
     let parent = file.parent().expect("canonical file has a parent");
+    #[cfg(unix)]
+    let directory = fs::File::open(parent).map_err(ReplaceError::NotReplaced)?;
+    stage_and_rename(parent, file, bytes).map_err(ReplaceError::NotReplaced)?;
+    #[cfg(unix)]
+    directory.sync_all().map_err(ReplaceError::Replaced)?;
+    Ok(())
+}
+
+fn stage_and_rename(parent: &Path, file: &Path, bytes: &str) -> io::Result<()> {
+    let permissions = fs::metadata(file)?.permissions();
     static SERIAL: AtomicU64 = AtomicU64::new(0);
     let staging = loop {
         let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
@@ -203,6 +255,18 @@ mod tests {
                 "initial.speed (op 1): expected 6.7, found 0.\nNo changes written. Read the ride again",
             ),
             (r#"[{"p":["length"],"od":650,"oi":0}]"#, "invalid result:"),
+            (
+                r#"[{"p":["constants","mass"],"od":400,"oi":500}]"#,
+                "Edit refused at constants.mass (op 0): expected 400, found 500.\nNo changes written. The requested mass is already set.",
+            ),
+            (
+                r#"[{"p":["constants","mass.unit"],"od":"kg"}]"#,
+                "at [\"constants\",\"mass.unit\"] (op 0): expected \"kg\", found an absent value.\nNo changes written. Read the ride again",
+            ),
+            (
+                r#"[{"p":["constants","unknown"],"od":1}]"#,
+                "at constants.unknown (op 0): expected 1, found an absent value.\nNo changes written. Read the ride again",
+            ),
             (
                 r#"[{"p":[],"od":null}]"#,
                 "at [] (op 0): expected null, found {",
@@ -310,7 +374,10 @@ mod tests {
         fs::create_dir(&destination).unwrap();
         let previous = destination.join("original");
         fs::write(&previous, RIDE).unwrap();
-        assert!(replace(&destination, "replacement\n").is_err());
+        assert!(matches!(
+            replace(&destination, "replacement\n"),
+            Err(ReplaceError::NotReplaced(_))
+        ));
         assert_eq!(fs::read_to_string(previous).unwrap(), RIDE);
         assert_eq!(dir.entries(), ["destination"]);
     }

@@ -74,10 +74,12 @@ pub enum ComponentRefusal {
     Invalid(String),
     Stale {
         path: String,
+        // The path node in the input op list.
+        path_node: Node,
         // Renderings for diagnostics, not artifacts. None means absent, not null.
         expected: Option<String>,
         found: Option<String>,
-        // Whether applying the object operation would leave the current value as is.
+        // Whether an object replacement requests the value already present.
         replacement_matches: bool,
     },
 }
@@ -236,14 +238,11 @@ fn apply(
         (None, None) => Ok(()),
         _ => Err(ComponentRefusal::Stale {
             path: stringify(ops, path, Render::Path),
+            path_node: path,
             expected: expected.map(|node| stringify(ops, node, Render::Diagnostic)),
             found: actual.map(|node| stringify(doc, node, Render::Diagnostic)),
-            replacement_matches: object
-                && match (actual, oi) {
-                    (Some(a), Some(b)) => same_value(doc, a, ops, b),
-                    (None, None) => true,
-                    _ => false,
-                },
+            replacement_matches: expected.is_some()
+                && oi.is_some_and(|new| actual.is_some_and(|old| same_value(doc, old, ops, new))),
         }),
     };
     let change = |removed, inserted| Change {
