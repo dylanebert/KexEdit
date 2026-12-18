@@ -138,16 +138,29 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
       - name: Native launcher and file/live contract
         run: |
           bash scripts/build-native-cli.sh
           bash tests/native-launcher.sh
-          bun tests/cli-contract.ts native -- "$PWD/scripts/kexedit-native.sh"
+          bun --no-install tests/cli-contract.ts native -- "$PWD/scripts/kexedit-native.sh"
       - name: Directory sync, permissions, aliases and shutdown
         run: |
-          manifest=src/authoring/rust/Cargo.toml
-          cargo test --locked --manifest-path "$manifest" --features cli --bin kexedit live_history_follows_rename_even_when_directory_sync_fails
-          cargo test --locked --manifest-path "$manifest" --features cli --test live_socket -- \
+          run_cases() {
+            local target=$1 suite=$2 listed name
+            shift 2
+            local command=(cargo test --locked --manifest-path src/authoring/rust/Cargo.toml --features cli "$target" "$suite")
+            listed=$("${command[@]}" -- --list --exact "$@")
+            for name; do
+              if ! grep -Fxq "$name: test" <<< "$listed"; then
+                echo "Missing native test in $suite: $name" >&2
+                return 1
+              fi
+            done
+            "${command[@]}" -- --exact "$@"
+          }
+          run_cases --bin kexedit file_edit::tests::live_history_follows_rename_even_when_directory_sync_fails
+          run_cases --test live_socket \
             writer_alias_and_existing_endpoints_are_protected \
             failed_lock_acquisition_under_restrictive_umask_leaves_no_marker \
             moved_parent_keeps_the_new_host_lock_when_the_old_host_stops \
@@ -166,7 +179,8 @@ jobs:
           bun-version-file: .bun-version
       - name: Native replacement, writer exclusion and Unix-only refusals
         run: cargo test --locked --manifest-path src/authoring/rust/Cargo.toml --target-dir src/authoring/rust/target --release --features cli --test windows_file
+      - run: bun install --frozen-lockfile
       - name: Executable file contract
         run: |
           $binary = (Resolve-Path src/authoring/rust/target/release/kexedit.exe).Path
-          bun tests/cli-contract.ts native --files -- $binary
+          bun --no-install tests/cli-contract.ts native --files -- $binary
