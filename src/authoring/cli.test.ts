@@ -4,14 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bendDistance, bendDocument, bendObservation } from "../trajectory/observation.fixture";
 import { tickAt } from "../trajectory/trajectory";
-import { runCli } from "./cli";
+import { parseObserve, parseSample, parseSolve } from "../../scripts/native-inspection";
+import { cli } from "../../tests/native-cli";
 import { openRide, openSavedRide, saveRide, solveRide } from "./document";
-import { builtInShapes } from "./shape-definitions";
 
-const cli = join(import.meta.dir, "cli.ts");
 const fixture = (name: string) => join(import.meta.dir, name === "first-drop" ? "first-drop.kex" : `${name}.ride.json`);
 const run = (...args: string[]) => {
-    const result = Bun.spawnSync([process.execPath, cli, ...args], { stderr: "pipe", timeout: 5000 });
+    const result = Bun.spawnSync([cli, ...args], { stderr: "pipe", timeout: 5000 });
     return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 };
 
@@ -23,7 +22,7 @@ for (const [i, name] of ["straight", "retime", "body-rates", "geometric-handoff"
         expect(JSON.parse(opened.stdout)).toMatchObject({ kex: 1, version: i + 1 });
         const solved = run("solve", file);
         expect(solved.code, solved.stderr).toBe(0);
-        expect(JSON.parse(solved.stdout).endReason).toBe("complete");
+        expect(parseSolve(solved.stdout).endReason).toBe("complete");
         expect(run("apply", file, '[{"p":["initial","speed"],"od":6,"oi":7}]')).toMatchObject({
             code: 1, stdout: "", stderr: "apply requires a version 5 ride\n",
         });
@@ -40,7 +39,7 @@ test("observe reads changing-speed geometry, reports missing coverage, and prese
             const result = run("observe", file, String(tick), ...(offset ? ["--offset", String(offset)] : []));
             expect(result.code, result.stderr).toBe(0);
             const expected = bendObservation(tick / 100, station);
-            expect(JSON.parse(result.stdout)).toMatchObject({ tick, offsetMeters: offset, endReason: "complete", observation: {
+            expect(parseObserve(result.stdout)).toMatchObject({ tick, offsetMeters: offset, endReason: "complete", observation: {
                 lateral: expect.closeTo(expected.lateral, 6), normal: expect.closeTo(expected.normal, 6),
                 rollRadPerSecond: expect.closeTo(expected.rollRadPerSecond, 6), speedMps: expected.speedMps,
             } });
@@ -48,7 +47,7 @@ test("observe reads changing-speed geometry, reports missing coverage, and prese
         for (const [tick, offset] of [[0, -1], [50, 1], [51, 0]]) {
             const result = run("observe", file, String(tick), "--offset", String(offset));
             expect(result.code, result.stderr).toBe(0);
-            expect(JSON.parse(result.stdout)).toMatchObject({ tick, endTick: 50, observation: null });
+            expect(parseObserve(result.stdout)).toMatchObject({ tick, endTick: 50, observation: null });
         }
         expect(run("observe", file, "0", "--offset", "Infinity")).toMatchObject({ code: 1, stdout: "" });
         const reverse = { ...bendDocument, initial: { ...bendDocument.initial, speed: -20 } };
@@ -63,14 +62,14 @@ test("observe reads changing-speed geometry, reports missing coverage, and prese
         for (const [tick, offset] of [[25, 0], [25, 0.001], [26, 0]]) {
             const result = run("observe", file, String(tick), "--offset", String(offset));
             expect(result.code, result.stderr).toBe(0);
-            expect(JSON.parse(result.stdout)).toMatchObject({ endReason: "unsatisfiable", endTick: 25,
+            expect(parseObserve(result.stdout)).toMatchObject({ endReason: "unsatisfiable", endTick: 25,
                 refusal: { tick: 25 }, observation: tick === 25 && !offset ? { normal: 1, speedMps: 6 } : null });
         }
         refused.spans[0].normal[0].value = -1;
         await Bun.write(file, saveRide(refused));
         const immediate = run("observe", file, "0");
         expect(immediate.code, immediate.stderr).toBe(0);
-        expect(JSON.parse(immediate.stdout)).toMatchObject({ endReason: "unsatisfiable", endTick: 0, observation: null });
+        expect(parseObserve(immediate.stdout)).toMatchObject({ endReason: "unsatisfiable", endTick: 0, observation: null });
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
@@ -85,14 +84,14 @@ test("observe accepts a forward launch and reports no reading at its zero-speed 
         const moving = run("observe", file, "10", "--offset", "0.3");
         expect(moving.code, moving.stderr).toBe(0);
         const stationTime = 0.2; // s = 10t²; 0.1 m + 0.3 m lands at 0.4 m.
-        expect(JSON.parse(moving.stdout)).toMatchObject({ observation: {
+        expect(parseObserve(moving.stdout)).toMatchObject({ observation: {
             speedMps: 2, rollRadPerSecond: expect.closeTo(1.5, 6),
             normal: expect.closeTo((4 + 9 * Math.cos(Math.sqrt(13) * stationTime)) / 13, 6),
         } });
         // The stored distance at tick 10 is rounded to Float32.
         const origin = run("observe", file, "10", "--offset", String(-Math.fround(0.1)));
         expect(origin.code, origin.stderr).toBe(0);
-        expect(JSON.parse(origin.stdout)).toMatchObject({ endReason: "complete", observation: null });
+        expect(parseObserve(origin.stdout)).toMatchObject({ endReason: "complete", observation: null });
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
@@ -107,7 +106,7 @@ const straightExtremes = {
 test("solve reports the straight ride's constant height, speed and felt forces", () => {
     const solved = run("solve", fixture("straight"));
     expect(solved.code, solved.stderr).toBe(0);
-    expect(JSON.parse(solved.stdout).extremes).toEqual(straightExtremes);
+    expect(parseSolve(solved.stdout).extremes).toEqual(straightExtremes);
 });
 
 test("solve reports the first drop's low point, not just its endpoint", async () => {
@@ -126,7 +125,7 @@ test("solve reports the first drop's low point, not just its endpoint", async ()
         expect(heights.indexOf(value)).toBe(595);
         const solved = run("solve", file);
         expect(solved.code, solved.stderr).toBe(0);
-        expect(JSON.parse(solved.stdout).extremes?.height.min).toEqual({ tick: 595, value });
+        expect(parseSolve(solved.stdout).extremes.height.min).toEqual({ tick: 595, value });
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
@@ -152,7 +151,7 @@ test("solve distinguishes physical refusal, bad input and evaluation errors", as
                 expect(solved.stderr).toContain(diagnostic);
             } else {
                 expect(solved).toMatchObject({ code: 0, stderr: "" });
-                expect(JSON.parse(solved.stdout)).toMatchObject({ length: 100, endTick: 25, endReason: "unsatisfiable",
+                expect(parseSolve(solved.stdout)).toMatchObject({ length: 100, endTick: 25, endReason: "unsatisfiable",
                     endpoint: { position: [0, 0, -1.5] }, extremes: straightExtremes,
                     refusal: { reason: "unsatisfiable", tick: 25, lane: "forces", quantity: "normal discriminant" } });
             }
@@ -225,40 +224,14 @@ test("an op list with a repeated member is refused without editing the ride", as
     }
 }, 2_000);
 
-test("describe states the tick duration that a constant-speed solve travels by", () => {
-    const stated = /ticks of (\d+) ms/.exec(run("describe").stdout);
+test("sample help states the tick duration that a constant-speed solve travels by", () => {
+    const stated = /\((\d+) ms\)/.exec(run("sample", "--help").stdout);
     expect(stated).not.toBeNull();
-    const solved = JSON.parse(run("solve", fixture("straight")).stdout);
+    const solved = parseSolve(run("solve", fixture("straight")).stdout);
     const { speed, distance } = solved.endpoint;
     expect(solved).toMatchObject({ endReason: "complete", endpoint: { a: 0 } });
     expect(distance).toBeCloseTo(speed * solved.endTick * Number(stated![1]) / 1000, 5);
 }, 1_000);
-
-test("describe names every built-in shape with params that apply and solve", async () => {
-    const stated = /Shapes: ([^]*?)\.\n/.exec(run("describe").stdout)?.[1] ?? "";
-    const cubic = /(\w+) takes params \[c1, c2\], absolute cubic controls in the transition's units;/.exec(stated)?.[1];
-    const presets = /(\w+(?:, \w+)*) take params null/.exec(stated)?.[1].split(", ") ?? [];
-    expect([cubic, ...presets].sort()).toEqual(Object.keys(builtInShapes).sort());
-    const dir = await mkdtemp(join(tmpdir(), "ride-cli-"));
-    try {
-        const file = join(dir, "ride.json");
-        const bytes = await Bun.file(fixture("first-drop")).text();
-        const { initialLanes, transitions: [first] } = JSON.parse(bytes);
-        for (const id of [cubic, ...presets]) {
-            await Bun.write(file, bytes);
-            // Absolute controls at the transition's endpoints keep the cubic between them.
-            const params = id === cubic ? [initialLanes.pitch.value, first.to] : null;
-            const ops = [{ p: ["transitions", 0, "shape"], od: first.shape, oi: { id, params } }];
-            const applied = run("apply", file, JSON.stringify(ops));
-            expect(applied.code, `${id}: ${applied.stderr}`).toBe(0);
-            const solved = run("solve", file);
-            expect(solved.code, `${id}: ${solved.stderr}`).toBe(0);
-            expect(JSON.parse(solved.stdout).endReason, id).toBe("complete");
-        }
-    } finally {
-        await rm(dir, { recursive: true, force: true });
-    }
-}, 5_000);
 
 test("sample prints the prescription at the center of the requested tick", async () => {
     const file = fixture("first-drop");
@@ -271,11 +244,10 @@ test("sample prints the prescription at the center of the requested tick", async
         const from = index === 0 ? initialLanes.pitch.value : transitions[index - 1].to;
         const sampled = run("sample", file, String(tick));
         expect(sampled.code, sampled.stderr).toBe(0);
-        const { pitch, speed } = JSON.parse(sampled.stdout);
+        const { pitch, speed } = parseSample(sampled.stdout).lanes;
         expect(speed).toEqual({ quantity: "free" });
         expect(pitch.quantity).toBe("normalG");
-        expect(Math.abs(pitch.value - cubic((tick - start + 0.5) / (end - start), from, c1, c2, to)), `tick ${tick}`)
-            .toBeLessThan(1e-12);
+        expect(pitch.value, `tick ${tick}`).toBeCloseTo(cubic((tick - start + 0.5) / (end - start), from, c1, c2, to), 12);
     }
 }, 1_000);
 
@@ -288,25 +260,13 @@ test("sample reports a v5 driven target and its acceleration limit", async () =>
         await Bun.write(file, saveRide({ ...ride, energy: { kind: "driven", target: 12, accel: 2 } }));
         const sampled = run("sample", file, "3");
         expect(sampled.code, sampled.stderr).toBe(0);
-        expect(JSON.parse(sampled.stdout).speed).toEqual({ quantity: "speedMps", value: 12, accelerationLimit: 2 });
+        expect(parseSample(sampled.stdout).lanes.speed).toEqual({ quantity: "speedMps", value: 12, accelerationLimit: 2 });
     } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("the CLI describes current arguments", () => {
-    const described = run("describe");
-    expect(described).toMatchObject({ code: 0, stderr: "" });
-    expect(run("--help")).toEqual(described);
-    for (const verb of ["host", "get", "apply", "undo", "solve", "sample", "describe", "stop"]) {
-        expect(described.stdout).toContain(`\n  ${verb} `);
-    }
-    expect(run("create")).toEqual({ code: 1, stdout: "", stderr: described.stdout });
-}, 2_000);
-
-test("CLI dispatch rejects retired commands even with a ride argument", async () => {
-    const described = await runCli(["describe"]);
-    if (!("stdout" in described)) throw new Error(described.error);
+test("CLI dispatch rejects retired commands even with a ride argument", () => {
     for (const verb of ["create", "energy", "key", "live", "open", "rates", "retime", "roll", "span", "target"]) {
-        await expect(runCli([verb, fixture("first-drop")]), verb).rejects.toThrow(new Error(described.stdout.trimEnd()));
+        expect(run(verb, fixture("first-drop")), verb).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining(verb) });
     }
 });
 

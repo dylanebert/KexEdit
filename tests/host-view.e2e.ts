@@ -7,13 +7,19 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import { parseObserve } from "../scripts/native-inspection";
+import { cli } from "./native-cli";
 
-const native = process.env.KEXEDIT_HOST_VIEW_NATIVE;
-const [cli, ...prefix] = native ? [native] : ["bun", "src/authoring/cli.ts"];
-const words = (...args: string[]) => [...prefix, ...args];
 const startView = (dir: string, ride: string, target: string, ...args: string[]) =>
-    spawn(cli, words("host", ride, "--target", target, "--view", "--no-open", ...args),
-        { cwd: native ? dir : undefined, stdio: ["ignore", "pipe", "inherit"] });
+    spawn(cli, ["host", ride, "--target", target, "--view", "--no-open", ...args],
+        { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+
+function solveError(target: string) {
+    const solved = spawnSync(cli, ["solve", "--target", target], { encoding: "utf8" });
+    expect(solved.status, solved.stderr).toBe(2);
+    expect(solved.stdout).toBe("");
+    expect(solved.stderr).toMatch(/^evaluation error: \S/);
+    return solved.stderr.trim().slice("evaluation error: ".length);
+}
 
 test.use({ headless: true, trace: "off" });
 
@@ -31,7 +37,7 @@ for (const isolated of [false, true]) test(`host view follows apply, undo and pl
     const ride = join(dir, "ride.kex");
     const target = join(dir, "ride.sock");
     const remote = (verb: string, ...args: string[]) =>
-        execFileSync(cli, words(verb, "--target", target, ...args), { encoding: "utf8" });
+        execFileSync(cli, [verb, "--target", target, ...args], { encoding: "utf8" });
     try {
         await copyFile("src/authoring/first-drop.kex", ride);
         const startHost = () => startView(dir, ride, target, "--offset", "-1");
@@ -84,10 +90,7 @@ for (const isolated of [false, true]) test(`host view follows apply, undo and pl
             await observations.click();
             const normal = page.getByRole("img", { name: "Normal, observed" }).locator("path");
             // At -1 m the first covered station is tick 15, not tick 0 or a clamped reading.
-            const observe = (tick: number): { offsetMeters: number; observation: { normal: number } | null } => {
-                const text = remote("observe", String(tick));
-                return native ? parseObserve(text) : JSON.parse(text);
-            };
+            const observe = (tick: number) => parseObserve(remote("observe", String(tick)));
             expect(observe(14)).toMatchObject({ offsetMeters: -1, observation: null });
             expect(observe(15)).toMatchObject({ offsetMeters: -1, observation: { normal: expect.any(Number) } });
             await expect(normal).toHaveAttribute("d", /^M15,.*L650,[^ML]+$/);
@@ -126,12 +129,8 @@ for (const isolated of [false, true]) test(`host view follows apply, undo and pl
             await assertLength("650");
             // The reader accepts an edit that cannot be solved; the view names its error and keeps following.
             remote("apply", '[{"p":["transitions",0,"to"],"od":-0.2497659112738484,"oi":1e100}]');
-            // Playwright's FORCE_COLOR makes Bun color stderr.
-            const solved = spawnSync(cli, words("solve", "--target", target),
-                { encoding: "utf8", env: { ...process.env, FORCE_COLOR: undefined, NO_COLOR: "1" } });
-            expect(solved.status).toBe(2);
             const alert = page.getByRole("alert");
-            await expect(alert).toContainText(solved.stderr.trim().replace(/^evaluation error: /, ""));
+            await expect(alert).toContainText(solveError(target));
             await expect(alert).not.toContainText("host is running");
             // The stale ride behind the alert is not presented as current.
             await expect(shell).toHaveAttribute("aria-hidden", "true");
@@ -242,7 +241,7 @@ test("host view retries WASM loading on an unchanged ride", async ({ page }) => 
             expect(loads).toBe(2);
             await expect(page.locator('[data-region="shell"]')).toHaveAttribute("data-ride-length", "650");
             await expect(page.getByRole("alert")).toHaveCount(0);
-            execFileSync(cli, words("stop", "--target", target));
+            execFileSync(cli, ["stop", "--target", target]);
             expect((await exited)[0]).toBe(0);
         } finally {
             output.close();
@@ -277,7 +276,7 @@ test("host view recovers when the host starts on a ride that fails to solve", as
     const dir = await mkdtemp(join(tmpdir(), "kexedit-view-"));
     const ride = join(dir, "ride.kex");
     const target = join(dir, "ride.sock");
-    const cliRun = (...args: string[]) => execFileSync(cli, words(...args), { encoding: "utf8" });
+    const cliRun = (...args: string[]) => execFileSync(cli, args, { encoding: "utf8" });
     try {
         await copyFile("src/authoring/first-drop.kex", ride);
         cliRun("apply", ride, '[{"p":["transitions",0,"to"],"od":-0.2497659112738484,"oi":1e100}]');
@@ -287,12 +286,8 @@ test("host view recovers when the host starts on a ride that fails to solve", as
         try {
             const { value: url } = await output[Symbol.asyncIterator]().next();
             await page.goto(url);
-            // Playwright's FORCE_COLOR makes Bun color stderr.
-            const solved = spawnSync(cli, words("solve", "--target", target),
-                { encoding: "utf8", env: { ...process.env, FORCE_COLOR: undefined, NO_COLOR: "1" } });
-            expect(solved.status).toBe(2);
             const alert = page.getByRole("alert");
-            await expect(alert).toContainText(solved.stderr.trim().replace(/^evaluation error: /, ""));
+            await expect(alert).toContainText(solveError(target));
             await expect.poll(() => polls).toBeGreaterThanOrEqual(4);
             await expect(page.locator("html")).toHaveAttribute("data-view-solves", "1");
             // The first ride the view can show arrives through a followed edit.

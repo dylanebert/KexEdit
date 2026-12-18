@@ -35,7 +35,7 @@ select_checks() {
             src/authoring/rust/src/bin/kexedit/inspect.rs)
                 native_presentation=native-presentation ;;
         esac
-        # The native candidate links authoring and the motion kernel, not the view ABI.
+        # The native CLI links authoring and the motion kernel, not the view ABI.
         case "$path" in
             src/authoring/rust/src/bin/kexedit_view.rs) ;;
             src/authoring/rust/src/*|src/authoring/rust/Cargo.*|src/authoring/legacy_keys.rs|\
@@ -54,8 +54,10 @@ select_checks() {
             blender/README.md|blender/check-viewport.py|blender/export.ts|blender/extension/*|blender/build.sh|\
             blender/native.py|blender/check.py|blender/check-native.py|scripts/package-release.sh) ;;
             src/authoring/rust/src/bin/kexedit/*|src/authoring/rust/tests/live_socket.rs|\
-            docs/cli-contract.md|tests/cli-contract.ts|tests/cli-contract-results.json|scripts/native-inspection.ts|\
-            scripts/build-native-cli.sh|scripts/kexedit-native.sh|tests/native-launcher.sh) native_cli=native-cli ;;
+            docs/cli-contract.md|tests/cli-contract.ts|tests/cli-contract-results.json|\
+            tests/native-launcher.sh) native_cli=native-cli ;;
+            scripts/build-native-cli.sh|scripts/kexedit-native.sh|scripts/native-inspection.ts)
+                native_cli=native-cli; application=application; browser=browser ;;
             tests/native-host-view.ts|src/authoring/presentation-companion.ts) ;;
             checks-plan.sh|tests/check-selection.sh) ;; # contracts are scheduled by checks.sh
             README.md|docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md|\
@@ -95,6 +97,7 @@ select_checks() {
                 application=application; gpu=gpu; browser=browser ;;
             src/trajectory/*.ts|src/path/path.ts)
                 benchmark=benchmark; kernel=kernel; application=application; gpu=gpu; browser=browser ;;
+            tests/native-cli.ts) application=application; gpu=gpu; browser=browser ;;
             tests/*.e2e.ts|tests/ride-fixture.ts|playwright.config.ts) browser=browser ;;
             src/authoring/first-drop.kex)
                 benchmark=benchmark; application=application; gpu=gpu; browser=browser ;;

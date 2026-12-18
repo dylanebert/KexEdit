@@ -34,6 +34,7 @@ case "${1:-}" in
         saved_ride_pending=1
         native_built=0
         view_built=0
+        browser_built=0
         manifest=src/authoring/rust/Cargo.toml
         native=$PWD/scripts/kexedit-native.sh
         binary=$PWD/src/authoring/rust/target/release/kexedit
@@ -52,14 +53,15 @@ case "${1:-}" in
         capture_checks() {
             build_native
             build_view
-            KEXEDIT_NATIVE_CAPTURE_TEST="$native" bun test "$@"
+            bun test "$@"
         }
         browser_checks() {
-            build_native
-            build_view
-            bunx --no-install vite build
-            KEXEDIT_HOST_VIEW_NATIVE="$native" KEXEDIT_BROWSER_PREBUILT=1 \
-                bunx playwright test --workers=1 "$@"
+            if (( !browser_built )); then
+                build_view
+                bunx --no-install vite build
+                browser_built=1
+            fi
+            KEXEDIT_BROWSER_PREBUILT=1 bunx playwright test --workers=1 "$@"
         }
         tiers=" $* "
         for tier in "$@"; do
@@ -105,14 +107,15 @@ case "${1:-}" in
                 application)
                     bun check
                     bun run typecheck
-                    bun run test --path-ignore-patterns '**/*.gpu.test.ts' ;;
+                    build_native
+                    bun test --path-ignore-patterns '**/*.gpu.test.ts' ;;
                 view-wasm)
                     build_view
                     KEXEDIT_VIEW_ARTIFACT=src/authoring/rust/target/wasm32-unknown-unknown/release/kexedit_view.wasm \
                         bun test ./oracle/rust-core/view-wasm.check.ts ./src/view-scene.check.ts ;;
                 gpu) capture_checks .gpu.test.ts ;;
-                browser-smoke) bunx playwright test --workers=1 --grep @shipped-kernel ;;
-                browser) browser_checks ;;
+                browser-smoke) if [[ $tiers != *' browser '* ]]; then browser_checks --grep @shipped-kernel; fi ;;
+                browser) build_native; browser_checks ;;
                 blender-package) (
                     work=$(mktemp -d)
                     trap 'rm -rf "$work"' EXIT

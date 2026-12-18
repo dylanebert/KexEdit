@@ -8,12 +8,12 @@
         "bun": ">=1.4.3"
     },
     "scripts": {
-        "kexedit": "bun src/authoring/cli.ts",
+        "kexedit": "bash scripts/build-native-cli.sh --quiet && exec scripts/kexedit-native.sh",
         "build:view": "bash scripts/build-view-wasm.sh",
         "dev": "bun run build:view && vite",
         "build": "bun run build:view && vite build",
         "preview": "vite preview",
-        "test": "bun test",
+        "test": "bash scripts/build-native-cli.sh && bun run build:view && bun test",
         "typecheck": "svelte-check --tsconfig ./tsconfig.json"
     },
     "dependencies": {

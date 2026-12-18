@@ -222,9 +222,10 @@ for input in blender/extension/__init__.py blender/extension/worker.py blender/n
     view_input "$input" 'blender-package'
 done
 view_input blender/check-viewport.py ''
-view_input scripts/build-native-cli.sh 'native-cli native-presentation'
-view_input scripts/kexedit-native.sh 'native-cli native-presentation'
-view_input scripts/native-inspection.ts 'native-cli native-presentation'
+for input in scripts/build-native-cli.sh scripts/kexedit-native.sh scripts/native-inspection.ts; do
+    view_input "$input" 'native-cli application native-presentation browser'
+done
+view_input tests/native-cli.ts 'application gpu browser'
 # File edits own the committed capture input and the staging name for its output.
 view_input src/authoring/rust/src/bin/kexedit/file_edit.rs 'native-cli native-presentation'
 file_edit_presentation=$previous
@@ -264,8 +265,7 @@ put scripts/build-native-cli.sh 'cargo build --locked --manifest-path src/author
 put tests/native-launcher.sh 'echo launcher-control'
 for tool in bun cargo bunx; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "${0##*/}" "$*"\n' > "bin/$tool"
-    printf 'if [[ -n ${KEXEDIT_NATIVE_CAPTURE_TEST:-} ]]; then echo "capture: $KEXEDIT_NATIVE_CAPTURE_TEST"; fi\n' >> "bin/$tool"
-    printf 'if [[ -n ${KEXEDIT_HOST_VIEW_NATIVE:-} ]]; then echo "host-view: $KEXEDIT_HOST_VIEW_NATIVE"; fi\n' >> "bin/$tool"
+    printf 'if [[ ${0##*/} == bunx && $1 == playwright ]]; then echo "browser prebuilt: ${KEXEDIT_BROWSER_PREBUILT:-}"; fi\n' >> "bin/$tool"
     chmod +x "bin/$tool"
 done
 plan=$(bash "$runner" plan "$docs" "$kernel")
@@ -337,14 +337,14 @@ for route in "$(bash "$runner" plan "$file_edit_presentation^" "$file_edit_prese
     fi
     for required in 'bun run build:view' 'bunx --no-install vite build' \
         "bun tests/native-host-view.ts $tmp/src/authoring/rust/target/release/kexedit" "$capture" "$browser" \
-        "capture: $tmp/scripts/kexedit-native.sh" "host-view: $tmp/scripts/kexedit-native.sh"; do
+        'browser prebuilt: 1'; do
         if [[ $(grep -Fxc "$required" <<< "$commands") != 1 ]]; then
             printf 'Native presentation route [%s] must run once: %s\n' "$route" "$required" >&2
             exit 1
         fi
     done
     [[ $(grep -c '^cargo build .*--bin kexedit$' <<< "$commands") == 1 ]]
-    [[ $(grep -c '^bun test .*\.gpu\.test\.ts$' <<< "$commands") == 1 ]]
+    [[ $(grep -Fxc "$capture" <<< "$commands") == 1 ]]
     [[ $(grep -c '^bunx playwright test' <<< "$commands") == 1 ]]
 done
 printf 'Check selection passed\n'

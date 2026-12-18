@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { parseSolve } from "../scripts/native-inspection";
+import { cli } from "./native-cli";
 
 const fixture = "src/authoring/geometric-handoff.kex";
 const drop = "src/authoring/first-drop.kex";
@@ -256,7 +258,7 @@ test("open saved v4 on the ordinary page and reopen a replacement at the same fi
     const dir = mkdtempSync(join(tmpdir(), "kexedit-saved-"));
     try {
         const saved = join(dir, "handoff.kex");
-        const solve = () => JSON.parse(execFileSync("bun", ["run", "kexedit", "solve", saved], { encoding: "utf8" }));
+        const solve = () => parseSolve(execFileSync(cli, ["solve", saved], { encoding: "utf8" }));
         writeFileSync(saved, readFileSync(fixture));
         const baseline = await page.evaluate(text => window.kexedit!.openRide(text), readFileSync(saved, "utf8"));
         expect(baseline).toEqual({ version: 4, length: 75, endReason: "complete", endTick: 75 });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { poseAt, type Quat, rotate, type Vec3 } from "../path/path";
@@ -7,10 +7,10 @@ import { pathOffsetPose } from "../path/placement";
 import { openSavedRide, solveRide } from "./document";
 import { straightRates } from "../testing/sampled-ride";
 
-const candidate = Bun.env.KEXEDIT_NATIVE_CAPTURE_TEST;
-const cli = candidate ? [candidate] : [process.execPath, join(import.meta.dir, "cli.ts")];
+import { cli } from "../../tests/native-cli";
+
 function run(cwd: string, ...args: string[]) {
-    const { exitCode, stdout, stderr } = Bun.spawnSync([...cli, ...args], { cwd: candidate ? cwd : undefined });
+    const { exitCode, stdout, stderr } = Bun.spawnSync([cli, ...args], { cwd });
     return { code: exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
 }
 
@@ -93,7 +93,9 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
     const ride = join(dir, "ride.kex"), target = join(dir, "sock"), output = join(dir, "drop.png");
     const bytes = await readFile(join(import.meta.dir, "first-drop.kex"), "utf8");
     await writeFile(ride, bytes);
-    const host = Bun.spawn([...cli, "host", ride, "--target", target], { cwd: candidate ? dir : undefined, stderr: "pipe" });
+    const hostDir = join(dir, "host");
+    await mkdir(hostDir);
+    const host = Bun.spawn([cli, "host", "../ride.kex", "--target", "../sock"], { cwd: hostDir, stderr: "pipe" });
     const hostStderr = new Response(host.stderr).text();
     const local = (verb: string, ...args: string[]) => run(dir, verb, ride, ...args);
     const remote = (verb: string, ...args: string[]) => run(dir, verb, "--target", target, ...args);
@@ -151,25 +153,25 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
         expect(remote("get").stdout).toBe(bytes);
         expect(await readFile(ride, "utf8")).toBe(bytes);
 
-        if (candidate) {
-            const edit = remote("apply", '[{"p":["initial","speed"],"od":6.7,"oi":8}]');
-            expect(edit.code, edit.stderr).toBe(0);
-            const live = remote("capture", "--output", output, "--replace");
-            expect(live.code, live.stderr).toBe(0);
-            const edited = await readFile(output);
-            expect(edited.equals(png), "the edited snapshot must change the rendered view").toBe(false);
-            const fromFile = local("capture", "--output", output, "--replace");
-            expect(fromFile.code, fromFile.stderr).toBe(0);
-            expect(fromFile.stdout).toBe(live.stdout);
-            expect(await readFile(output)).toEqual(edited);
-        }
+        const edit = remote("apply", '[{"p":["initial","speed"],"od":6.7,"oi":8}]');
+        expect(edit.code, edit.stderr).toBe(0);
+        const live = remote("capture", "--output", "drop.png", "--replace");
+        expect(live.code, live.stderr).toBe(0);
+        expect(JSON.parse(live.stdout).output).toBe(output);
+        const edited = await readFile(output);
+        expect(edited.equals(png), "the edited snapshot must change the rendered view").toBe(false);
+        const fromFile = local("capture", "--output", output, "--replace");
+        expect(fromFile.code, fromFile.stderr).toBe(0);
+        expect(fromFile.stdout).toBe(live.stdout);
+        expect(await readFile(output)).toEqual(edited);
+        expect(await lstat(join(hostDir, "drop.png")).catch(error => error.code)).toBe("ENOENT");
         expect(remote("stop").code).toBe(0);
         const stderr = await hostStderr;
         expect(await host.exited, stderr).toBe(0);
-        expect(unexpectedRenderStderr(stderr)).toBe(`host listening: ${target}`);
+        expect(unexpectedRenderStderr(stderr)).toBe("host listening: ../sock");
     } finally {
         if (host.exitCode === null) host.kill();
         await host.exited;
         await rm(dir, { recursive: true, force: true });
     }
-}, candidate ? 25_000 : 9_000);
+}, 25_000);
