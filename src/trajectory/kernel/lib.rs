@@ -44,6 +44,9 @@ pub mod publication;
 pub mod observation;
 
 #[cfg(feature = "policy-test")]
+mod observation_oracle;
+
+#[cfg(feature = "policy-test")]
 pub use policy_test::decoded_trace;
 
 #[cfg(feature = "policy-test")]

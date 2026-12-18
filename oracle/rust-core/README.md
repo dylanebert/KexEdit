@@ -636,6 +636,29 @@ KEXEDIT_PLACEMENT_MUTANT=/absolute/path/to/copied/kernel \
 timeout 60s bun test ./oracle/rust-core/placement-targets.check.ts
 ```
 
+## Release observations
+
+The reference and displaced observation pins supply solved f32 prefixes to a
+native release library and standalone release WASM with no host imports.
+Both targets must preserve the prefix count, end tick and end reason, and
+match nulls, query errors, and the first tick and value of each reference
+extremum exactly. Readings use fixture-specific bounds against the pin and
+independent geometry. The displaced pin does not report bank; the closed forms
+check it, including the angle at an interior station under acceleration.
+This checks queries on packed prefixes, not refusal payloads, document-to-solve
+integration, CLI exit codes or the shipped editor WASM.
+
+For the negative control, copy the kernel to a disposable directory and set
+`current.speed = station_speed;` just before computing `ratio` in
+`StationReader::read`. The first failure must name
+`wasm accelerating-pitch tick 0 offset 0.625.normal analytic`.
+
+```bash
+KEXEDIT_OBSERVATION_MUTANT=/absolute/path/to/copied/kernel \
+  timeout 10s bun test ./oracle/rust-core/observation-displaced.check.ts
+timeout 60s bun test ./oracle/rust-core/observation-native.check.ts ./oracle/rust-core/observation-displaced.check.ts
+```
+
 ## Reusing the cases
 
 `adapter.ts` defaults to `reference.ts`. Set `KEX_ORACLE_ADAPTER` to the absolute path of a Bun-loadable shim and run `bun test oracle/rust-core` to use the same cases and expectations against another target. The shim supplies the calls exported by `reference.ts`; the cases own the inputs, comparison rules and bounds. The CLI callback returns stdout, stderr and exit code. Scene-free calls expose logical packed streams and publication metadata, not native addresses. Exact incremental bytes are compared against a fresh solve **on the same target**, not against the reference's scratch memory. Only the pinned byte-capacity layout and stale append metadata characterizations are reference-only. The wider source suites still test the pin even when the adapter is overridden.

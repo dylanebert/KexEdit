@@ -1,6 +1,6 @@
 import { test } from "bun:test";
 import { check, compare } from "./compare";
-import { buildPublicationExample } from "./publication-native";
+import { mutant, observationTargets, queryExample, queryRelease, type ResultRow } from "./observation-target";
 
 const fields = ["lateral", "normal", "longitudinal", "bank", "rollRadPerSecond", "speedMps"] as const;
 const quantities = ["height", "speed", "normal", "lateral"] as const;
@@ -8,7 +8,7 @@ type Observation = Record<typeof fields[number], number>;
 type Sample = { value: number; tick: number };
 type Pin = {
     id: string;
-    header: { endReason: string; count: number; constants: { g: number } };
+    header: { endReason: string; endTick: number; count: number; rate: number; constants: { g: number } };
     ticks: number[];
     queries: (number | string)[];
     observations: (Observation | null)[];
@@ -59,13 +59,8 @@ function scalar(id: string, field: string, actual: number, value: number, bound 
     else compare(id, field, actual, { kind: "scalar", value, bound });
 }
 
-function compareNative(binary: string, pin: Pin) {
-    const { header: { endReason, count, constants: { g } }, ticks, queries } = pin;
-    const words = [endReason, g, count, queries.length, ...ticks, ...queries];
-    const native = Bun.spawnSync([binary], { stdin: Buffer.from(words.join(" ")), stderr: "inherit" });
-    const id = `native ${pin.id}`;
-    check(id, "exit", native.exitCode, 0);
-    const lines = native.stdout.toString().trim().split("\n");
+function compareReference(id: string, pin: Pin, lines: ResultRow[]) {
+    const { queries } = pin;
     check(id, "line count", lines.length, queries.length + quantities.length);
     queries.forEach((query, i) => {
         const location = `tick ${query}`;
@@ -73,7 +68,8 @@ function compareNative(binary: string, pin: Pin) {
         const geometry = analytic[pin.id][i];
         check(id, `${location} pin eligibility`, expected !== null, geometry !== undefined);
         if (expected === null) return check(id, location, lines[i], "null");
-        const actual = lines[i].split(" ").map(Number);
+        const actual = lines[i];
+        if (!Array.isArray(actual)) throw new Error(`${id} ${location}: expected reading, got ${actual}`);
         check(id, `${location} field count`, actual.length, fields.length);
         fields.forEach((field, j) => {
             scalar(id, `${location}.${field} pin`, actual[j], expected[field], field === "bank" && expected.bank !== 0 ? pinRoundoff : 0);
@@ -81,7 +77,8 @@ function compareNative(binary: string, pin: Pin) {
         });
     });
     quantities.forEach((quantity, i) => {
-        const values = lines[queries.length + i].split(" ").map(Number);
+        const values = lines[queries.length + i];
+        if (!Array.isArray(values)) throw new Error(`${id} ${quantity}: expected extrema, got ${values}`);
         check(id, `${quantity} extrema field count`, values.length, 4);
         for (const [j, bound] of (["min", "max"] as const).entries()) {
             const expected = pin.extrema[quantity][bound];
@@ -104,9 +101,16 @@ function compareNative(binary: string, pin: Pin) {
     });
 }
 
-test("native reference observation and first extrema", async () => {
-    const pins: Pin[] = (await Bun.file(`${import.meta.dir}/observation-reference.jsonl`).text()).trim().split("\n").map(line => JSON.parse(line));
-    check("observation", "pinned cases", pins.map(p => p.id), Object.keys(analytic));
-    const binary = buildPublicationExample("observe_reference", process.env.KEXEDIT_OBSERVATION_NATIVE_BINARY);
-    for (const pin of pins) compareNative(binary, pin);
-}, 20_000);
+const binary = process.env.KEXEDIT_OBSERVATION_NATIVE_BINARY;
+for (const target of mutant ? [] : binary ? ["native"] as const : observationTargets) {
+    test(`${target} reference observation and first extrema`, async () => {
+        const pins: Pin[] = (await Bun.file(`${import.meta.dir}/observation-reference.jsonl`).text()).trim().split("\n").map(line => JSON.parse(line));
+        check("observation", "pinned cases", pins.map(p => p.id), Object.keys(analytic));
+        for (const pin of pins) {
+            const id = `${target} ${pin.id}`;
+            const { header: { endReason, count, constants: { g } }, ticks, queries } = pin;
+            compareReference(id, pin, binary ? queryExample(binary, id, [endReason, g, count, queries.length, ...ticks, ...queries])
+                : await queryRelease(target, id, pin, queries.map(tick => [tick, 0]), false));
+        }
+    }, 60_000);
+}

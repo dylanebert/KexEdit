@@ -1,13 +1,13 @@
 import { test } from "bun:test";
 import { check, compare } from "./compare";
-import { buildPublicationExample } from "./publication-native";
+import { mutant, observationTargets, queryExample, queryRelease, type ResultRow } from "./observation-target";
 
 const fields = ["lateral", "normal", "longitudinal", "bank", "rollRadPerSecond", "speedMps"] as const;
 type Field = typeof fields[number];
 type Reading = Record<Field, number>;
 type Pin = {
     id: string;
-    header: { endReason: string; count: number; rate: number; constants: { g: number } };
+    header: { endReason: string; endTick: number; count: number; rate: number; constants: { g: number } };
     ticks: number[];
     queries: [number | string, number | string][];
     observations: (Omit<Reading, "bank"> | { error: string } | null)[];
@@ -46,9 +46,8 @@ const analytic: Record<string, (Reading | string | null)[]> = {
     "complete-singleton": [level(2), null],
 };
 
-function compareNative(binary: string, pin: Pin) {
-    const { header: { endReason, count, rate, constants: { g } }, ticks, queries } = pin;
-    const id = `native ${pin.id}`;
+function compareDisplaced(id: string, pin: Pin, lines: ResultRow[]) {
+    const { header: { endReason, count }, ticks, queries } = pin;
     if (pin.id === "truncated-knot") {
         check(id, "pinned verdict and prefix", [endReason, count], ["unsatisfiable", 3]);
         check(id, "ending/departing roll", [ticks[16 + 12], ticks[32 + 12]], [0, 1]);
@@ -58,10 +57,6 @@ function compareNative(binary: string, pin: Pin) {
         const speedDistance = Array.from({ length: count }, (_, i) => ticks.slice(16 * i + 8, 16 * i + 10));
         check(id, "packed speed/distance", speedDistance, pin.id === "late-reverse" ? [[4, 0], [4, 4], [-2, 5]] : [[2, 0], [0, 1], [0, 1]]);
     }
-    const words = ["displaced", endReason, g, count, queries.length, rate, ...ticks, ...queries.flat()];
-    const native = Bun.spawnSync([binary], { stdin: Buffer.from(words.join(" ")), stderr: "inherit" });
-    check(id, "exit", native.exitCode, 0);
-    const lines = native.stdout.toString().trim().split("\n");
     check(id, "line count", lines.length, queries.length);
     check(id, "analytic case count", analytic[pin.id].length, queries.length);
     queries.forEach(([tick, offset], i) => {
@@ -74,7 +69,8 @@ function compareNative(binary: string, pin: Pin) {
             return check(id, location, lines[i], value);
         }
         check(id, `${location} pin reading`, !!expected && !("error" in expected), true);
-        const actual = lines[i].split(" ").map(Number);
+        const actual = lines[i];
+        if (!Array.isArray(actual)) throw new Error(`${id} ${location}: expected reading, got ${actual}`);
         check(id, `${location} field count`, actual.length, fields.length);
         fields.forEach((field, j) => {
             // Reserve 2^-42 for unit-scale f64 rotation, projection and atan2
@@ -98,10 +94,19 @@ function compareNative(binary: string, pin: Pin) {
     });
 }
 
-test("native displaced observations agree with the pin and independent geometry", async () => {
-    const text = await Bun.file(`${import.meta.dir}/observation-displaced.jsonl`).text();
-    const pins: Pin[] = text.trim().split("\n").map(line => JSON.parse(line));
-    check("displaced observation", "pinned cases", pins.map(p => p.id), Object.keys(analytic));
-    const binary = buildPublicationExample("observe_reference", process.env.KEXEDIT_OBSERVATION_NATIVE_BINARY);
-    for (const pin of pins) compareNative(binary, pin);
-}, 20_000);
+const binary = process.env.KEXEDIT_OBSERVATION_NATIVE_BINARY;
+for (const target of binary && !mutant ? ["native"] as const : observationTargets) {
+    test(`${target} displaced observations agree with the pin and independent geometry`, async () => {
+        const text = await Bun.file(`${import.meta.dir}/observation-displaced.jsonl`).text();
+        const pins: Pin[] = text.trim().split("\n").map(line => JSON.parse(line));
+        check("displaced observation", "pinned cases", pins.map(p => p.id), Object.keys(analytic));
+        for (const pin of pins) {
+            if (mutant && pin.id !== "accelerating-pitch") continue;
+            const id = `${target} ${pin.id}`;
+            const { header: { endReason, count, rate, constants: { g } }, ticks, queries } = pin;
+            compareDisplaced(id, pin, binary && !mutant
+                ? queryExample(binary, id, ["displaced", endReason, g, count, queries.length, rate, ...ticks, ...queries.flat()])
+                : await queryRelease(target, id, pin, queries, true));
+        }
+    }, 60_000);
+}
