@@ -155,6 +155,8 @@ fn capacities(length: usize, travel: f64, spacing: f64) -> Result<(usize, usize)
         ));
     }
     if !(spacing > 0.0) {
+        // Validate the would-be path header before resampling. The browser pin
+        // can trap on a negative count before its path reader sees the header.
         let count = (travel / spacing).ceil() + 1.0;
         return Err(if !count.is_finite() || count < 0.0 {
             format!(

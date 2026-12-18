@@ -17,6 +17,8 @@ Pin: `bcadf86277e53c6a4e93072bcd96c33810129f5c`. Preserve the document-to-query 
 
 Execution pin: `d479c519fa8f8e7ebd845d1c0a94f35f826153fd`. Before composing the Rust execution, `bun oracle/rust-core/capture-motion-execution.ts` captured `motion-execution-reference.jsonl` (SHA-256 `8129526de0d7bbc7e83f42681f4f0c4fe19577c6df6c408ce84a0adc1cc1f010`). It reads the published path via `ride.path()` and records full packed stream digests, headers, restart/dirty results, and exact diagnostics. The capacity calculation uses the shipped module's aligned heap base of 1049152 bytes.
 
+Safety exception: the reviewer observed a WASM resample trap in the browser reference at spacing `-0.05`, before `readPath` could validate the header. The pinned packed travel `0.15000000596046448` gives `ceil(travel / spacing) + 1 = -2`. Rust rejects before creating an execution or sampling any poses, with the pinned reader's diagnostic `path count: expected a non-negative integer, got -2`. The check feeds synthetic headers to `readPath` instead of reproducing the trap. Neighboring counts `0` and `1` pass the count guard and report the invalid spacing.
+
 Evaluation pin: `e3636cb0e193e985cece792739cb26a3d96464a0` (Bun 1.4.5). `oracle/rust-core/capture-motion-source.ts` captured `motion-source-reference.jsonl` from `evaluateRide` and the accepted `run().history.inputs` before the Rust port. The capture keeps the authored length, policy header and packed prefix, exact refusal, and each accepted binary64 component separately. The shipped `src/trajectory/kernel.wasm.ts` embeds a module with SHA-256 `a5518b3221278e433773188da9a9d30b5edd7b49c7fe819328e290bb6cc1ec93`.
 
 | Observable and source | Pinned assertions and gaps | Compare |
