@@ -1,6 +1,6 @@
 import { PATH_VERSION, POSE_FLOATS, POSE_LANES, type Path, type Quat, type Vec3 } from "../../src/path/path";
 
-function packed(spacing: number, length: number, frame: (s: number) => { position: Vec3; rotation: Quat }): Path {
+export function packed(spacing: number, length: number, frame: (s: number) => { position: Vec3; rotation: Quat }): Path {
     const count = Math.ceil(length / spacing) + 1;
     const poses = new Float32Array(count * POSE_FLOATS);
     for (let i = 0; i < count; i++) {

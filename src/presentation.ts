@@ -4,10 +4,10 @@ import { MotionPlugin, TransportSystem } from "./playback";
 import { readRide, RideExecutions } from "./ride";
 import { PathPlugin } from "./path/view";
 import { RiderView } from "./rider-view";
-import { pathOffsetPose } from "./path/placement";
+import { pathOffsetPose, stationsAtTicks } from "./path/placement";
 import { type Path, rotate, type Vec3 } from "./path/path";
 import type { Ride } from "./trajectory/execution";
-import { tickAt, TICK_FLOATS, TICK_LANES, type Trajectory } from "./trajectory/trajectory";
+import { tickAt, type Trajectory } from "./trajectory/trajectory";
 
 /** Editor-only car dimensions and asset origin relative to the blended heartline frame, in metres. */
 export interface CarDisplay {
@@ -66,26 +66,7 @@ export const TrainCar = component("KexEditTrainCar", {
 export const CAR_EDGE_WIDTH = 2.5;
 export const HELD_CAR_OPACITY = 0.38;
 
-// Match the published path's unsigned arclength, including reversals and a nonzero initial distance.
 const CarPaths = { create: () => new WeakMap<Ride, ReturnType<Ride["path"]> & ReturnType<typeof stationsAtTicks>>() };
-function stationsAtTicks({ ticks, header }: Trajectory) {
-    const stations = new Float64Array(header.count);
-    let first = 0, last = 0, hasForward = false;
-    for (let i = 1; i < stations.length; i++) {
-        const lane = i * TICK_FLOATS + TICK_LANES.distance;
-        const travel = ticks[lane] - ticks[lane - TICK_FLOATS];
-        stations[i] = stations[i - 1] + Math.abs(travel);
-        if (travel !== 0) {
-            last = Math.sign(travel);
-            if (first === 0) first = last;
-            if (travel > 0) hasForward = true;
-        }
-    }
-    // Flipping offsets mid-ride would jump cars between branches at a curved reversal.
-    const order = first < 0 && !hasForward ? -1 : 1;
-    return { stations, order, directions: [first || 1, last || 1] as const };
-}
-
 export function minimumTrainLength(display: TrainDisplay): number {
     return Math.fround(Math.max(0, ...display.cars.map(car => car.wheelbase)));
 }
