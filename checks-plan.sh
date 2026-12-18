@@ -6,15 +6,17 @@ select_checks() {
         if [[ $hosted == true ]]; then
             case "$path" in
                 index.html|vite.config.ts|package.json|bun.lock|.bun-version|playwright.config.ts|\
-                tests/editor.e2e.ts|tests/ride-fixture.ts|tests/headless-device.ts|tests/check-host-browser.sh|\
+                tests/editor.e2e.ts|tests/ride-fixture.ts|tests/headless-device.ts|tests/check-host-browser.ts|\
                 scripts/build-view-wasm.sh|src/authoring/view-*.ts|\
                 src/authoring/rust/Cargo.*|src/authoring/rust/src/bin/kexedit_view.rs|\
                 src/authoring/first-drop.kex|src/*.svelte|src/*.css|\
                 src/main.ts|src/page-subject.ts|src/capability.ts|src/world.ts|src/ride.ts|\
                 src/ride-selection.ts|src/playback.ts|src/transport.ts|src/presentation.ts|src/rider-view.ts|\
-                src/path/view.ts|src/timeline/*.ts)
+                src/path/path.ts|src/path/placement.ts|src/path/segments.ts|src/path/view.ts|src/timeline/*.ts|\
+                src/trajectory/trajectory.ts|src/trajectory/transport.ts|src/authoring/prescriptions.ts)
                     mac_presentation=presentation-macos; windows_presentation=presentation-windows ;;
-                scripts/view-rustc.sh|scripts/build-native-cli.sh|scripts/kexedit-native.sh|tests/native-cli.ts|tests/host-view.e2e.ts|\
+                scripts/view-rustc.sh|scripts/build-native-cli.sh|scripts/kexedit-native.sh|scripts/native-inspection.ts|\
+                tests/native-cli.ts|tests/host-view.e2e.ts|\
                 tests/capture-device-companion.ts|src/authoring/capture*.ts|src/authoring/host-view*.ts|\
                 src/authoring/preload.ts|src/authoring/presentation-companion.ts|\
                 src/authoring/rust/src/bin/kexedit/capture.rs|src/authoring/rust/src/bin/kexedit/live.rs|\
@@ -142,7 +144,7 @@ select_checks() {
             tests/headless-device.test.ts) application=application ;;
             tests/headless-device.ts) application=application; gpu=gpu; browser=browser ;;
             tests/capture-device-companion.ts) gpu=gpu ;;
-            tests/check-host-browser.sh) ;; # Hosted browser entry point only
+            tests/check-host-browser.ts) ;; # Hosted browser entry point only
             tests/*.e2e.ts|tests/ride-fixture.ts|playwright.config.ts) browser=browser ;;
             src/authoring/first-drop.kex)
                 benchmark=benchmark; application=application; gpu=gpu; browser=browser ;;

@@ -213,7 +213,7 @@ expect "$full" "$build_driver" "$unknown_kernel"
 
 previous=$unknown_kernel
 host_input() {
-    put "$1"
+    put "$1" "$previous"
     local next
     next=$(commit)
     expect "$2" "$previous" "$next"
@@ -297,7 +297,7 @@ view_input blender/check-viewport.py ''
 for input in scripts/build-native-cli.sh scripts/kexedit-native.sh; do
     host_input "$input" 'native-cli application native-presentation browser' 'native-macos presentation-macos'
 done
-host_input scripts/native-inspection.ts 'native-cli application native-presentation browser' 'native-macos native-windows'
+host_input scripts/native-inspection.ts 'native-cli application native-presentation browser' 'native-macos native-windows presentation-macos'
 view_input tests/native-cli.ts 'application gpu browser'
 # File edits own the committed capture input and the staging name for its output.
 view_input src/authoring/rust/src/bin/kexedit/file_edit.rs 'native-cli native-presentation'
@@ -317,7 +317,17 @@ host_input tests/ride-fixture.ts browser "$presentation_hosts"
 host_input playwright.config.ts browser "$presentation_hosts"
 host_input tests/headless-device.ts 'application gpu browser' "$presentation_hosts"
 host_input tests/headless-device.test.ts application ''
-host_input tests/check-host-browser.sh '' "$presentation_hosts"
+host_input tests/check-host-browser.ts '' "$presentation_hosts"
+host_input src/path/path.ts 'benchmark kernel view-wasm application gpu browser' "$presentation_hosts"
+for path_module in placement segments view; do
+    host_input "src/path/$path_module.ts" 'view-wasm application gpu browser' "$presentation_hosts"
+done
+for trajectory_module in trajectory transport; do
+    host_input "src/trajectory/$trajectory_module.ts" 'benchmark kernel view-wasm application gpu browser' "$presentation_hosts"
+done
+host_input src/authoring/prescriptions.ts 'benchmark kernel view-wasm application gpu browser' "$presentation_hosts"
+host_input src/authoring/rust/src/ffi.rs 'authoring-rust native-cli view-wasm blender-package' ''
+host_input src/trajectory/integrator.ts 'benchmark kernel view-wasm application gpu browser' ''
 host_input tests/host-view.e2e.ts browser presentation-macos
 host_input src/authoring/capture.gpu.test.ts 'application gpu' presentation-macos
 host_input tests/capture-device-companion.ts gpu presentation-macos

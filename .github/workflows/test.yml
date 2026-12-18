@@ -169,7 +169,7 @@ jobs:
         env:
           KEXEDIT_BROWSER_PREBUILT: '1'
           KEXEDIT_BROWSER_ADAPTER: paravirtual
-        run: time -p bash tests/check-host-browser.sh macos
+        run: time -p bun tests/check-host-browser.ts macos
       - uses: actions/upload-artifact@v6
         if: failure() && contains(env.PLAN, '|presentation-macos|')
         with:
@@ -214,7 +214,7 @@ jobs:
         env:
           KEXEDIT_BROWSER_PREBUILT: '1'
           KEXEDIT_BROWSER_ADAPTER: warp
-        run: time -p bash tests/check-host-browser.sh windows
+        run: time -p bun tests/check-host-browser.ts windows
       - uses: actions/upload-artifact@v6
         if: failure() && contains(env.PLAN, '|presentation-windows|')
         with:
