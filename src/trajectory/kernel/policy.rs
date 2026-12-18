@@ -175,10 +175,9 @@ fn sign(value: f64) -> f64 {
     }
 }
 
-// Two-argument Math.hypot on the pinned Bun/Linux reference uses the
-// non-FMA Borges correction (arXiv:1904.09481). The last bit can decide
-// whether free motion advances, both in the load and in rail work.
-fn work_norm(x: f64, y: f64) -> f64 {
+// Host-independent two-component norm, using the non-FMA Borges correction
+// (arXiv:1904.09481). The last bit can affect a refusal or a rebased rate.
+pub(super) fn norm2(x: f64, y: f64) -> f64 {
     if x.is_infinite() || y.is_infinite() {
         return f64::INFINITY;
     }
@@ -259,7 +258,7 @@ fn free_roll(
     // Coulomb load is at the heart, not the COM. Drag uses v0*v1 and
     // v1 = 2*travel*rate - v0, contributing to both polynomial coefficients.
     let [lateral, normal] = transverse_load(v0, omega, gravity_lift(state.rotation, c.g), c.g);
-    let load = work_norm(normal, lateral);
+    let load = norm2(normal, lateral);
     let rail = c.heart_to_rail.unwrap_or(0.0);
     let (rolling, coulomb) = if truthy(rail) {
         (c.friction * c.g * load, 0.0)
@@ -287,7 +286,7 @@ fn free_roll(
         let lateral = offset * omega[2];
         for i in 0..=32 {
             let forward = travel - offset * omega[0];
-            let length = work_norm(forward, lateral);
+            let length = norm2(forward, lateral);
             let work = rolling * length;
             let balance = (a * travel + b) * travel + height_work + work;
             let scale =

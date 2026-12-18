@@ -1,15 +1,32 @@
-use kexedit_trajectory_kernel::observation::{at_tick, extrema};
+use kexedit_trajectory_kernel::observation::{at_tick, extrema, Observation, StationReader};
 use kexedit_trajectory_kernel::policy::{ForceQuantity, Lane, Refusal};
 use kexedit_trajectory_kernel::publication::{Row, Verdict};
 use std::io::{self, Read};
+
+fn print_observation(observation: Option<Observation>) {
+    match observation {
+        None => println!("null"),
+        Some(o) => println!(
+            "{} {} {} {} {} {}",
+            o.lateral, o.normal, o.longitudinal, o.bank, o.roll_rad_per_second, o.speed_mps
+        ),
+    }
+}
 
 fn main() {
     let mut text = String::new();
     io::stdin().read_to_string(&mut text).unwrap();
     let mut words = text.split_whitespace();
-    let reason = words.next().unwrap();
+    let first = words.next().unwrap();
+    let displaced = first == "displaced";
+    let reason = if displaced {
+        words.next().unwrap()
+    } else {
+        first
+    };
     let mut next = || words.next().unwrap().parse::<f64>().unwrap();
     let [g, count, queries] = std::array::from_fn(|_| next());
+    let rate = if displaced { next() } else { 0.0 };
     let rows: Vec<_> = (0..count as usize)
         .map(|_| {
             let [x, y, z, w, qx, qy, qz, qw, speed, distance, pitch, yaw, roll, a, r0, r1] =
@@ -44,20 +61,24 @@ fn main() {
         _ => panic!("invalid end reason"),
     };
     for _ in 0..queries as usize {
-        match at_tick(&rows, &verdict, g, next()) {
-            None => println!("null"),
-            Some(o) => println!(
-                "{} {} {} {} {} {}",
-                o.lateral, o.normal, o.longitudinal, o.bank, o.roll_rad_per_second, o.speed_mps
-            ),
+        let tick = next();
+        if displaced {
+            match StationReader::new(&rows, &verdict, g, rate, next()) {
+                Ok(reader) => print_observation(reader.read(tick)),
+                Err(error) => println!("error: {}", error.message()),
+            }
+        } else {
+            print_observation(at_tick(&rows, &verdict, g, tick));
         }
     }
-    let e = extrema(&rows, g).unwrap();
-    for r in [e.height, e.speed, e.normal, e.lateral] {
-        println!(
-            "{} {} {} {}",
-            r.min.tick, r.min.value, r.max.tick, r.max.value
-        );
+    if !displaced {
+        let e = extrema(&rows, g).unwrap();
+        for r in [e.height, e.speed, e.normal, e.lateral] {
+            println!(
+                "{} {} {} {}",
+                r.min.tick, r.min.value, r.max.tick, r.max.value
+            );
+        }
     }
     assert!(words.next().is_none());
 }

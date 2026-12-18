@@ -140,6 +140,12 @@ fn exp_map(r: Vec3) -> Quat {
     [r[0] * k, r[1] * k, r[2] * k, cos(half)]
 }
 
+fn apply_rotation_vector(rotation: Quat, r: Vec3) -> Quat {
+    let q = multiply(rotation, exp_map(r));
+    let norm = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    q.map(|component| component / norm)
+}
+
 /// `integrator.ts` `step`: exponential map in rotation, exact chord in position.
 fn step(state: &State, Input { omega, a }: Input, dt: f64) -> State {
     #[cfg(feature = "policy-test")]
@@ -159,15 +165,13 @@ fn step(state: &State, Input { omega, a }: Input, dt: f64) -> State {
     }
     let travel = (state.speed + 0.5 * a * dt) * dt;
     let world = rotate(state.rotation, chord);
-    let q = multiply(state.rotation, exp_map(r));
-    let norm = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
     State {
         position: [
             state.position[0] + world[0] * travel,
             state.position[1] + world[1] * travel,
             state.position[2] + world[2] * travel,
         ],
-        rotation: [q[0] / norm, q[1] / norm, q[2] / norm, q[3] / norm],
+        rotation: apply_rotation_vector(state.rotation, r),
         speed: state.speed + a * dt,
         distance: state.distance + travel,
     }
