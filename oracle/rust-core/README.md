@@ -14,10 +14,9 @@ The first test run proves the comparisons reject a wrong refusal tick, lost sign
 
 ## Motion source precision
 
-The routine `motion-source.check.ts` compares the native producer's accepted
-binary64 inputs with the pin. To prove that comparison detects rounding without
-changing the packed policy prefix, run the isolated control on demand from the
-repository root:
+The release motion check compares accepted binary64 inputs with the pin. To
+prove that comparison detects rounding without changing the packed policy
+prefix, run the isolated control on demand from the repository root:
 
 ```sh
 timeout 5s bun test ./oracle/rust-core/motion-input-precision.control.ts
@@ -26,18 +25,27 @@ timeout 5s bun test ./oracle/rust-core/motion-input-precision.control.ts
 The control builds a mutant in a temporary directory and requires the first
 mismatch at `input[0].omega[0]`. Routine kernel checks do not build the mutant.
 
-## Motion execution capacity and publication
+## Release motion evaluation
 
 ```sh
-timeout 5s bun oracle/rust-core/motion-execution-capacity.control.ts
-timeout 30s bun test ./oracle/rust-core/motion-execution.check.ts ./oracle/rust-core/motion-source.check.ts
+timeout 10s bun test ./oracle/rust-core/motion-execution-stream.control.ts
+timeout 60s bun test ./oracle/rust-core/motion-execution.check.ts ./oracle/rust-core/motion.test.ts
 ```
 
-The isolated mutation sizes ticks from the solved prefix and must reject an
-append the authored capacity permits. The native comparison checks both packed
-streams and the first published path, including paths after edits, against the
-[execution pin](../../docs/rust-core-inventory.md#motion-and-publication). The
-source check also verifies standalone linkage and the shipped module bytes.
+The on-demand mutation changes only a reserved word in the WASM execution
+stream; the comparison must name WASM, the execution stream, and tick 1. The
+release suite calls `motion::evaluate` in native and import-free WASM builds.
+It checks both packed streams, accepted inputs, refusal, diagnostics, handle
+presence and published paths against the [pins](../../docs/rust-core-inventory.md#motion-and-publication).
+After each edit it compares the resumed result with a separate same-target
+handle forced to march from tick zero. Both targets also run the shared analytic
+motion cases. Observation and placement checks remain reference-only.
+
+The capacity control is separate and on demand:
+`timeout 5s bun test ./oracle/rust-core/motion-execution-capacity.control.ts`.
+Sizing from the solved prefix must reject an append the authored capacity
+permits. To verify the unchanged browser artifact, run
+`bun test ./oracle/rust-core/motion-source.check.ts`.
 
 ## Native packed policy prefix
 

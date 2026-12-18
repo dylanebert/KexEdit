@@ -3,17 +3,24 @@ import assert from "node:assert/strict";
 import { readPath } from "../../src/path/path";
 import { KERNEL_WASM_BASE64, KERNEL_MAX_MEMORY } from "../../src/trajectory/kernel.wasm";
 import { cases } from "./motion-execution-cases";
-import { compareExecution, pins } from "./motion-execution-native";
+import { motionTests } from "./motion-analytic";
+import { decodeMotion } from "./motion-decode";
+import { compareExecution, corpus, pins } from "./motion-execution-target";
 import { sources } from "./motion-source-cases";
-import { buildNative, kernel, runNative } from "./motion-source-native";
+import { buildNative, buildWasm, kernel, runNative, type Target } from "./motion-target";
 
-let binary: string;
-beforeAll(() => {
+const targets: Record<string, Target> = {};
+beforeAll(async () => {
     assert.deepEqual([...pins.keys()], Object.keys(cases), "motion execution fixture coverage");
-    binary = buildNative(kernel);
+    const binary = buildNative(kernel, true);
+    targets.native = (id, source, edits) => runNative(binary, id, source, edits);
+    targets.wasm = await buildWasm(kernel);
 }, 30_000);
 
-for (const id of Object.keys(cases)) test(`native motion execution: ${id}`, () => compareExecution(binary, id));
+for (const target of ["native", "wasm"]) {
+    for (const id of Object.keys(corpus)) test(`${target} motion: ${id}`, () => compareExecution(targets[target], target, id));
+    motionTests(decodeMotion((...args) => targets[target](...args), target), `${target} motion: `);
+}
 
 for (const [spacing, expectedCount] of [[-0.05, -2], [-0.1, 0], [-0.2, 1]]) {
     test(`negative spacing ${spacing}: validate the pinned header without resampling`, () => {
@@ -31,8 +38,10 @@ for (const [spacing, expectedCount] of [[-0.05, -2], [-0.1, 0], [-0.2, 1]]) {
                 ? `path count: expected a non-negative integer, got ${count}`
                 : `path spacing: expected > 0, got ${spacing}`);
         });
-        assert.deepEqual(runNative(binary, `spacing ${spacing}`, { ...sources.precision, spacing }, []),
-            [`error ${diagnostic}`], "Rust must refuse without returning an execution or poses");
+        for (const [target, run] of Object.entries(targets)) {
+            assert.deepEqual(run(`spacing ${spacing}`, { ...sources.precision, spacing }, []),
+                [`error ${diagnostic}`], `${target}: refuse without returning an execution or poses`);
+        }
     });
 }
 
