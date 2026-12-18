@@ -29,7 +29,7 @@ printf 'await Bun.write("reference-used", "");\n' > "$checkout/src/authoring/cli
     grep -Fxq 'Verdict: complete' stdout
     # Bun itself can print the package script to stderr; the native process must not.
     if grep -v '^\$ ' stderr; then exit 1; fi
-    [[ ! -e reference-used && $(wc -l < cargo-calls) == 1 ]]
+    [[ ! -e reference-used && $(wc -l < cargo-calls) -eq 1 ]]
     grep -Fxq 'build --locked --manifest-path src/authoring/rust/Cargo.toml --target-dir src/authoring/rust/target --release --features cli --bin kexedit --quiet' cargo-calls
 
     status=0

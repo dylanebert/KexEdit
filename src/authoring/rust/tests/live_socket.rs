@@ -27,7 +27,16 @@ impl Case {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("kx-{}-{stamp}", std::process::id()));
+        // Darwin's per-user TMPDIR can exceed sun_path once the socket name is appended.
+        let root = if cfg!(target_os = "macos") {
+            PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        };
+        let dir = root
+            .canonicalize()
+            .unwrap()
+            .join(format!("kx-{}-{stamp}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         fs::write(dir.join("ride.kex"), RIDE).unwrap();
         Self(dir)
@@ -628,6 +637,9 @@ fn writer_alias_and_existing_endpoints_are_protected() {
     assert_eq!(fs::read_link(&target).unwrap(), PathBuf::from("absent"));
     fs::remove_file(&target).unwrap();
     symlink("ride.kex", case.0.join("alias.kex")).unwrap();
+    symlink(".", case.0.join("via-dir")).unwrap();
+    let ride = case.0.join("ride.kex");
+    fs::set_permissions(&ride, fs::Permissions::from_mode(0o640)).unwrap();
     let mut host = case.start();
     assert_eq!(
         fs::metadata(&target).unwrap().permissions().mode() & 0o777,
@@ -636,6 +648,7 @@ fn writer_alias_and_existing_endpoints_are_protected() {
     for args in [
         &["host", "alias.kex", "--target", "other"][..],
         &["apply", "alias.kex", EDIT],
+        &["apply", "via-dir/ride.kex", EDIT],
     ] {
         let refused = case.run(args);
         assert_eq!(refused.status.code(), Some(1));
@@ -646,7 +659,16 @@ fn writer_alias_and_existing_endpoints_are_protected() {
     assert!(String::from_utf8_lossy(&refused.stderr).contains("target already exists"));
     assert_eq!(reply(case.request(&["get"]))["stdout"], RIDE);
     case.stop(&mut host);
-    assert!(case.run(&["apply", "alias.kex", EDIT]).status.success());
+    let applied = case.run(&["apply", "via-dir/alias.kex", EDIT]);
+    assert!(applied.status.success(), "{applied:?}");
+    assert_eq!(
+        case.bytes(),
+        RIDE.replacen("\"speed\": 6.7", "\"speed\": 0", 1)
+    );
+    assert_eq!(
+        fs::metadata(&ride).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
     assert_eq!(
         fs::read_link(case.0.join("alias.kex")).unwrap(),
         PathBuf::from("ride.kex")

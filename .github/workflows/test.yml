@@ -15,9 +15,12 @@ permissions:
   contents: read
 
 jobs:
-  editor:
+  select:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.checks.outputs.plan }}
+      needs-bun: ${{ steps.checks.outputs.needs-bun }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,73 +32,86 @@ jobs:
           FULL: ${{ inputs.full || github.event_name == 'workflow_dispatch' }}
         run: |
           if [[ "$FULL" == true ]]; then
-            plan=$(bash checks.sh plan)
+            plan=$(bash checks.sh plan --hosted)
           else
-            plan=$(bash checks.sh plan "$BASE" HEAD)
+            plan=$(bash checks.sh plan --hosted "$BASE" HEAD)
           fi
-          echo "Checks: $plan"
+          read -ra tiers <<< "$plan"
+          echo "Checks: ${tiers[*]}"
+          (IFS='|'; echo "plan=|${tiers[*]}|") >> "$GITHUB_OUTPUT"
           needs_bun=false
-          for tier in $plan; do
-            echo "$tier=true" >> "$GITHUB_OUTPUT"
-            if [[ $tier != selection && $tier != blender-package ]]; then needs_bun=true; fi
+          for tier in "${tiers[@]}"; do
+            case "$tier" in
+              selection|blender-package|native-macos|native-windows) ;;
+              *) needs_bun=true ;;
+            esac
           done
           echo "needs-bun=$needs_bun" >> "$GITHUB_OUTPUT"
+
+  editor:
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PLAN: ${{ needs.select.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v7
       - name: Check selection
-        if: steps.checks.outputs.selection == 'true'
+        if: contains(env.PLAN, '|selection|')
         run: bash checks.sh run selection
       - name: Blender file follower and package
-        if: steps.checks.outputs.blender-package == 'true' && !inputs.full
+        if: contains(env.PLAN, '|blender-package|') && !inputs.full
         run: bash checks.sh run blender-package
       - uses: oven-sh/setup-bun@v2
-        if: steps.checks.outputs.needs-bun == 'true'
+        if: needs.select.outputs.needs-bun == 'true'
         with:
           bun-version-file: .bun-version
-      - if: steps.checks.outputs.needs-bun == 'true'
+      - if: needs.select.outputs.needs-bun == 'true'
         run: bun install --frozen-lockfile
       - name: Benchmark driver
-        if: steps.checks.outputs.benchmark == 'true'
+        if: contains(env.PLAN, '|benchmark|')
         run: bash checks.sh run benchmark
       - name: Rust WASM target
-        if: steps.checks.outputs.kernel == 'true' || steps.checks.outputs.authoring-rust == 'true' || steps.checks.outputs.release-benchmark == 'true' || steps.checks.outputs.view-wasm == 'true' || steps.checks.outputs.native-presentation == 'true' || steps.checks.outputs.gpu == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
+        if: contains(env.PLAN, '|kernel|') || contains(env.PLAN, '|authoring-rust|') || contains(env.PLAN, '|release-benchmark|') || contains(env.PLAN, '|view-wasm|') || contains(env.PLAN, '|native-presentation|') || contains(env.PLAN, '|gpu|') || contains(env.PLAN, '|browser|') || contains(env.PLAN, '|browser-smoke|')
         run: rustup target add wasm32-unknown-unknown
       - name: Rust release benchmark workloads
-        if: steps.checks.outputs.release-benchmark == 'true'
+        if: contains(env.PLAN, '|release-benchmark|')
         run: bash checks.sh run release-benchmark
       - name: Pinned shared-memory WASM toolchain
-        if: steps.checks.outputs.kernel == 'true'
+        if: contains(env.PLAN, '|kernel|')
         run: rustup toolchain install "$(<src/trajectory/kernel/nightly)" --profile minimal --component rust-src --target wasm32-unknown-unknown
       - name: Rust kernel and authoring checks
-        if: steps.checks.outputs.kernel == 'true' || steps.checks.outputs.authoring-rust == 'true'
+        if: contains(env.PLAN, '|kernel|') || contains(env.PLAN, '|authoring-rust|')
         env:
-          KERNEL: ${{ steps.checks.outputs.kernel }}
-          AUTHORING_RUST: ${{ steps.checks.outputs.authoring-rust }}
+          KERNEL: ${{ contains(env.PLAN, '|kernel|') }}
+          AUTHORING_RUST: ${{ contains(env.PLAN, '|authoring-rust|') }}
         run: |
           tiers=()
           if [[ $KERNEL == true ]]; then tiers+=(kernel); fi
           if [[ $AUTHORING_RUST == true ]]; then tiers+=(authoring-rust); fi
           bash checks.sh run "${tiers[@]}"
       - name: Focused trajectory and oracle contracts
-        if: steps.checks.outputs.focus == 'true'
+        if: contains(env.PLAN, '|focus|')
         run: bash checks.sh run focus
       - name: Software Vulkan host
-        if: steps.checks.outputs.native-presentation == 'true' || steps.checks.outputs.gpu == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
+        if: contains(env.PLAN, '|native-presentation|') || contains(env.PLAN, '|gpu|') || contains(env.PLAN, '|browser|') || contains(env.PLAN, '|browser-smoke|')
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers
           icd=$(find /usr/share/vulkan/icd.d -name '*lvp*' -print -quit)
           test -n "$icd"
           echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
-      - if: steps.checks.outputs.native-presentation == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true'
+      - if: contains(env.PLAN, '|native-presentation|') || contains(env.PLAN, '|browser|') || contains(env.PLAN, '|browser-smoke|')
         run: bunx playwright install --with-deps chromium
       - name: Application, native CLI and headless presentation
         env:
-          APPLICATION: ${{ steps.checks.outputs.application }}
-          NATIVE_CLI: ${{ steps.checks.outputs.native-cli }}
-          VIEW_WASM: ${{ steps.checks.outputs.view-wasm }}
-          NATIVE_PRESENTATION: ${{ steps.checks.outputs.native-presentation }}
-          GPU: ${{ steps.checks.outputs.gpu }}
-          BROWSER: ${{ steps.checks.outputs.browser }}
-          BROWSER_SMOKE: ${{ steps.checks.outputs.browser-smoke }}
+          APPLICATION: ${{ contains(env.PLAN, '|application|') }}
+          NATIVE_CLI: ${{ contains(env.PLAN, '|native-cli|') }}
+          VIEW_WASM: ${{ contains(env.PLAN, '|view-wasm|') }}
+          NATIVE_PRESENTATION: ${{ contains(env.PLAN, '|native-presentation|') }}
+          GPU: ${{ contains(env.PLAN, '|gpu|') }}
+          BROWSER: ${{ contains(env.PLAN, '|browser|') }}
+          BROWSER_SMOKE: ${{ contains(env.PLAN, '|browser-smoke|') }}
         run: |
           tiers=()
           if [[ $NATIVE_CLI == true ]]; then tiers+=(native-cli); fi
@@ -107,7 +123,50 @@ jobs:
           if [[ $BROWSER_SMOKE == true ]]; then tiers+=(browser-smoke); fi
           bash checks.sh run "${tiers[@]}"
       - uses: actions/upload-artifact@v6
-        if: failure() && (steps.checks.outputs.native-presentation == 'true' || steps.checks.outputs.browser == 'true' || steps.checks.outputs.browser-smoke == 'true')
+        if: failure() && (contains(env.PLAN, '|native-presentation|') || contains(env.PLAN, '|browser|') || contains(env.PLAN, '|browser-smoke|'))
         with:
           name: page-failure
           path: test-results
+
+  native-macos:
+    needs: select
+    if: contains(needs.select.outputs.plan, '|native-macos|')
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Native launcher and file/live contract
+        run: |
+          bash scripts/build-native-cli.sh
+          bash tests/native-launcher.sh
+          bun tests/cli-contract.ts native -- "$PWD/scripts/kexedit-native.sh"
+      - name: Directory sync, permissions, aliases and shutdown
+        run: |
+          manifest=src/authoring/rust/Cargo.toml
+          cargo test --locked --manifest-path "$manifest" --features cli --bin kexedit live_history_follows_rename_even_when_directory_sync_fails
+          cargo test --locked --manifest-path "$manifest" --features cli --test live_socket -- \
+            writer_alias_and_existing_endpoints_are_protected \
+            failed_lock_acquisition_under_restrictive_umask_leaves_no_marker \
+            moved_parent_keeps_the_new_host_lock_when_the_old_host_stops \
+            cleanup_does_not_remove_a_replacement_endpoint \
+            interrupted_and_unframed_requests_do_not_mutate_or_hold_stop
+
+  native-windows:
+    needs: select
+    if: contains(needs.select.outputs.plan, '|native-windows|')
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Native replacement, writer exclusion and Unix-only refusals
+        run: cargo test --locked --manifest-path src/authoring/rust/Cargo.toml --target-dir src/authoring/rust/target --release --features cli --test windows_file
+      - name: Executable file contract
+        run: |
+          $binary = (Resolve-Path src/authoring/rust/target/release/kexedit.exe).Path
+          bun tests/cli-contract.ts native --files -- $binary

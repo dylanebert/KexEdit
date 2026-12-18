@@ -7,6 +7,12 @@ saved_ride_targets=(./oracle/rust-core/saved-ride.check.ts)
 
 case "${1:-}" in
     plan)
+        hosted=false
+        if [[ ${2:-} == --hosted ]]; then
+            hosted=true
+            all+=' native-macos native-windows'
+            shift
+        fi
         # Both endpoints of a rename count. Empty or unavailable endpoints qualify everything.
         if [[ -n ${2:-} && -n ${3:-} ]] &&
             base=$(git rev-parse --verify -q "${2}^{commit}") &&
@@ -129,5 +135,5 @@ case "${1:-}" in
             fi
         done
         ;;
-    *) echo 'Usage: bash checks.sh plan [BASE HEAD] | {run|run-local} [TIER ...]' >&2; exit 2 ;;
+    *) echo 'Usage: bash checks.sh plan [--hosted] [BASE HEAD] | {run|run-local} [TIER ...]' >&2; exit 2 ;;
 esac

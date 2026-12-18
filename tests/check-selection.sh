@@ -54,17 +54,23 @@ expect_base full missing
 rm checks.sh
 expect "$full"
 expect "$full" missing HEAD
+hosted_full="$full native-macos native-windows"
+expect "$hosted_full" --hosted
+expect "$hosted_full" --hosted missing HEAD
+expect "$hosted_full" --hosted "$base" missing
 put docs/notes.md changed
 put README.md
 put oracle/rust-core/README.md
 docs=$(commit)
 expect '' "$selector" "$docs"
+expect '' --hosted "$selector" "$docs"
 put src/trajectory/kernel.wasm.ts changed
 kernel=$(commit)
 expect 'benchmark kernel view-wasm focus browser-smoke' "$docs" "$kernel"
 put tests/editor.e2e.ts
 interaction=$(commit)
 expect 'browser' "$kernel" "$interaction"
+expect 'browser' --hosted "$kernel" "$interaction"
 expect 'benchmark kernel view-wasm focus browser' "$docs" "$interaction"
 put benchmarks/rust-core/reference.ts
 benchmark=$(commit)
@@ -101,6 +107,7 @@ expect 'authoring-rust view-wasm' "$sampled" "$saved"
 put src/trajectory/kernel/execution.rs
 native=$(commit)
 expect 'kernel native-cli view-wasm blender-package' "$saved" "$native"
+expect 'kernel native-cli view-wasm blender-package' --hosted "$saved" "$native"
 put oracle/rust-core/execution-targets.check.ts
 oracle_execution=$(commit)
 expect 'kernel focus' "$native" "$oracle_execution"
@@ -117,6 +124,7 @@ expect 'kernel authoring-rust view-wasm application gpu' "$oracle" "$preload"
 put src/authoring/first-drop.kex
 fixture=$(commit)
 expect 'benchmark release-benchmark native-cli view-wasm application gpu browser blender-package' "$preload" "$fixture"
+expect 'benchmark release-benchmark native-cli view-wasm application gpu browser blender-package native-macos native-windows' --hosted "$preload" "$fixture"
 put src/trajectory/fixtures.fixture.ts
 trajectory_fixture=$(commit)
 expect 'benchmark release-benchmark kernel application gpu browser' "$fixture" "$trajectory_fixture"
@@ -136,6 +144,7 @@ expect 'benchmark release-benchmark kernel view-wasm application gpu browser' "$
 put .github/workflows/other.yml
 unknown=$(commit)
 expect "$full" "$mixed" "$unknown"
+expect "$hosted_full" --hosted "$mixed" "$unknown"
 put tests/check-selection.sh
 selector_test=$(commit)
 expect 'selection' "$unknown" "$selector_test"
@@ -160,6 +169,16 @@ EOF
     expect 'selection' "$unknown" "$selector_test"
     expect 'selection kernel' "$unknown" "$selector_kernel"
 )
+tee "$tmp/mutant/checks-plan.sh" >/dev/null <<'EOF'
+select_checks() {
+    echo native-cli
+    return 1
+}
+EOF
+(
+    runner="$tmp/mutant/checks.sh"
+    expect "$hosted_full" --hosted "$base" "$selector"
+)
 rm -r "$tmp/mutant"
 
 put checks.sh
@@ -172,6 +191,7 @@ expect 'kernel authoring-rust native-cli view-wasm focus blender-package' "$runn
 put src/trajectory/kernel/Cargo.toml
 manifest=$(commit)
 expect 'kernel native-cli view-wasm blender-package' "$legacy_regions" "$manifest"
+expect 'kernel native-cli view-wasm blender-package native-macos native-windows' --hosted "$legacy_regions" "$manifest"
 put src/trajectory/kernel/build.ts
 build_driver=$(commit)
 expect 'kernel focus' "$manifest" "$build_driver"
@@ -180,17 +200,34 @@ unknown_kernel=$(commit)
 expect "$full" "$build_driver" "$unknown_kernel"
 
 previous=$unknown_kernel
-for input in docs/cli-contract.md tests/cli-contract.ts tests/cli-contract-results.json \
-    src/authoring/rust/src/bin/kexedit/help.rs src/authoring/rust/tests/live_socket.rs; do
-    put "$input"
+host_input() {
+    put "$1"
+    local next
     next=$(commit)
-    expect 'native-cli' "$previous" "$next"
+    expect "$2" "$previous" "$next"
+    expect "${2:+$2 }$3" --hosted "$previous" "$next"
     previous=$next
+}
+for input in docs/cli-contract.md tests/cli-contract.ts tests/cli-contract-results.json \
+    src/authoring/rust/src/bin/kexedit/help.rs; do
+    host_input "$input" native-cli 'native-macos native-windows'
 done
+for input in tests/native-launcher.sh src/authoring/rust/tests/live_socket.rs; do
+    host_input "$input" native-cli native-macos
+done
+for input in src/authoring/rust/src/bin/kexedit/live.rs src/authoring/rust/src/bin/kexedit/directory.rs; do
+    host_input "$input" 'native-cli native-presentation' native-macos
+done
+for input in src/authoring/rust/src/bin/kexedit/file_edit.rs src/authoring/rust/src/bin/kexedit/main.rs \
+    src/authoring/rust/src/bin/kexedit/inspect.rs src/authoring/rust/src/bin/kexedit/offset.rs; do
+    host_input "$input" 'native-cli native-presentation' 'native-macos native-windows'
+done
+host_input src/authoring/rust/tests/windows_file.rs '' native-windows
 cli_only=$previous
 put src/authoring/shape-definitions.ts
 shape_definitions=$(commit)
 expect 'benchmark kernel native-cli view-wasm application gpu browser' "$previous" "$shape_definitions"
+expect 'benchmark kernel native-cli view-wasm application gpu browser native-macos native-windows' --hosted "$previous" "$shape_definitions"
 previous=$shape_definitions
 for input in src/authoring/straight.ride.json src/authoring/manual.ride.json; do
     put "$input"
@@ -240,9 +277,10 @@ for input in blender/extension/__init__.py blender/extension/worker.py blender/n
     view_input "$input" 'blender-package'
 done
 view_input blender/check-viewport.py ''
-for input in scripts/build-native-cli.sh scripts/kexedit-native.sh scripts/native-inspection.ts; do
-    view_input "$input" 'native-cli application native-presentation browser'
+for input in scripts/build-native-cli.sh scripts/kexedit-native.sh; do
+    host_input "$input" 'native-cli application native-presentation browser' native-macos
 done
+host_input scripts/native-inspection.ts 'native-cli application native-presentation browser' 'native-macos native-windows'
 view_input tests/native-cli.ts 'application gpu browser'
 # File edits own the committed capture input and the staging name for its output.
 view_input src/authoring/rust/src/bin/kexedit/file_edit.rs 'native-cli native-presentation'

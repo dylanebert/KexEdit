@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import expected from "./cli-contract-results.json";
@@ -46,7 +46,9 @@ const inverse = JSON.parse(lookup(["cat", inverseFile]));
 const completeText = cliExample(solve(file));
 
 const original = readFileSync(join(root, "src/authoring/first-drop.kex"), "utf8");
-const cwd = mkdtempSync(join(tmpdir(), "kex-cli-"));
+// Keep live fixtures within Darwin's Unix socket path limit, independent of TMPDIR.
+const temp = process.platform === "darwin" && !filesOnly && !probe ? "/tmp" : tmpdir();
+const cwd = mkdtempSync(join(realpathSync(temp), "kex-cli-"));
 const socket = join(cwd, target[1]);
 const fileLock = join(cwd, "drop.kex.kexedit-lock");
 let host: ReturnType<typeof Bun.spawn> | undefined;

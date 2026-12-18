@@ -1,7 +1,24 @@
 # Sourced by checks.sh; reads NUL-separated changed paths from Git.
 select_checks() {
     local path benchmark= release_benchmark= kernel= authoring= native_cli= native_presentation= view_wasm= focus= application= gpu= browser= blender_package=
+    local macos= windows=
     while IFS= read -r -d '' path; do
+        if [[ $hosted == true ]]; then
+            case "$path" in
+                docs/cli-contract.md|tests/cli-contract.ts|tests/cli-contract-results.json|scripts/native-inspection.ts|\
+                src/authoring/first-drop.kex|src/authoring/shape-definitions.ts|\
+                src/authoring/rust/Cargo.*|src/trajectory/kernel/Cargo.*|\
+                src/authoring/rust/src/bin/kexedit/file_edit.rs|src/authoring/rust/src/bin/kexedit/help.rs|\
+                src/authoring/rust/src/bin/kexedit/inspect.rs|src/authoring/rust/src/bin/kexedit/main.rs|\
+                src/authoring/rust/src/bin/kexedit/offset.rs)
+                    macos=native-macos; windows=native-windows ;;
+                scripts/build-native-cli.sh|scripts/kexedit-native.sh|tests/native-launcher.sh|\
+                src/authoring/rust/src/bin/kexedit/directory.rs|src/authoring/rust/src/bin/kexedit/live.rs|\
+                src/authoring/rust/tests/live_socket.rs)
+                    macos=native-macos ;;
+                src/authoring/rust/tests/windows_file.rs) windows=native-windows ;;
+            esac
+        fi
         # These generator inputs also keep their usual routes below.
         case "$path" in
             src/trajectory/fixtures.fixture.ts|src/authoring/first-drop.kex) release_benchmark=release-benchmark ;;
@@ -58,7 +75,7 @@ select_checks() {
             tests/native-launcher.sh) native_cli=native-cli ;;
             scripts/build-native-cli.sh|scripts/kexedit-native.sh|scripts/native-inspection.ts)
                 native_cli=native-cli; application=application; browser=browser ;;
-            tests/native-host-view.ts|src/authoring/presentation-companion.ts) ;;
+            tests/native-host-view.ts|src/authoring/presentation-companion.ts|src/authoring/rust/tests/windows_file.rs) ;;
             checks-plan.sh|tests/check-selection.sh) ;; # contracts are scheduled by checks.sh
             README.md|docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md|\
             oracle/rust-core/*.md|tests/driven-policy/README.md|tests/resolved-march/README.md) ;;
@@ -110,5 +127,5 @@ select_checks() {
             *) printf '%s\n' "$all"; return ;;
         esac
     done
-    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli $view_wasm ${application:-$focus} $native_presentation $gpu $browser $blender_package"
+    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli $view_wasm ${application:-$focus} $native_presentation $gpu $browser $blender_package $macos $windows"
 }
