@@ -4,12 +4,12 @@ use crate::{
     Lane, LaneDocument, MotionVersion, SampledDocument, SampledPrescription, StateError,
     legacy_ride::LegacyRide, read_lane_document, read_legacy_v1_document, read_legacy_v2_document,
     read_legacy_v3_document, read_legacy_v4_document, read_ride_envelope, read_sampled_document,
-    read_shaped_prescriptions, solve_sampled_ride, solve_shaped_ride,
+    read_shaped_prescriptions, ride::evaluate_ride, sampled_ride::with_sampled_lanes,
 };
 use kexedit_trajectory_kernel::{
     motion::Evaluation,
     policy::Energy,
-    prescriptions::{Region, Speed},
+    prescriptions::{self, Lanes, Region, Speed},
     shaped_regions::AngularSamples,
 };
 
@@ -126,10 +126,34 @@ impl SavedRide {
 
     /// Resolve and evaluate a validated document without changing its prescriptions.
     pub fn solve(&self) -> Result<Evaluation, String> {
+        self.solve_with_lanes(|_| ()).map(|(solved, ())| solved)
+    }
+
+    /// Evaluate and read the full authored lanes from the same normalized
+    /// regions, including any unsolved tail. Only visit lanes on success.
+    pub fn solve_with_lanes<T>(
+        &self,
+        read: impl FnOnce(Lanes<'_>) -> T,
+    ) -> Result<(Evaluation, T), String> {
+        let (state, length) = match self {
+            Self::Legacy(ride) => ride.state_and_length(),
+            Self::Shaped(ride) => (&ride.state, ride.length),
+            Self::Sampled(ride) => (&ride.state, ride.length),
+        };
+        let diagnostic = |error: prescriptions::Error| error.to_string();
+        prescriptions::check_intent_capacity(length as u64).map_err(diagnostic)?;
+        let evaluate = |lanes: Lanes<'_>| {
+            let intents = prescriptions::resolve_owned(length as usize, Lanes { ..lanes })
+                .map_err(diagnostic)?;
+            let solved = evaluate_ride(state, length, &intents)?;
+            Ok((solved, read(lanes)))
+        };
         match self {
-            Self::Legacy(ride) => ride.solve(),
-            Self::Shaped(ride) => solve_shaped_ride(ride),
-            Self::Sampled(ride) => solve_sampled_ride(ride),
+            Self::Legacy(ride) => ride
+                .read_prescriptions()?
+                .with_lanes(|_, lanes| evaluate(lanes)),
+            Self::Shaped(ride) => read_shaped_prescriptions(ride)?.with_lanes(evaluate),
+            Self::Sampled(ride) => with_sampled_lanes(ride, evaluate).map_err(diagnostic)?,
         }
     }
 }

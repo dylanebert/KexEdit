@@ -7,14 +7,18 @@ mod binding {
     use kexedit_authoring::open_saved_ride;
     use kexedit_trajectory_kernel::{
         motion::Evaluation,
+        observation::StationReader,
         path_execution::PublishedPath,
         policy::Lane,
+        prescriptions::{Lanes, Samples, Speed},
         publication::{Row, VERSION, Verdict},
     };
+    use serde::Serialize;
     use serde_json::{Value, json};
 
     struct Published {
         header: Vec<u8>,
+        lanes: Vec<u8>,
         solved: Evaluation,
     }
 
@@ -35,13 +39,111 @@ mod binding {
         }})
     }
 
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Values<'a> {
+        Hold {
+            value: f64,
+        },
+        Series {
+            values: &'a [f64],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            transition: Option<bool>,
+        },
+        Free {},
+    }
+
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Limit<'a> {
+        Scalar(f64),
+        PerTick(&'a [f64]),
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct LaneRegion<'a> {
+        start: usize,
+        end: usize,
+        quantity: &'static str,
+        #[serde(flatten)]
+        values: Values<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        acceleration_limit: Option<Limit<'a>>,
+    }
+
+    fn lane_values(samples: Samples<'_>, transition: Option<bool>) -> Values<'_> {
+        match samples {
+            Samples::Scalar(value) => Values::Hold { value },
+            Samples::PerTick(values) => Values::Series { values, transition },
+        }
+    }
+
+    fn encode_lanes(lanes: Lanes<'_>, version: u8) -> Vec<u8> {
+        // For legacy and shaped lanes, only interpolated regions have arrays.
+        // v6 arrays are authored samples, even when all values are equal.
+        let transition = (version != 6).then_some(true);
+        let [pitch, yaw, roll] = [lanes.pitch, lanes.yaw, lanes.roll].map(|regions| {
+            regions
+                .iter()
+                .map(|r| LaneRegion {
+                    start: r.start,
+                    end: r.end,
+                    quantity: r.prescription.0.label(),
+                    values: lane_values(r.prescription.1, transition),
+                    acceleration_limit: None,
+                })
+                .collect::<Vec<_>>()
+        });
+        let speed = lanes
+            .speed
+            .iter()
+            .map(|r| {
+                let (quantity, values, acceleration_limit) = match r.prescription {
+                    Speed::Free => ("free", Values::Free {}, None),
+                    Speed::Driven { target, accel } => (
+                        "speedMps",
+                        lane_values(target, transition),
+                        Some(match accel {
+                            Samples::Scalar(value) => Limit::Scalar(value),
+                            Samples::PerTick(values) => Limit::PerTick(values),
+                        }),
+                    ),
+                };
+                LaneRegion {
+                    start: r.start,
+                    end: r.end,
+                    quantity,
+                    values,
+                    acceleration_limit,
+                }
+            })
+            .collect::<Vec<_>>();
+        #[derive(Serialize)]
+        struct AuthoredLanes<'a> {
+            pitch: Vec<LaneRegion<'a>>,
+            yaw: Vec<LaneRegion<'a>>,
+            roll: Vec<LaneRegion<'a>>,
+            speed: Vec<LaneRegion<'a>>,
+        }
+        serde_json::to_vec(&AuthoredLanes {
+            pitch,
+            yaw,
+            roll,
+            speed,
+        })
+        .unwrap()
+    }
+
     fn publish(input: &[u8]) -> Result<Published, Vec<u16>> {
         let diagnostic = |message: &str| message.encode_utf16().collect::<Vec<_>>();
         let text =
             std::str::from_utf8(input).map_err(|_| diagnostic("ride text: expected UTF-8"))?;
         let saved = open_saved_ride(text)?;
         let version = saved.version() as u8;
-        let solved = saved.solve().map_err(|error| diagnostic(&error))?;
+        let (solved, lanes) = saved
+            .solve_with_lanes(|lanes| encode_lanes(lanes, version))
+            .map_err(|error| diagnostic(&error))?;
         let t = &solved.prefix.trajectory;
         let (reason, refusal) = match &t.verdict {
             Verdict::Complete => ("complete", None),
@@ -86,6 +188,7 @@ mod binding {
         });
         Ok(Published {
             header: serde_json::to_vec(&header).unwrap(),
+            lanes,
             solved,
         })
     }
@@ -123,7 +226,7 @@ mod binding {
     }
 
     /// Low word: byte address. High word: byte length. Zero means absent.
-    /// Streams: UTF-8 header, packed ticks, packed poses, UTF-16 diagnostic.
+    /// Streams: UTF-8 header, packed ticks, packed poses, UTF-16 diagnostic, UTF-8 lanes.
     #[unsafe(no_mangle)]
     unsafe extern "C" fn view_result_span(response: *const Response, stream: u32) -> u64 {
         // SAFETY: the caller supplies a live response handle.
@@ -135,8 +238,44 @@ mod binding {
                 span(&execution.raw_path().unwrap().poses)
             }),
             (Err(error), 3) => span(error),
+            (Ok(result), 4) => span(&result.lanes),
             _ => 0,
         }
+    }
+
+    /// Write five f64s per retained tick into the caller's buffer. A NaN speed
+    /// denotes no sample; a published speed is finite. Return a UTF-8 diagnostic
+    /// span on query error, or zero on success.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn view_observations(
+        response: *const Response,
+        offset: f64,
+        output: *mut [f64; 5],
+    ) -> u64 {
+        // SAFETY: the caller supplies a successful live response and space for
+        // one output row per retained tick. The byte allocation need not be aligned.
+        let result = unsafe { &*response }.as_ref().unwrap();
+        let t = &result.solved.prefix.trajectory;
+        let rows = result.ticks();
+        let reader = match StationReader::new(rows, &t.verdict, t.constants.g, t.rate, offset) {
+            Ok(reader) => reader,
+            Err(error) => return span(error.message().as_bytes()),
+        };
+        for tick in 0..rows.len() {
+            let row = reader
+                .read(tick as f64)
+                .map_or([0.0, 0.0, 0.0, 0.0, f64::NAN], |o| {
+                    [
+                        o.lateral,
+                        o.normal,
+                        o.longitudinal,
+                        o.roll_rad_per_second,
+                        o.speed_mps,
+                    ]
+                });
+            unsafe { output.add(tick).write_unaligned(row) };
+        }
+        0
     }
 
     #[unsafe(no_mangle)]

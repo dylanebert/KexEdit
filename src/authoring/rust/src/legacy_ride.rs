@@ -51,7 +51,7 @@ impl LegacyPrescriptions {
 }
 
 impl LegacyRide {
-    fn state_and_length(&self) -> (&RideState, f64) {
+    pub(crate) fn state_and_length(&self) -> (&RideState, f64) {
         match self {
             Self::V1(doc) => (&doc.state, doc.spans.last().unwrap().end),
             Self::V2(doc) => (&doc.state, doc.spans.last().unwrap().end),

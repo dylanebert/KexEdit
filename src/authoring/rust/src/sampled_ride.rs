@@ -86,7 +86,17 @@ pub fn resolve_sampled_ride(
     document: &SampledDocument,
 ) -> Result<Vec<Intent>, prescriptions::Error> {
     let length = document.length as u64;
-    prescriptions::check_intent_capacity(length)?;
+    with_sampled_lanes(document, |lanes| {
+        prescriptions::resolve_owned(length as usize, lanes)
+    })?
+}
+
+/// Borrow validated v6 samples in the normalized lane layout.
+pub(crate) fn with_sampled_lanes<T>(
+    document: &SampledDocument,
+    read: impl FnOnce(Lanes<'_>) -> T,
+) -> Result<T, prescriptions::Error> {
+    prescriptions::check_intent_capacity(document.length as u64)?;
     let [pitch, yaw, roll] = [Lane::Pitch, Lane::Yaw, Lane::Roll].map(|lane| {
         document.lanes[lane as usize]
             .iter()
@@ -119,15 +129,12 @@ pub fn resolve_sampled_ride(
             region(source, prescription)
         })
         .collect();
-    prescriptions::resolve_owned(
-        length as usize,
-        Lanes {
-            pitch: &pitch,
-            yaw: &yaw,
-            roll: &roll,
-            speed: &speed,
-        },
-    )
+    Ok(read(Lanes {
+        pitch: &pitch,
+        yaw: &yaw,
+        roll: &roll,
+        speed: &speed,
+    }))
 }
 
 /// Solve the resolved v6 ride through the same evaluator as v5.

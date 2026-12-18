@@ -138,6 +138,11 @@ impl ShapedRegions {
     pub fn resolve(&self) -> Result<Vec<Intent>, prescriptions::Error> {
         let length = self.speed.end;
         check_intent_capacity(length as u64)?;
+        self.with_lanes(|lanes| prescriptions::resolve_owned(length, lanes))
+    }
+
+    /// Borrow the normalized holds and transition samples used by resolution.
+    pub fn with_lanes<T>(&self, read: impl FnOnce(Lanes<'_>) -> T) -> T {
         let [pitch, yaw, roll] = self.angular().map(|(_, quantity, regions)| {
             regions
                 .iter()
@@ -165,15 +170,12 @@ impl ShapedRegions {
                 },
             },
         }];
-        prescriptions::resolve_owned(
-            length,
-            Lanes {
-                pitch: &pitch,
-                yaw: &yaw,
-                roll: &roll,
-                speed: &speed,
-            },
-        )
+        read(Lanes {
+            pitch: &pitch,
+            yaw: &yaw,
+            roll: &roll,
+            speed: &speed,
+        })
     }
 }
 

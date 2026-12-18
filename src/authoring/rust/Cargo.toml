@@ -7,11 +7,12 @@ publish = false
 [features]
 motion = ["dep:kexedit-trajectory-kernel"]
 cli = ["motion", "dep:libc", "serde_json/float_roundtrip"]
-view = ["motion", "serde_json/float_roundtrip"]
+view = ["motion", "dep:serde", "serde_json/float_roundtrip"]
 
 [dependencies]
 kexedit-trajectory-kernel = { path = "../../trajectory/kernel", features = ["motion"], optional = true }
 ryu-js = "1.0.4"
+serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", features = ["raw_value"] }
 
 [target.'cfg(unix)'.dependencies]
