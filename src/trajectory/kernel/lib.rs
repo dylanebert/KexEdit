@@ -11,6 +11,9 @@ pub mod spatial;
 mod spatial;
 
 #[cfg(feature = "policy-test")]
+mod spatial_oracle;
+
+#[cfg(feature = "policy-test")]
 pub mod execution;
 
 #[cfg(feature = "policy-test")]
