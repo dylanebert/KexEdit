@@ -7,7 +7,7 @@ from bpy.app.handlers import persistent
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Vector
 
-from .live import Watch
+from .live import Watch, reap_workers
 
 
 class Overlay:
@@ -53,15 +53,25 @@ def poll_watch():
         watch_status, result = update
         overlay = Overlay(result) if result is not None else None
         redraw(bpy.context)
+    if watch.closed:
+        schedule_reap()
+        return None
     return 0.01 if watch_status == 'Updating' else 0.1
+
+
+def schedule_reap():
+    if not bpy.app.timers.is_registered(reap_workers) and reap_workers() is not None:
+        bpy.app.timers.register(reap_workers, first_interval=0.1, persistent=True)
 
 
 def stop_watch():
     global watch, watch_status
     if watch is not None:
         watch.close()
-        bpy.app.timers.unregister(poll_watch)
+        if bpy.app.timers.is_registered(poll_watch):
+            bpy.app.timers.unregister(poll_watch)
         watch = watch_status = None
+        schedule_reap()
 
 
 def redraw(context):

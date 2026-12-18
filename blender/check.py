@@ -11,6 +11,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
+from unittest.mock import patch
 
 fixtures = Path(__file__).resolve().parents[1] / 'src/authoring'
 ride = fixtures / 'first-drop.kex'
@@ -44,9 +45,31 @@ def saved_ride(data=before):
         yield path
 
 
-def assert_reaped(proc):
-    assert not Path(f'/proc/{proc.pid}').exists(), 'Worker survived teardown or was not reaped'
-    assert proc.stdout.closed, 'Result pipe survived teardown'
+def assert_reaped(proc, reap):
+    def gone():
+        reap()
+        return not Path(f'/proc/{proc.pid}').exists()
+    wait_for(gone, 'Worker survived teardown or was not reaped')
+    assert proc.stdout.closed and proc.stdin.closed, 'Worker pipes survived teardown'
+
+
+def responsive(action, description):
+    start = monotonic()
+    result = action()
+    elapsed = monotonic() - start
+    assert elapsed < .5, f'{description} blocked for {elapsed:.3f}s'
+    return result
+
+
+@contextmanager
+def slow_ui_stat(path):
+    original = Path.stat
+    def slow(target, *args, **kwargs):
+        if target == path:
+            sleep(2)
+        return original(target, *args, **kwargs)
+    with patch.object(Path, 'stat', slow):
+        yield
 
 
 def points(lines, color):
@@ -60,15 +83,46 @@ def straight_geometry(lines):
 
 
 def gated_command(worker, gate, mode):
-    # Gate before the actual packaged solve, or simulate a solve that never returns.
-    code = '''import os, sys, time
+    code = '''import sys, time
 from pathlib import Path
-gate, mode, worker, *args = sys.argv[1:]
-Path(gate).touch()
-if mode == 'busy':
-    while True: pass
-while not Path(gate + '.release').exists(): time.sleep(.005)
-os.execv(sys.executable, [sys.executable, '-E', '-S', '-B', worker, *args])
+gate, mode, script, path = sys.argv[1:]
+sys.path.insert(0, str(Path(script).parent))
+import worker
+
+def pause():
+    Path(gate).touch()
+    while not Path(gate + '.release').exists(): time.sleep(.005)
+
+if mode == 'open':
+    open_file = worker.os.open
+    def raced_open(path, flags):
+        worker.os.open = open_file
+        pause()
+        fd = open_file(path, flags)
+        Path(gate + '.opened').touch()
+        while not Path(gate + '.restore').exists(): time.sleep(.005)
+        return fd
+    worker.os.open = raced_open
+elif mode in ('probe', 'validate'):
+    observe = worker.observe
+    count = 0
+    def slow_probe(path):
+        global count
+        count += 1
+        if count == (1 if mode == 'probe' else 2): pause()
+        return observe(path)
+    worker.observe = slow_probe
+else:
+    read = worker.RideReader.read
+    def gated_read(self, *args, **kwargs):
+        worker.RideReader.read = read
+        if mode == 'busy':
+            Path(gate).touch()
+            while True: pass
+        pause()
+        return read(self, *args, **kwargs)
+    worker.RideReader.read = gated_read
+worker.follow(Path(path))
 '''
     return sys.executable, '-E', '-S', '-B', '-c', code, gate, mode, worker
 
@@ -105,7 +159,7 @@ def peak_rss(pid):
 
 def plain(pkg):
     sys.path.insert(0, str(pkg))
-    from live import Watch, WORKER
+    from live import Watch, WORKER, reap_workers
 
     @contextmanager
     def following(path, command=None):
@@ -113,7 +167,26 @@ def plain(pkg):
         try:
             yield watch
         finally:
-            watch.close()
+            proc = watch.process
+            responsive(watch.close, 'Close')
+            if proc is not None:
+                assert_reaped(proc, reap_workers)
+
+    for mode in ('probe', 'validate'):
+        with saved_ride() as path:
+            gate = path.with_suffix('.gate')
+            with following(path, gated_command(WORKER, gate, mode)) as watch, slow_ui_stat(path):
+                responsive(watch.poll, 'Initial poll with slow ride stat')
+                def blocked():
+                    update = responsive(watch.poll, 'Poll with blocked filesystem worker')
+                    assert not update or update[1] is None, 'Published before post-transfer probe'
+                    return gate.exists()
+                wait_for(blocked, 'Worker did not reach the filesystem probe')
+                assert responsive(watch.poll, 'Poll during delayed probe') is None
+                if mode == 'validate':
+                    replace(path, straight_bytes)
+                    gate.with_suffix('.gate.release').touch()
+                    straight_geometry(arrives(watch, 'Live', 'complete at tick 100')[2])
 
     with saved_ride() as path, following(path) as watch:
         _, _, lines = arrives(watch, 'Live', 'complete at tick 650')
@@ -132,7 +205,7 @@ def plain(pkg):
         with path.open('wb') as file:
             file.write(before[:10])
             file.flush()
-            assert watch.poll() == ('Updating', None)
+            arrives(watch, 'Updating')
             def partial():
                 update = watch.poll()
                 if update:
@@ -149,7 +222,8 @@ def plain(pkg):
         replace(path, straight_bytes)
         straight_geometry(arrives(watch, 'Live', 'complete at tick 100')[2])
         for _ in range(5):
-            assert watch.poll() is None and watch.process is None, 'Unchanged file was solved again'
+            sleep(.05)
+            assert watch.poll() is None, 'Unchanged file was solved again'
         assert path.read_bytes() == straight_bytes
 
     for supersede in ('replace', 'drop'):
@@ -157,17 +231,16 @@ def plain(pkg):
             gate = path.with_suffix('.gate')
             with following(path, gated_command(WORKER, gate, 'gate')) as watch:
                 arrives(watch, 'Updating')
-                retired = watch.process
                 wait_for(gate.exists, 'Worker did not reach the solve gate')
                 if supersede == 'replace':
                     replace(path, straight_bytes)
                 else:
                     path.unlink()
-                arrives(watch, 'Updating' if supersede == 'replace' else 'File missing')
-                assert_reaped(retired)
+                gate.with_suffix('.gate.release').touch()
                 if supersede == 'replace':
-                    gate.with_suffix('.gate.release').touch()
                     arrives(watch, 'Live', 'complete at tick 100')
+                else:
+                    arrives(watch, 'File missing')
 
     with saved_ride() as original:
         alias = original.with_name('selected.kex')
@@ -175,20 +248,19 @@ def plain(pkg):
         other.write_bytes(straight_bytes)
         alias.symlink_to(original)
         gate = original.with_suffix('.gate')
-        with following(alias, gated_command(WORKER, gate, 'gate')) as watch:
+        with following(alias, gated_command(WORKER, gate, 'open')) as watch:
             arrives(watch, 'Updating')
-            retired = watch.process
             wait_for(gate.exists, 'Worker did not reach the open gate')
             alias.unlink()
             alias.symlink_to(other)
             gate.with_suffix('.gate.release').touch()
-            wait_for(lambda: retired.poll() is not None, 'Worker did not finish the raced open')
+            wait_for(gate.with_suffix('.gate.opened').exists, 'Worker did not finish the raced open')
             alias.unlink()
             alias.symlink_to(original)
-            # The parent sees the same revision before and after; only the open
-            # descriptor can reveal that the worker read a transient replacement.
+            # Both path probes see the same revision; only the open descriptor
+            # reveals the transient replacement.
+            gate.with_suffix('.gate.restore').touch()
             arrives(watch, 'Live', 'complete at tick 650')
-            assert_reaped(retired)
 
     long_ride = json.loads(before)
     long_ride.update(length=100_000, transitions=[])
@@ -211,15 +283,13 @@ def plain(pkg):
                 replace(path, straight_bytes)
                 arrives(watch, 'Live', 'complete at tick 100')
             elif supersede == 'after transfer':
-                receive = watch._receive
-                def receive_then_replace():
-                    candidate = receive()
-                    if candidate is not None:
-                        assert candidate[0] == 'Live' and candidate[1][1] == 'complete at tick 100000'
-                        watch._receive = receive
-                        replace(path, straight_bytes)
-                    return candidate
-                watch._receive = receive_then_replace
+                ack = watch._ack
+                def replace_then_ack():
+                    assert watch.candidate[0] == 'Live' and watch.candidate[1][1] == 'complete at tick 100000'
+                    watch._ack = ack
+                    replace(path, straight_bytes)
+                    ack()
+                watch._ack = replace_then_ack
                 arrives(watch, 'Live', 'complete at tick 100')
             else:
                 worker_rss = peak_rss(retired.pid)
@@ -230,7 +300,6 @@ def plain(pkg):
                 assert size > capacity and set(lines) == {CHORD, RIGHT, UP}
                 print(f'Large result: {size:,} bytes over {capacity:,}-byte pipe in {monotonic()-start:.2f}s; '
                       f'worker peak {worker_rss}, Python parent peak {parent_rss} → {peak_rss(os.getpid())}')
-            assert_reaped(retired)
 
 
 def blender(archive):
@@ -307,40 +376,63 @@ def blender(archive):
         assert bpy.ops.kexedit.clear_path() == {'FINISHED'} and addon.overlay is None
         assert scene_snapshot() == original, 'Opening, following or clearing the overlay changed the scene'
 
-    # Test every teardown with an actual indefinitely CPU-bound subprocess.
-    for end in ('clear', 'reopen', 'load', 'disable'):
-        with saved_ride() as path:
+    def teardown(mode, end):
+        with saved_ride() as path, slow_ui_stat(path):
             gate = path.with_suffix('.gate')
             factory = addon.Watch
             addon.Watch = lambda target: factory(target, gated_command(
-                Path(addon.__file__).with_name('worker.py'), gate, 'busy'))
+                Path(addon.__file__).with_name('worker.py'), gate, mode))
             try:
                 retired = open_watch(path)
             finally:
                 addon.Watch = factory
-            addon.poll_watch()
+            responsive(addon.poll_watch, 'Blender timer')
             proc = retired.process
-            wait_for(gate.exists, 'Worker did not enter its CPU-bound solve')
-            if end == 'clear':
-                assert bpy.ops.kexedit.clear_path() == {'FINISHED'}
-            elif end == 'reopen':
-                active = open_watch(straight)
-                assert active is not retired
+            wait_for(gate.exists, f'Worker did not enter {mode}')
+            responsive(addon.poll_watch, f'Blender timer during {mode}')
+            if end == 'load':
+                blend = str(path.with_suffix('.blend'))
+                assert bpy.ops.wm.save_as_mainfile(filepath=blend, copy=True) == {'FINISHED'}
+
+            def cancel():
+                if end == 'clear':
+                    assert bpy.ops.kexedit.clear_path() == {'FINISHED'}
+                elif end == 'reopen':
+                    assert open_watch(straight) is not retired
+                elif end == 'load':
+                    assert bpy.ops.wm.open_mainfile(filepath=blend) == {'FINISHED'}
+                    assert module in bpy.context.preferences.addons, 'Load bypassed load_pre'
+                else:
+                    assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
+
+            if mode == 'probe':
+                # Model a kill that cannot complete until filesystem I/O returns.
+                # The real subprocess stays alive throughout the Blender operation.
+                try:
+                    with patch.object(proc, 'kill') as kill, patch.object(proc, 'wait', side_effect=AssertionError('UI waited for worker')):
+                        responsive(cancel, end)
+                        kill.assert_called_once_with()
+                        assert proc.poll() is None and proc.stdout.closed and proc.stdin.closed
+                        assert bpy.app.timers.is_registered(addon.reap_workers)
+                finally:
+                    proc.kill()
+            else:
+                responsive(cancel, end)
+            if end == 'reopen':
                 status('Live')
                 straight_geometry(addon.overlay.lines)
                 assert bpy.ops.kexedit.clear_path() == {'FINISHED'}
-            elif end == 'load':
-                blend = str(path.with_suffix('.blend'))
-                assert bpy.ops.wm.save_as_mainfile(filepath=blend, copy=True) == {'FINISHED'}
-                assert bpy.ops.wm.open_mainfile(filepath=blend) == {'FINISHED'}
-                assert module in bpy.context.preferences.addons, 'Load did not exercise load_pre with the add-on enabled'
-            else:
-                assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
-            assert_reaped(proc)
+            assert_reaped(proc, addon.reap_workers)
             assert retired.poll() is None, 'Retired watch can publish or restart'
             assert addon.watch is None and addon.overlay is None
             assert not bpy.app.timers.is_registered(addon.poll_watch)
             assert path.read_bytes() == before
+
+    for mode in ('busy', 'probe'):
+        for end in ('clear', 'reopen', 'load', 'disable'):
+            if module not in bpy.context.preferences.addons:
+                assert bpy.ops.preferences.addon_enable(module=module) == {'FINISHED'}
+            teardown(mode, end)
 
 
 if 'bpy' in sys.modules:

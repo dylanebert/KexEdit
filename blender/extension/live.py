@@ -1,123 +1,106 @@
-"""Follow one saved file without solving or waiting for pipe data on the UI thread."""
+"""Consume a file follower over nonblocking pipes; never touch the ride here."""
 import json
 import os
 from pathlib import Path
-import stat
 import subprocess
 import sys
 
 
 WORKER = Path(__file__).with_name('worker.py')
+_retired = []
 
 
-RETRY = 75
-
-
-def file_revision(info):
-    if not stat.S_ISREG(info.st_mode):
-        raise ValueError('Not a regular file')
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+def reap_workers():
+    """Try waitpid without blocking, even after load or add-on disable."""
+    _retired[:] = [process for process in _retired if process.poll() is None]
+    return 0.1 if _retired else None
 
 
 class Watch:
     def __init__(self, target, command=None):
         self.target = Path(target)
-        # Official Blender uses its bundled interpreter here; distro Blender uses
-        # its own Python runtime dependency. Never look up python on PATH.
+        # Official Blender supplies its bundled Python; distro Blender uses its
+        # own runtime dependency. Never look up python on PATH.
         self.command = command if command is not None else (sys.executable, '-E', '-S', '-B', WORKER)
-        self.current = None
         self.process = None
         self.pending = bytearray()
-        self.closed = False
+        self.header = None
+        self.candidate = None
+        self.started = self.closed = False
 
     def poll(self):
         if self.closed:
             return None
         try:
-            observed = file_revision(self.target.stat())
-        except (OSError, ValueError) as error:
-            observed = 'File missing' if isinstance(error, FileNotFoundError) else str(error)
-        if observed != self.current:
-            self._retire()
-            self.current = observed
-            if isinstance(observed, str):
-                return observed, None
-            try:
+            if not self.started:
+                self.started = True
                 if not self.command[0]:
                     raise OSError('Blender Python interpreter unavailable')
-                self.process = subprocess.Popen([*self.command, self.target, json.dumps(observed)],
-                                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, bufsize=0)
-                os.set_blocking(self.process.stdout.fileno(), False)
-            except OSError as error:
-                self._retire()
-                return str(error), None
-            return 'Updating', None
-        if self.process is None:
-            return None
-        try:
-            update = self._receive()
+                self.process = subprocess.Popen([*self.command, self.target], stdin=subprocess.PIPE,
+                                                stdout=subprocess.PIPE, bufsize=0)
+                for pipe in (self.process.stdin, self.process.stdout):
+                    os.set_blocking(pipe.fileno(), False)
+            if self.process is not None:
+                return self._receive()
         except (OSError, ValueError) as error:
-            update = str(error), None
-        if update is None:
-            return None
-        self._retire()
-        if update == ('Updating', None):
-            # The worker opened a different revision, or it changed during read.
-            self.current = None
-            return update
-        # Recheck after the entire transfer, not just before draining it. The
-        # producer cannot authorize publication: it may have been backpressured.
-        try:
-            if file_revision(self.target.stat()) == observed:
-                return update
-        except (OSError, ValueError):
-            pass
-        self.current = None
-        return None
+            self.close()
+            return str(error), None
 
     def _receive(self):
         budget = 256 * 1024
-        while budget:
+        while True:
+            if self.header is None and (end := self.pending.find(b'\n')) != -1:
+                kind, status, sizes = json.loads(self.pending[:end])
+                if any(size <= 0 or size % 24 for _, size in sizes):
+                    raise ValueError('Invalid ride worker geometry')
+                self.header = kind, status, sizes, sum(size for _, size in sizes)
+                del self.pending[:end + 1]
+            if self.header is not None and len(self.pending) >= self.header[3]:
+                return self._message()
+            if not budget:
+                return None
             try:
                 chunk = os.read(self.process.stdout.fileno(), min(budget, 64 * 1024))
             except BlockingIOError:
                 return None
             if not chunk:
-                code = self.process.poll()
-                if code is None:
-                    return None
-                if code == RETRY:
-                    return 'Updating', None
-                if code != 0:
-                    return f'Ride worker exited ({code})', None
-                return self._decode()
+                raise ValueError('Ride worker disconnected')
             budget -= len(chunk)
             self.pending.extend(chunk)
-        return None
 
-    def _decode(self):
-        end = self.pending.index(b'\n')
-        ready, status, sizes = json.loads(self.pending[:end])
-        offset = end + 1
-        data = memoryview(self.pending).toreadonly()
-        lines = {}
-        for rgb, size in sizes:
-            if size <= 0 or size % 24 or offset + size > len(data):
-                raise ValueError('Invalid ride worker geometry')
-            lines[rgb] = data[offset:offset + size]
-            offset += size
-        if offset != len(data):
-            raise ValueError('Unexpected ride worker output')
-        return ('Live', (self.target.name, status, lines)) if ready else (status, None)
+    def _message(self):
+        kind, status, sizes, length = self.header
+        self.header = None
+        payload = memoryview(self.pending).toreadonly()
+        self.pending = self.pending[length:]
+        if kind == 'status':
+            self.candidate = None
+            return status, None
+        if kind == 'publish' and self.candidate is not None:
+            update, self.candidate = self.candidate, None
+            return update
+        if kind in ('candidate', 'error') and self.candidate is None:
+            lines = {}
+            offset = 0
+            for rgb, size in sizes:
+                lines[rgb] = payload[offset:offset + size]
+                offset += size
+            self.candidate = ('Live', (self.target.name, status, lines)) if kind == 'candidate' else (status, None)
+            self._ack()
+            return None
+        raise ValueError('Unexpected ride worker message')
 
-    def _retire(self):
-        if self.process is not None:
-            self.process.kill()
-            self.process.wait()
-            self.process.stdout.close()
-            self.process = None
-        self.pending = bytearray()
+    def _ack(self):
+        # Only one result can be outstanding, so the one byte cannot fill stdin.
+        os.write(self.process.stdin.fileno(), b'\0')
 
     def close(self):
         self.closed = True
-        self._retire()
+        if self.process is not None:
+            self.process.kill()
+            self.process.stdin.close()
+            self.process.stdout.close()
+            _retired.append(self.process)
+            self.process = None
+        self.pending = bytearray()
+        self.header = self.candidate = None
