@@ -266,6 +266,31 @@ def plain(pkg):
     long_ride.update(length=100_000, transitions=[])
     long_ride['initialLanes']['pitch']['value'] = 1
     large = json.dumps(long_ride).encode()
+    # Stage and ACK the old candidate, but leave its validated publish queued.
+    # A later poll must see the invalidation before it can show any geometry,
+    # even when the replacement is large enough to fill the result pipe.
+    for document, verdict in ((straight_bytes, 'complete at tick 100'),
+                              (large, 'complete at tick 100000')):
+        with saved_ride() as path, following(path) as watch:
+            arrives(watch, 'Updating')
+            proc = watch.process
+            def acknowledged():
+                assert watch.poll() is None, 'Old result published before gate'
+                return watch.candidate is not None
+            wait_for(acknowledged, 'Old candidate was not staged')
+            wait_for(lambda: unread_bytes(proc) > 0, 'Validated publish was not queued')
+            publish_bytes = unread_bytes(proc)
+            replace(path, document)
+            capacity = fcntl.fcntl(proc.stdout.fileno(), fcntl.F_GETPIPE_SZ)
+            # A short control frame can leave a partially occupied pipe page
+            # alongside full pages of geometry.
+            queued = publish_bytes + 1
+            if document is large:
+                queued = max(queued, capacity - os.sysconf('SC_PAGESIZE'))
+            wait_for(lambda: unread_bytes(proc) >= queued,
+                     'Newer invalidation did not queue behind publish')
+            arrives(watch, 'Live', verdict)
+
     for supersede in ('replace', 'drop', 'mid-transfer', 'after transfer', 'none'):
         with saved_ride(large) as path, following(path) as watch:
             arrives(watch, 'Updating')

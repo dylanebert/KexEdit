@@ -26,6 +26,7 @@ class Watch:
         self.pending = bytearray()
         self.header = None
         self.candidate = None
+        self.update = None
         self.started = self.closed = False
 
     def poll(self):
@@ -56,17 +57,32 @@ class Watch:
                 self.header = kind, status, sizes, sum(size for _, size in sizes)
                 del self.pending[:end + 1]
             if self.header is not None and len(self.pending) >= self.header[3]:
-                return self._message()
+                update = self._message()
+                if update is None:
+                    # A complete candidate is staged. The worker cannot send
+                    # anything more until this ACK, so the queue is settled.
+                    self._ack()
+                    return self._take_update()
+                self.update = update
+                continue
             if not budget:
-                return None
+                # There may still be an invalidation behind a publish marker.
+                # If we're already inside geometry, its status has been read
+                # and there can be no more messages until that result is ACKed.
+                return self._take_update() if self.header is not None else None
             try:
                 chunk = os.read(self.process.stdout.fileno(), min(budget, 64 * 1024))
             except BlockingIOError:
-                return None
+                # Don't expose an update while a following header is partial.
+                return self._take_update() if not self.pending or self.header is not None else None
             if not chunk:
                 raise ValueError('Ride worker disconnected')
             budget -= len(chunk)
             self.pending.extend(chunk)
+
+    def _take_update(self):
+        update, self.update = self.update, None
+        return update
 
     def _message(self):
         kind, status, sizes, length = self.header
@@ -86,7 +102,6 @@ class Watch:
                 lines[rgb] = payload[offset:offset + size]
                 offset += size
             self.candidate = ('Live', (self.target.name, status, lines)) if kind == 'candidate' else (status, None)
-            self._ack()
             return None
         raise ValueError('Unexpected ride worker message')
 
@@ -103,4 +118,4 @@ class Watch:
             _retired.append(self.process)
             self.process = None
         self.pending = bytearray()
-        self.header = self.candidate = None
+        self.header = self.candidate = self.update = None
