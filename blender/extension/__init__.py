@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import blf
 import bpy
 import gpu
 from bpy.app.handlers import persistent
@@ -206,6 +207,47 @@ class KEXEDIT_OT_frame(bpy.types.Operator):
         return {'FINISHED'} if fit(context.area, view, overlay.bounds) else {'CANCELLED'}
 
 
+def diagnostic_rows(text, width, measure):
+    # Keep sidebar height and work bounded, even for long unbroken values.
+    rows = []
+    rest = text[:1024]
+    for _ in range(5):
+        rest = rest.lstrip()
+        if not rest:
+            break
+        line, newline, tail = rest.partition('\n')
+        end = min(256, len(line))
+        if measure(line[:end]) > width:
+            low, high = 1, end
+            while low < high:
+                middle = (low + high + 1) // 2
+                if measure(line[:middle]) <= width:
+                    low = middle
+                else:
+                    high = middle - 1
+            end = low
+        if end < len(line):
+            split = line.rfind(' ', 0, end + 1)
+            end = split if split > 0 else end
+            rows.append(line[:end])
+            rest = line[end:] + newline + tail
+        else:
+            rows.append(line)
+            rest = tail
+    return rows, bool(rest.strip() or len(text) > 1024)
+
+
+class KEXEDIT_OT_copy_diagnostic(bpy.types.Operator):
+    bl_idname = 'kexedit.copy_path_diagnostic'
+    bl_label = 'Copy Full Diagnostic'
+
+    def execute(self, context):
+        if not watch or overlay or watch_status in (None, 'Updating'):
+            return {'CANCELLED'}
+        context.window_manager.clipboard = watch_status
+        return {'FINISHED'}
+
+
 class KEXEDIT_PT_path(bpy.types.Panel):
     bl_label = 'KexEdit Path'
     bl_space_type = 'VIEW_3D'
@@ -216,22 +258,38 @@ class KEXEDIT_PT_path(bpy.types.Panel):
         layout = self.layout
         layout.operator('kexedit.open_path', icon='FILE_FOLDER')
         if watch:
-            layout.label(text=watch.target.name)
-            if not overlay:
-                layout.label(text=watch_status)
+            layout.label(text=f"{'Selected' if watch.closed else 'Watching'}: {watch.target.name}")
         if overlay:
-            layout.label(text='Read-only overlay', icon='HIDE_OFF')
-            layout.label(text=overlay.status)
-            layout.label(text='Red: right     Green: up')
-            if not context.space_data.overlay.show_overlays:
+            shown = context.space_data.overlay.show_overlays
+            if not overlay.lines:
+                layout.label(text='No solved path')
+            elif shown:
+                layout.label(text='Displayed path (read-only)')
+            else:
                 layout.label(text='Viewport overlays hidden', icon='INFO')
+            layout.label(text=overlay.status)
+            if overlay.lines and shown:
+                layout.label(text='Red: right     Green: up')
+        elif watch and watch_status == 'Updating':
+            layout.label(text='Updating path…')
+        elif watch:
+            layout.label(text='Path unavailable', icon='ERROR')
+            scale = context.preferences.system.ui_scale
+            blf.size(0, 13 * scale)
+            width = max(1, context.region.width - 68 * scale)
+            rows, more = diagnostic_rows(watch_status, width, lambda text: blf.dimensions(0, text)[0])
+            for row in rows:
+                layout.label(text=row)
+            if more:
+                layout.operator('kexedit.copy_path_diagnostic', icon='COPYDOWN')
+            layout.label(text='Open the file again.' if watch.closed else 'Save a corrected file to retry.')
         if overlay or watch:
             row = layout.row(align=True)
             row.operator('kexedit.frame_path', text='Fit Path')
             row.operator('kexedit.clear_path', text='Clear')
 
 
-classes = (KEXEDIT_OT_open, KEXEDIT_OT_clear, KEXEDIT_OT_frame, KEXEDIT_PT_path)
+classes = (KEXEDIT_OT_open, KEXEDIT_OT_clear, KEXEDIT_OT_frame, KEXEDIT_OT_copy_diagnostic, KEXEDIT_PT_path)
 
 
 def register():

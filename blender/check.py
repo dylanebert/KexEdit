@@ -342,6 +342,10 @@ def blender(archive):
     module = 'bl_ext.user_default.kexedit_path'
     assert module in bpy.context.preferences.addons
     addon = importlib.import_module(module)
+    rows, more = addon.diagnostic_rows(BAD_REVISION, 24, len)
+    assert not more and ' '.join(rows) == BAD_REVISION and all(len(row) <= 24 for row in rows)
+    rows, more = addon.diagnostic_rows('W' * 2000, 24, len)
+    assert more and len(rows) == 5 and all(len(row) == 24 for row in rows)
     assert Path(addon.__file__).resolve().is_relative_to(Path(os.environ['BLENDER_USER_RESOURCES']).resolve())
     # Blender has already resolved its own interpreter. The extension must not
     # discover a solver or an interpreter via PATH or load Python site packages.
