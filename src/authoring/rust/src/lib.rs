@@ -1,5 +1,7 @@
 mod edit;
 mod envelope;
+#[cfg(feature = "ffi")]
+mod ffi;
 mod json;
 mod lane_document;
 mod legacy_document;

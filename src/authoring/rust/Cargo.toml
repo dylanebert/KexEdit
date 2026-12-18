@@ -6,6 +6,7 @@ publish = false
 
 [features]
 motion = ["dep:kexedit-trajectory-kernel"]
+ffi = ["motion", "serde_json/float_roundtrip"]
 cli = ["motion", "dep:libc", "serde_json/float_roundtrip"]
 view = ["motion", "dep:serde", "serde_json/float_roundtrip"]
 
