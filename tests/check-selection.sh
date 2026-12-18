@@ -55,10 +55,14 @@ expect 'benchmark kernel focus browser-smoke' "$benchmark" "$rename"
 git rm -q src/authoring/rust/src/lib.rs
 deletion=$(commit)
 expect 'authoring-rust' "$rename" "$deletion"
+put oracle/rust-core/capture-v6-motion.ts
+put oracle/rust-core/v6-motion-reference.jsonl
+saved=$(commit)
+expect 'authoring-rust' "$deletion" "$saved"
 put src/trajectory/kernel/execution.rs
 put oracle/rust-core/execution-targets.check.ts
 native=$(commit)
-expect 'kernel focus' "$deletion" "$native"
+expect 'kernel focus' "$saved" "$native"
 put src/trajectory/observe.test.ts
 test=$(commit)
 expect 'focus' "$native" "$test"
@@ -112,11 +116,12 @@ if grep -Eq 'authoring/rust/Cargo|/edit-targets\.check\.ts|bun check|typecheck|=
     exit 1
 fi
 for route in "$(bash "$runner" plan "$rename" "$deletion")" \
-    "$(bash "$runner" plan "$deletion" "$native")" "$(bash "$runner" plan)"; do
+    "$(bash "$runner" plan "$deletion" "$saved")" \
+    "$(bash "$runner" plan "$saved" "$native")" "$(bash "$runner" plan)"; do
     commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
     count=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "./oracle/rust-core/v5-motion.check.ts") n++ } END { print n+0 }' <<< "$commands")
     if [[ $count != 1 ]]; then
-        printf 'Expected one integrated v5 check for [%s], got %s\n' "$route" "$count" >&2
+        printf 'Expected one shared saved-ride check for [%s], got %s\n' "$route" "$count" >&2
         exit 1
     fi
 done

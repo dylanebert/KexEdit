@@ -1,5 +1,6 @@
 //! Resolve normalized prescription regions before evaluating any motion policy.
 
+use super::motion::MAX_AUTHORED_TICKS;
 use super::policy::{Energy, Intent, Shape};
 use core::fmt;
 
@@ -10,7 +11,7 @@ pub enum Samples<'a> {
 }
 
 impl Samples<'_> {
-    fn at(self, offset: usize) -> f64 {
+    pub fn at(self, offset: usize) -> f64 {
         match self {
             Self::Scalar(value) => value,
             Self::PerTick(values) => values[offset],
@@ -113,6 +114,34 @@ fn at<'a, T>(
         .first()
         .filter(|region| (region.start..region.end).contains(&tick))
         .ok_or(Error::Missing { tick, lane })
+}
+
+/// Reject non-fitting authored lengths before allocating or narrowing tick indices.
+pub fn check_intent_capacity(length: u64) -> Result<(), Error> {
+    if length > MAX_AUTHORED_TICKS as u64 {
+        return Err(Error::IntentCapacity { length });
+    }
+    Ok(())
+}
+
+/// Allocate a bounded intent buffer and resolve the normalized lanes into it.
+pub fn resolve_owned(length: usize, lanes: Lanes<'_>) -> Result<Vec<Intent>, Error> {
+    check_intent_capacity(length as u64)?;
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(length)
+        .map_err(|_| Error::IntentCapacity {
+            length: length as u64,
+        })?;
+    output.resize(
+        length,
+        Intent {
+            shape: Shape::Rates([0.0; 3]),
+            energy: Energy::Free,
+        },
+    );
+    resolve(lanes, &mut output)?;
+    Ok(output)
 }
 
 /// Resolve ticks `0..output.len()` in lane order. Regions are in authored order;

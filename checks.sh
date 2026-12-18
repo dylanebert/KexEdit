@@ -14,8 +14,8 @@ select_checks() {
             benchmarks/rust-core/reference.ts|benchmarks/rust-core/baseline.jsonl) benchmark=benchmark ;;
             tests/preload.ts) kernel=kernel; authoring=authoring-rust; application=application; gpu=gpu ;;
             src/authoring/preload.ts) printf '%s\n' "$all"; return ;;
-            src/authoring/rust/*|oracle/rust-core/capture-v5-motion.ts|oracle/rust-core/v5-motion.check.ts|\
-            oracle/rust-core/v5-motion-reference.jsonl) authoring=authoring-rust ;;
+            src/authoring/rust/*|oracle/rust-core/capture-v[56]-motion.ts|oracle/rust-core/v5-motion.check.ts|\
+            oracle/rust-core/v[56]-motion-reference.jsonl) authoring=authoring-rust ;;
             src/trajectory/kernel/*|src/authoring/*.rs|tests/driven-policy/*|tests/resolved-march/*|\
             oracle/rust-core/execution*|oracle/rust-core/check-execution-*|\
             oracle/rust-core/*spatial-*) kernel=kernel; focus=focus ;;

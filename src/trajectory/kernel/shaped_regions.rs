@@ -1,21 +1,14 @@
 //! Build v5 regions from decoded built-in transitions. No document or motion I/O.
 
 use super::motion::MAX_AUTHORED_TICKS;
-use super::policy::{Energy, Intent, Shape as MotionShape};
+use super::policy::{Energy, Intent};
+pub use super::prescriptions::check_intent_capacity;
 use super::prescriptions::{self, Lanes, Quantity, Region, Samples, Speed};
 use super::shapes::{Shape, ShapeError, ShapeParams};
 use core::fmt;
 
 // A fitting ride may have transitions on all three angular lanes on every tick.
 const MAX_SAMPLES: usize = 3 * MAX_AUTHORED_TICKS;
-
-/// Reject non-fitting authored lengths before allocating or narrowing tick indices.
-pub fn check_intent_capacity(length: u64) -> Result<(), prescriptions::Error> {
-    if length > MAX_AUTHORED_TICKS as u64 {
-        return Err(prescriptions::Error::IntentCapacity { length });
-    }
-    Ok(())
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lane {
@@ -172,29 +165,15 @@ impl ShapedRegions {
                 },
             },
         }];
-        let mut output = Vec::new();
-        output
-            .try_reserve_exact(length)
-            .map_err(|_| prescriptions::Error::IntentCapacity {
-                length: length as u64,
-            })?;
-        output.resize(
+        prescriptions::resolve_owned(
             length,
-            Intent {
-                shape: MotionShape::Rates([0.0; 3]),
-                energy: Energy::Free,
-            },
-        );
-        prescriptions::resolve(
             Lanes {
                 pitch: &pitch,
                 yaw: &yaw,
                 roll: &roll,
                 speed: &speed,
             },
-            &mut output,
-        )?;
-        Ok(output)
+        )
     }
 }
 
