@@ -12,5 +12,9 @@ kexedit-trajectory-kernel = { path = "../../trajectory/kernel", features = ["mot
 ryu-js = "1.0.4"
 serde_json = { version = "1", features = ["raw_value"] }
 
+[[example]]
+name = "saved_ride_release"
+required-features = ["motion"]
+
 [dev-dependencies]
 serde_json = { version = "1", features = ["float_roundtrip"] }

@@ -1,10 +1,12 @@
 #![cfg(feature = "motion")]
 
 use kexedit_authoring::{
-    LaneDocument, SavedRide, Value, apply_lane_batch, open_saved_ride, read_edit_ops,
-    read_shaped_prescriptions, solve_shaped_ride,
+    FileRevision, LaneDocument, SavedRide, Value, apply_lane_batch, open_saved_ride, read_edit_ops,
+    read_shaped_prescriptions, save_lane_document, serialize_edit_inverse, solve_shaped_ride,
 };
-use kexedit_trajectory_kernel::{policy::Energy, shaped_regions::AngularSamples};
+use kexedit_trajectory_kernel::{
+    policy::Energy, publication::Verdict, shaped_regions::AngularSamples,
+};
 use serde_json::{Value as Json, json};
 
 #[path = "support/motion.rs"]
@@ -27,24 +29,79 @@ fn shaped(text: &str) -> LaneDocument {
     document
 }
 
-fn compare(name: &str) {
-    let p = pin(name);
-    let document = shaped(p["text"].as_str().unwrap());
-    let document = if p["edit"].is_null() {
-        document
+fn apply(document: &LaneDocument, text: &str) -> (LaneDocument, String) {
+    let ops = read_edit_ops(text).unwrap();
+    let Value::Array(components) = ops.get(ops.root()) else {
+        unreachable!()
+    };
+    let (document, inverse) = apply_lane_batch(document, &ops, components).unwrap();
+    (document, serialize_edit_inverse(&inverse))
+}
+
+pub(crate) fn compare(case: &str) {
+    let p = pin(case);
+    let name = format!("v5 {case}");
+    let name = name.as_str();
+    let raw = p["text"].as_str().unwrap();
+    let original = shaped(raw);
+    let (document, inverse) = if p["edit"].is_null() {
+        (original, None)
     } else {
-        let ops = read_edit_ops(&p["edit"].to_string()).unwrap();
-        let Value::Array(components) = ops.get(ops.root()) else {
-            unreachable!()
-        };
-        apply_lane_batch(&document, &ops, components).unwrap().0
+        let (document, inverse) = apply(&original, &p["edit"].to_string());
+        (document, Some((original, inverse)))
     };
     let ride = SavedRide::Shaped(document);
     let result = ride.solve().unwrap();
-    compare_evaluation(name, &p, &result);
+    compare_evaluation(name, 5, &p, &result);
     let SavedRide::Shaped(document) = ride else {
         unreachable!()
     };
+
+    if let Some((original, inverse)) = inverse {
+        let pin = motion::release_pin(5, case);
+        let canonical = |doc: &LaneDocument| save_lane_document(doc, FileRevision::Stamped);
+        assert_eq!(
+            canonical(&original),
+            pin["before"],
+            "{name} original canonical bytes"
+        );
+        assert_eq!(
+            canonical(&document),
+            pin["after"],
+            "{name} edited canonical bytes"
+        );
+        assert_eq!(inverse, pin["inverse"], "{name} inverse bytes");
+        let before = SavedRide::Shaped(original).solve().unwrap();
+        let (restored, _) = apply(&document, &inverse);
+        assert_eq!(
+            canonical(&restored),
+            pin["before"],
+            "{name} restored canonical bytes"
+        );
+        let restored = SavedRide::Shaped(restored).solve().unwrap();
+        for (stage, solved) in [("original", &before), ("restored", &restored)] {
+            assert!(
+                matches!(solved.prefix.trajectory.verdict, Verdict::Complete),
+                "{name} {stage} verdict"
+            );
+            assert_eq!(
+                solved.prefix.trajectory.end_tick(),
+                solved.prefix.length,
+                "{name} {stage} end tick"
+            );
+        }
+        let before = motion::streams(&before);
+        assert_ne!(
+            before.0,
+            motion::streams(&result).0,
+            "{name} edit did not change motion"
+        );
+        assert_eq!(
+            motion::streams(&restored),
+            before,
+            "{name} restored motion bytes"
+        );
+    }
 
     // Read prescriptions independently after evaluation, including the refused tail.
     let lanes = read_shaped_prescriptions(&document).unwrap();
@@ -110,8 +167,8 @@ fn refused() {
     compare("refused");
 }
 
-#[test]
-fn expansion_is_separate_from_opening() {
+#[cfg_attr(test, test)]
+pub(crate) fn expansion_is_separate_from_opening() {
     let raw = pin("driven");
     let mut raw: Json = serde_json::from_str(raw["text"].as_str().unwrap()).unwrap();
     raw["length"] = json!(9_007_199_254_740_991u64);

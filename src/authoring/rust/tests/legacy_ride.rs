@@ -73,8 +73,12 @@ fn compare_samples(name: &str, length: usize, lanes: Lanes<'_>, p: &Json) {
 }
 
 fn compare(p: &Json) {
-    let name = p["name"].as_str().unwrap();
-    let opened = open_saved_ride(p["text"].as_str().unwrap());
+    let raw = p["text"].as_str().unwrap();
+    // Fixture label only: some invalid inputs cannot be decoded as JSON numbers.
+    let version = raw.split_once("\"version\":").unwrap().1.as_bytes()[0] - b'0';
+    let name = format!("v{version} {}", p["name"].as_str().unwrap());
+    let name = name.as_str();
+    let opened = open_saved_ride(raw);
     if let Some(expected) = p["openError"].as_str() {
         assert_eq!(
             String::from_utf16(&opened.unwrap_err()).unwrap(),
@@ -108,6 +112,7 @@ fn compare(p: &Json) {
     } else {
         motion::compare_evaluation(
             name,
+            u64::from(version),
             p,
             &solved.unwrap_or_else(|error| panic!("{name}: {error}")),
         );
@@ -115,20 +120,20 @@ fn compare(p: &Json) {
     sample();
 }
 
-#[test]
-fn handoffs() {
+#[cfg_attr(test, test)]
+pub(crate) fn handoffs() {
     compare(&fixtures().find(|p| p["name"] == "v4-handoffs").unwrap());
 }
 
-#[test]
-fn pinned_legacy_rides() {
+#[cfg_attr(test, test)]
+pub(crate) fn pinned_legacy_rides() {
     for p in fixtures().filter(|p| p["name"] != "v4-handoffs") {
         compare(&p);
     }
 }
 
-#[test]
-fn opening_does_not_expand() {
+#[cfg_attr(test, test)]
+pub(crate) fn opening_does_not_expand() {
     let max = 9_007_199_254_740_991u64;
     for (name, span) in [
         ("endpoint", "spans"),

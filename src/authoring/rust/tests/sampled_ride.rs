@@ -71,36 +71,48 @@ fn resolved(name: &str, doc: &SampledDocument, p: &Json) {
     motion::compare_intents(name, &resolve_sampled_ride(doc).unwrap(), &p["intents"]);
 }
 
-#[test]
-fn seams() {
+#[cfg_attr(test, test)]
+pub(crate) fn seams() {
     let p = pin("seams");
     let doc = open(&p);
-    samples("seams", &doc, &p);
-    resolved("seams", &doc, &p);
-    motion::compare_evaluation("seams", &p, &SavedRide::Sampled(doc).solve().unwrap());
+    samples("v6 seams", &doc, &p);
+    resolved("v6 seams", &doc, &p);
+    motion::compare_evaluation("v6 seams", 6, &p, &SavedRide::Sampled(doc).solve().unwrap());
 }
 
-#[test]
-fn incompatible() {
+#[cfg_attr(test, test)]
+pub(crate) fn incompatible() {
     let p = pin("incompatible");
     let doc = open(&p);
     let error = p["resolutionError"].as_str().unwrap();
-    assert_eq!(resolve_sampled_ride(&doc).err().unwrap().to_string(), error);
-    assert_eq!(solve_sampled_ride(&doc).err().unwrap(), error);
-    samples("incompatible", &doc, &p);
+    assert_eq!(
+        resolve_sampled_ride(&doc).err().unwrap().to_string(),
+        error,
+        "v6 incompatible resolution"
+    );
+    let ride = SavedRide::Sampled(doc);
+    assert_eq!(ride.solve().err().unwrap(), error, "v6 incompatible solve");
+    let SavedRide::Sampled(doc) = ride else {
+        unreachable!()
+    };
+    samples("v6 incompatible", &doc, &p);
 }
 
-#[test]
-fn refused() {
+#[cfg_attr(test, test)]
+pub(crate) fn refused() {
     let p = pin("refused");
     let doc = open(&p);
-    resolved("refused", &doc, &p);
-    motion::compare_evaluation("refused", &p, &solve_sampled_ride(&doc).unwrap());
-    samples("refused", &doc, &p);
+    resolved("v6 refused", &doc, &p);
+    let ride = SavedRide::Sampled(doc);
+    motion::compare_evaluation("v6 refused", 6, &p, &ride.solve().unwrap());
+    let SavedRide::Sampled(doc) = ride else {
+        unreachable!()
+    };
+    samples("v6 refused", &doc, &p);
 }
 
-#[test]
-fn geometric_quantities_preserve_stored_values() {
+#[cfg_attr(test, test)]
+pub(crate) fn geometric_quantities_preserve_stored_values() {
     let mut raw: Json = serde_json::from_str(pin("seams")["text"].as_str().unwrap()).unwrap();
     raw["length"] = json!(1);
     raw["lanes"] = json!({
@@ -129,8 +141,8 @@ fn geometric_quantities_preserve_stored_values() {
     );
 }
 
-#[test]
-fn oversized() {
+#[cfg_attr(test, test)]
+pub(crate) fn oversized() {
     let p = pin("oversized");
     let diagnostic = open_saved_ride(p["text"].as_str().unwrap()).unwrap_err();
     assert_eq!(String::from_utf16(&diagnostic).unwrap(), p["openError"]);

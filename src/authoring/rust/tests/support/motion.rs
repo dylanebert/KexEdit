@@ -1,25 +1,70 @@
 use kexedit_trajectory_kernel::{
+    execution::EndReason,
     motion::Evaluation,
+    observation::{at_tick, extrema},
     policy::{Energy, Intent, Lane, Shape},
-    publication::{Row, Verdict},
+    publication::{Publication, Row, Verdict},
 };
 use serde_json::{Value as Json, json};
+
+const PIN: &str =
+    include_str!("../../../../../oracle/rust-core/saved-ride-release-reference.jsonl");
+
+pub fn release_pin(version: u64, name: &str) -> Json {
+    PIN.lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+        .find(|p| p["version"] == version && p["name"] == name)
+        .unwrap_or_else(|| panic!("v{version} {name}: missing release pin"))
+}
+
+const ROW_FIELDS: [&str; 16] = [
+    "x",
+    "y",
+    "z",
+    "w",
+    "qx",
+    "qy",
+    "qz",
+    "qw",
+    "speed",
+    "distance",
+    "pitch",
+    "yaw",
+    "roll",
+    "acceleration",
+    "reserved0",
+    "reserved1",
+];
 
 fn packed<const N: usize>(
     rows: impl Iterator<Item = [f32; N]>,
     expected: &Json,
+    differences: &Json,
     fields: [&str; N],
     label: &str,
 ) {
-    let expected = expected.as_array().unwrap();
+    let mut expected: Vec<_> = expected
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap() as f32)
+        .collect();
+    for change in differences.as_array().unwrap() {
+        expected[change[0].as_u64().unwrap() as usize] = if change[1] == "-0" {
+            -0.0
+        } else {
+            change[1].as_f64().unwrap() as f32
+        };
+    }
     let rows: Vec<_> = rows.collect();
     assert_eq!(rows.len() * N, expected.len(), "{label}: lane count");
     for (row, (actual, expected)) in rows.iter().zip(expected.chunks_exact(N)).enumerate() {
         for ((value, expected), field) in actual.iter().zip(expected).zip(fields) {
-            assert_eq!(
-                *value,
-                expected.as_f64().unwrap() as f32,
-                "{label} row {row} {field}"
+            assert!(
+                value.to_bits() == expected.to_bits(),
+                "{label} row {row} {field}: expected {expected:?} ({:08x}), got {value:?} ({:08x})",
+                expected.to_bits(),
+                value.to_bits()
             );
         }
     }
@@ -99,7 +144,29 @@ pub fn compare_intents(name: &str, actual: &[Intent], expected: &Json) {
     }
 }
 
-pub fn compare_evaluation(name: &str, p: &Json, result: &Evaluation) {
+#[allow(dead_code)] // Only v5 edits have an undo.
+pub fn streams(result: &Evaluation) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let ticks = |rows: &[Row]| {
+        rows.iter()
+            .flat_map(|row| row_lanes(row).map(f32::to_bits))
+            .collect()
+    };
+    let execution = result.execution.as_ref().unwrap();
+    (
+        ticks(&result.prefix.trajectory.rows),
+        ticks(execution.execution().ticks()),
+        execution
+            .path()
+            .unwrap()
+            .poses
+            .iter()
+            .flat_map(|pose| pose.map(f32::to_bits))
+            .collect(),
+    )
+}
+
+pub fn compare_evaluation(name: &str, version: u64, p: &Json, result: &Evaluation) {
+    let pin = release_pin(version, p["name"].as_str().unwrap());
     let t = &result.prefix.trajectory;
     let h = &p["header"];
     let label = format!("{name} trajectory");
@@ -107,24 +174,8 @@ pub fn compare_evaluation(name: &str, p: &Json, result: &Evaluation) {
     packed(
         t.rows.iter().map(row_lanes),
         &p["rows"],
-        [
-            "x",
-            "y",
-            "z",
-            "w",
-            "qx",
-            "qy",
-            "qz",
-            "qw",
-            "speed",
-            "distance",
-            "pitch",
-            "yaw",
-            "roll",
-            "acceleration",
-            "reserved0",
-            "reserved1",
-        ],
+        &pin["policy"],
+        ROW_FIELDS,
         &label,
     );
     assert_eq!(json!(result.prefix.length), p["length"], "{name} length");
@@ -148,10 +199,10 @@ pub fn compare_evaluation(name: &str, p: &Json, result: &Evaluation) {
         h["constants"]["heartToRail"].as_f64(),
         "{name} rail"
     );
-    let (reason, refusal) = match &t.verdict {
-        Verdict::Complete => ("complete", None),
-        Verdict::Unsatisfiable(r) => ("unsatisfiable", Some(r)),
-        Verdict::Stalled(r) => ("stalled", Some(r)),
+    let (reason, end_reason, refusal) = match &t.verdict {
+        Verdict::Complete => ("complete", EndReason::Complete, None),
+        Verdict::Unsatisfiable(r) => ("unsatisfiable", EndReason::Unsatisfiable, Some(r)),
+        Verdict::Stalled(r) => ("stalled", EndReason::Stalled, Some(r)),
     };
     assert_eq!(reason, h["endReason"], "{name} verdict");
     let expected = &p["refusal"];
@@ -174,16 +225,17 @@ pub fn compare_evaluation(name: &str, p: &Json, result: &Evaluation) {
             "{name} refusal quantity"
         );
         assert_eq!(
-            Some(r.need),
-            expected["need"].as_f64(),
+            r.need.to_bits(),
+            expected["need"].as_f64().unwrap().to_bits(),
             "{name} refusal need"
         );
         assert_eq!(
-            Some(r.have),
-            expected["have"].as_f64(),
+            r.have.to_bits(),
+            expected["have"].as_f64().unwrap().to_bits(),
             "{name} refusal have"
         );
     }
+    compare_queries(name, t, &pin);
     assert_eq!(
         result.execution.is_none(),
         p["path"].is_null(),
@@ -192,6 +244,16 @@ pub fn compare_evaluation(name: &str, p: &Json, result: &Evaluation) {
     let Some(execution) = &result.execution else {
         return;
     };
+    let march = execution.execution();
+    assert_eq!(march.end_reason(), end_reason, "{name} execution verdict");
+    assert_eq!(march.end_tick(), t.end_tick(), "{name} execution end tick");
+    packed(
+        march.ticks().iter().map(row_lanes),
+        &p["rows"],
+        &pin["execution"],
+        ROW_FIELDS,
+        &format!("{name} execution"),
+    );
     let path = execution.path().unwrap();
     let ph = &p["path"]["header"];
     assert_eq!(
@@ -213,7 +275,69 @@ pub fn compare_evaluation(name: &str, p: &Json, result: &Evaluation) {
     packed(
         path.poses.iter().copied(),
         &p["path"]["poses"],
+        &pin["path"],
         ["x", "y", "z", "w", "qx", "qy", "qz", "qw"],
         &format!("{name} path"),
     );
+}
+
+fn compare_queries(name: &str, t: &Publication, pin: &Json) {
+    let g = t.constants.g;
+    let value = |tick: usize, field: &str, actual: f64, expected: &Json, force: bool| {
+        let expected = expected.as_f64().unwrap();
+        let label = format!("{name} tick {tick} {field}");
+        if !force {
+            assert_eq!(actual, expected, "{label}");
+            return;
+        }
+        // Both use the bit-matched packed inputs. In g units the gravity
+        // projection terms have absolute sum < 16 (unit quaternion, one
+        // nonzero axis). Bounding the < 32 rounded operations on each side
+        // by a binary64 epsilon times the absolute-term sum allows 64 eps.
+        let row = &t.rows[tick];
+        let scale = 16.0
+            + (f64::from(row.a).abs()
+                + f64::from(row.speed).abs()
+                    * (f64::from(row.omega[0]).abs() + f64::from(row.omega[1]).abs()))
+                / g;
+        assert!(
+            (actual - expected).abs() <= 64.0 * f64::EPSILON * scale,
+            "{label}: expected {expected}, got {actual}"
+        );
+    };
+    for query in pin["observations"].as_array().unwrap() {
+        let tick = query["tick"].as_u64().unwrap() as usize;
+        let expected = &query["value"];
+        let actual = at_tick(&t.rows, &t.verdict, g, tick as f64);
+        assert_eq!(
+            actual.is_none(),
+            expected.is_null(),
+            "{name} tick {tick} observation presence"
+        );
+        if let Some(o) = actual {
+            for (field, actual, force) in [
+                ("normal", o.normal, true),
+                ("lateral", o.lateral, true),
+                ("longitudinal", o.longitudinal, true),
+                ("rollRadPerSecond", o.roll_rad_per_second, false),
+                ("speedMps", o.speed_mps, false),
+            ] {
+                value(tick, field, actual, &expected[field], force);
+            }
+        }
+    }
+    let e = extrema(&t.rows, g).unwrap();
+    for (field, range, force) in [
+        ("height", e.height, false),
+        ("speed", e.speed, false),
+        ("normal", e.normal, true),
+        ("lateral", e.lateral, true),
+    ] {
+        for (bound, sample) in [("min", range.min), ("max", range.max)] {
+            let expected = &pin["extremes"][field][bound];
+            let label = format!("{field} {bound} extremum");
+            assert_eq!(json!(sample.tick), expected["tick"], "{name} {label} tick");
+            value(sample.tick, &label, sample.value, &expected["value"], force);
+        }
+    }
 }

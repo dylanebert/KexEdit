@@ -13,7 +13,7 @@ mod spatial;
 #[cfg(feature = "policy-test")]
 mod spatial_oracle;
 
-#[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "motion"))]
 pub mod placement;
 
 #[cfg(feature = "policy-test")]
@@ -43,7 +43,7 @@ mod policy_test;
 #[cfg(feature = "motion")]
 pub mod publication;
 
-#[cfg(feature = "policy-test")]
+#[cfg(feature = "motion")]
 pub mod observation;
 
 #[cfg(feature = "policy-test")]
