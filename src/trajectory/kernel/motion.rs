@@ -129,7 +129,7 @@ pub fn evaluate(source: Source<'_>, spacing: Option<f64>) -> Result<Evaluation, 
     })
 }
 
-fn capacities(length: usize, travel: f64, spacing: f64) -> Result<(usize, usize), String> {
+pub(crate) fn capacities(length: usize, travel: f64, spacing: f64) -> Result<(usize, usize), String> {
     let chunk = CHUNK as f64;
     let tick_chunks = ((length as f64 + 1.0) / chunk).ceil();
     let pose_chunks = ((travel / spacing + 2.0) / chunk).ceil();

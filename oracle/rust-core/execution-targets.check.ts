@@ -11,10 +11,48 @@ const fixtures = [
     { name: "exact-fit append", row: 6, header: [1, 8, 100, 7, 1], work: [0, 7, 6] },
 ];
 
+const guards = [
+    ["empty before gap", "ride inputs: expected at least one row"],
+    ["gap before capacity", "ride inputs: row 7 leaves a gap after 6"],
+    ["capacity at append", "ride capacity: 9 ticks exceed 8"],
+    ["capacity at zero", "ride capacity: 9 ticks exceed 8"],
+    ["fractional endpoint", "ride inputs: endTick 0.5 does not match count 2"],
+    ["endpoint before empty replacement", "ride inputs: endTick 1 does not match count 1"],
+    ["endpoint before oversized replacement", "ride inputs: endTick 7 does not match count 9"],
+    ["empty replacement clears rows", "ride inputs: expected at least one row"],
+    ["oversized replacement clears rows", "ride capacity: 9 ticks exceed 8"],
+    ["NaN endpoint", "ride inputs: endTick NaN does not match count 2"],
+    ["infinite endpoint", "ride inputs: endTick Infinity does not match count 2"],
+    ["raw packed overflow vs validation", "trajectory speed: tick 0 float 8 is Infinity"],
+];
+
+// Pinned layout: 1049152 heap + 110664 bytes per tick chunk + 65536
+// per pose chunk (two buffers) + 16 control. The exact page fit uses
+// 268415640 bytes before page rounding. One more pose chunk exceeds it.
+const capacity = [
+    ["logical exact page fit", 1, 2087935, "1024 ticks, 4175872 poses"],
+    ["logical first excess pose chunk", 1, 2087935.5, "ride capacity: 268481176 bytes exceeds the kernel's 268435456"],
+    ["last stationary tick fit", 2472959, 0, "2472960 ticks, 1024 poses"],
+    ["first excess authored tick", 2472960, 0, "ride capacity: 268478928 bytes exceeds the kernel's 268435456"],
+] as const;
+
 for (const target of targets) {
-    let producer: ReturnType<typeof loadPolicyTransfers<"executionRestart">> | undefined;
+    const symbols = ["executionRestart", "executionGuard"] as const;
+    let producer: ReturnType<typeof loadPolicyTransfers<typeof symbols[number]>> | undefined;
+    const load = () => producer ??= loadPolicyTransfers(target, symbols, { mutant, offline: true });
+    async function guard(name: string, index: number, source: number[], expected: string) {
+        const { executionGuard } = await load();
+        const message = new Uint8Array(256);
+        const length = executionGuard(Float64Array.from(source), index, new Float64Array(0), message);
+        const actual = new TextDecoder().decode(message.subarray(0, length));
+        assert.equal(actual, expected, `${target} ${name}: ${actual}`);
+    }
+    guards.forEach(([name, expected], index) => test(`${target} execution guard ${name}`,
+        () => guard(name, index, [], expected), 30_000));
+    for (const [name, length, travel, expected] of capacity) test(`${target} execution capacity ${name}`,
+        () => guard(name, 12, [length, travel], expected), 30_000);
     for (const fixture of fixtures) test(`${target} execution ${fixture.name}`, async () => {
-        const { executionRestart } = await (producer ??= loadPolicyTransfers(target, ["executionRestart"], { mutant, offline: true }));
+        const { executionRestart } = await load();
         const id = `${target} ${fixture.name}`;
         const result = new Float64Array(8 + 8 * TICK_BYTES / 8);
         const diagnostic = new Uint8Array(256);

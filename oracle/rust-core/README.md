@@ -77,9 +77,10 @@ Run `bash oracle/rust-core/check-publication-validation.sh` from the repository
 root. A release publisher with stale end-tick metadata must report the exact
 `endTick` diagnostic within 5 seconds. A second isolated mutation ignores the
 first reserved lane and must fail the `[3, 0]` case while still rejecting
-`[0, -2]`, also within 5 seconds. Then the native release comparisons cover
-malformed and valid prefixes, including byte-size bounds without large
-allocations, under a 20-second limit.
+`[0, -2]`, also within 5 seconds. Then native and standalone WASM validate
+the same malformed and valid prefixes in release, including each target's
+slice limit and multiplication overflow without large allocations, under a
+20-second limit.
 
 Run the clean suites directly with
 `bun test ./oracle/rust-core/{packed-native,publication-validation}.check.ts`.
@@ -548,14 +549,18 @@ each pass. It validates nonempty prefixes with the native trajectory reader.
 From the repository root, with `wasm32-unknown-unknown` installed, run in order:
 
 ```sh
-bash oracle/rust-core/check-execution-restart.sh
-timeout 60s bun test ./oracle/rust-core/execution-targets.check.ts
+bash oracle/rust-core/check-execution-restart.sh rejected-edit
+timeout 60s bun test ./oracle/rust-core/{execution-targets,publication-validation,motion-execution,path-targets}.check.ts
 ```
 
 The first command gives the perturbation 10 seconds. It builds a temporary
-kernel with its own Cargo target directory and forces the boundary fixture to
-restart at chunk 2 instead of 1. Both targets must report tick 2048 as the
-first packed tick differing from fresh. A build error or timeout does not count.
+kernel with its own Cargo target directories. An over-capacity edit at row zero
+still rejects with unchanged bytes, but invalidates a clean chunk. Both targets
+must report that the next march starts at chunk 0 and takes six steps instead
+of starting at chunk 1 and taking two. Run the script without arguments for
+the boundary control: forcing restart at chunk 2 instead of 1 must report tick
+2048 as the first packed tick differing from fresh. A build error or timeout
+does not count.
 
 The release corpus calls Rust through native FFI and standalone WASM. In each
 call Rust sets the resolved inputs, marches, edits, marches again, and compares
@@ -568,8 +573,20 @@ right bytes and a plausible restart index still fails the work assertion.
 The exact-fit append retains its stalled reason and publishes count 8 and
 endTick 7; Bun passes the returned packed rows and metadata to `readTrajectory`.
 
-This qualifies resolved execution, not document resolution, path publication,
-production browser integration or wall-clock speedup.
+The guard probes check exact diagnostics and precedence on a seeded publication,
+retained bytes and generation, next restart and dirty range. A bad endpoint
+leaves inputs active; an empty or oversized replacement with a matching endpoint
+clears the active count but retains the last endpoint, reason and path. A march
+then clears the retained Rust ticks, and a valid replacement recovers. The
+pin's active tick view truncates immediately when the count is cleared.
+
+The overflow probe passes a finite `1e40` speed through direct path execution
+at `1e40` Hz: one metre of travel publishes a path, the raw rows expose infinite
+packed speeds, and the separate validator rejects tick 0. The logical layout
+checks exercise the same sizing function as motion evaluation, at an exact
+page-rounded limit and the next pose chunk, and at the last fitting stationary
+authored length and first excess. They do not allocate the layout or establish
+physical browser memory use. None of these checks measures wall-clock speedup.
 
 ## Resolved path passes
 

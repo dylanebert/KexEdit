@@ -7,6 +7,9 @@ use super::{
 };
 use std::{cell::Cell, mem::size_of};
 
+#[path = "execution_guards_oracle.rs"]
+mod guards;
+
 thread_local! {
     // Observe the transition itself, not the reported restart or number of rows written.
     pub(super) static STEPS: Cell<usize> = const { Cell::new(0) };
