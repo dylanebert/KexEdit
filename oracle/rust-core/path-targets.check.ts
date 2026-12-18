@@ -1,11 +1,8 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
-import { loadTransfers, targets } from "./policy-targets";
+import { loadPolicyTransfers, targets } from "./policy-targets";
 
-const kernel = resolve(import.meta.dir, "../../src/trajectory/kernel");
-const source = process.env.KEXEDIT_PATH_MUTANT ?? kernel;
-const build = `${source}/target/path-oracle`;
+const mutant = process.env.KEXEDIT_PATH_MUTANT;
 const fields = ["generation", "version", "count", "spacing", "length", "lanes"];
 const poseFields = ["x", "y", "z", "reserved", "qx", "qy", "qz", "qw"];
 const split = (line: string) => line.split("\t");
@@ -24,10 +21,9 @@ function comparePath(id: string, actual: string[], expected: string[]) {
 
 const transcripts = new Map<string, string>();
 for (const target of targets) {
-    let producer: ReturnType<typeof loadTransfers<"pathSequence">> | undefined;
+    let producer: ReturnType<typeof loadPolicyTransfers<"pathSequence">> | undefined;
     for (const fixture of ["pass", "dirty"] as const) test(`release path ${target} ${fixture}`, async () => {
-        const { pathSequence } = await (producer ??= loadTransfers(target, source, "kexedit_trajectory_kernel",
-            ["pathSequence"], ["--offline", "--features", "policy-test"], build));
+        const { pathSequence } = await (producer ??= loadPolicyTransfers(target, ["pathSequence"], { mutant, offline: true }));
         const cases = await Bun.file(`${import.meta.dir}/path-${fixture}-cases.tsv`).text();
         const pins = rows(await Bun.file(`${import.meta.dir}/path-${fixture}-reference.tsv`).text());
         const config = fixture === "pass" ? "8\t4\tx" : "16\t24\tdistance";

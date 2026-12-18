@@ -16,8 +16,18 @@ export type PolicyTrace = Trace & { verdict: "complete" | "stalled" | "unsatisfi
 const kernel = resolve(import.meta.dir, "../../src/trajectory/kernel");
 const targetDir = resolve(kernel, "target/policy-oracle");
 
-const loadTarget = (target: Target) => loadTransfers(target, kernel, "kexedit_trajectory_kernel",
-    ["policyTrace", "regionTrace", "shapedTrace"], ["--features", "policy-test"]);
+// Each clean suite asks Cargo for the same cdylib. Cargo checks freshness and
+// separates native from WASM; mutation builds stay inside their copied source.
+export function loadPolicyTransfers<T extends string>(target: Target, symbols: readonly T[],
+    { mutant, offline }: { mutant?: string; offline?: boolean } = {}) {
+    const source = mutant === undefined ? kernel : resolve(mutant);
+    // Some mutation controls build both targets concurrently.
+    const buildDir = mutant === undefined ? targetDir : resolve(source, `target/policy-oracle-${target}`);
+    return loadTransfers(target, source, "kexedit_trajectory_kernel", symbols,
+        ["--features", "policy-test", ...(offline ? ["--offline"] : [])], buildDir);
+}
+
+const loadTarget = (target: Target) => loadPolicyTransfers(target, ["policyTrace", "regionTrace", "shapedTrace"]);
 
 export async function loadTransfers<T extends string>(target: Target, cwd: string, artifact: string,
     symbols: readonly T[], flags: string[] = [], buildDir = targetDir): Promise<Record<T, Transfer>> {
@@ -90,9 +100,8 @@ function intentWords(intents: readonly Intent[]) {
     });
 }
 
-export async function loadPublication(target: Target, sourceDir = kernel, buildDir = targetDir) {
-    const { policyPublication } = await loadTransfers(target, sourceDir, "kexedit_trajectory_kernel",
-        ["policyPublication"], ["--features", "policy-test"], buildDir);
+export async function loadPublication(target: Target, mutant?: string) {
+    const { policyPublication } = await loadPolicyTransfers(target, ["policyPublication"], { mutant });
     return (id: string, initial: State, intents: readonly Intent[], rate: number, c: RideConstants) => {
         const capacity = (intents.length + 1) * TICK_BYTES;
         const source = Float64Array.from([...header(initial, rate, c), Number(c.heartToRail !== undefined), capacity,

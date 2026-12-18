@@ -1,13 +1,10 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { constants } from "../../src/trajectory/fixtures.fixture";
 import { END_REASONS, readTrajectory, TICK_BYTES } from "../../src/trajectory/trajectory";
-import { loadTransfers, targets } from "./policy-targets";
+import { loadPolicyTransfers, targets } from "./policy-targets";
 
-const kernel = resolve(import.meta.dir, "../../src/trajectory/kernel");
-const source = process.env.KEXEDIT_EXECUTION_MUTANT ?? kernel;
-const build = process.env.KEXEDIT_EXECUTION_MUTANT ? `${source}/target` : `${kernel}/target/execution-oracle`;
+const mutant = process.env.KEXEDIT_EXECUTION_MUTANT;
 const fixtures = [
     { name: "boundary", row: 2047, header: [1, 5001, 100, 5000, 0], work: [1, 3976, 5000] },
     { name: "late", row: 3500, header: [1, 5001, 100, 5000, 0], work: [3, 1928, 5000] },
@@ -15,10 +12,9 @@ const fixtures = [
 ];
 
 for (const target of targets) {
-    let producer: ReturnType<typeof loadTransfers<"executionRestart">> | undefined;
+    let producer: ReturnType<typeof loadPolicyTransfers<"executionRestart">> | undefined;
     for (const fixture of fixtures) test(`${target} execution ${fixture.name}`, async () => {
-        const { executionRestart } = await (producer ??= loadTransfers(target, source, "kexedit_trajectory_kernel",
-            ["executionRestart"], ["--offline", "--features", "policy-test"], build));
+        const { executionRestart } = await (producer ??= loadPolicyTransfers(target, ["executionRestart"], { mutant, offline: true }));
         const id = `${target} ${fixture.name}`;
         const result = new Float64Array(8 + 8 * TICK_BYTES / 8);
         const diagnostic = new Uint8Array(256);

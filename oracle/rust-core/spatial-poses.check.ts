@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { PATH_VERSION, POSE_FLOATS, POSE_LANES, poseAt, readPath, rotate, type PathHeader } from "../../src/path/path";
 import { helixPosition, layout } from "./capture-spatial-poses";
-import { loadTransfers, targets } from "./policy-targets";
+import { loadPolicyTransfers, targets } from "./policy-targets";
 const reference = await Bun.file(new URL("./spatial-poses-reference.jsonl", import.meta.url)).text();
 const floats = (words: number[]) => new Float32Array(Uint32Array.from(words).buffer);
 const gap = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((v, i) => v - b[i]));
@@ -19,9 +19,7 @@ const pins = reference.trim().split("\n").map(line => JSON.parse(line) as Refere
 const stage2Binary = process.env.KEXEDIT_SPATIAL_POSES_BINARY;
 for (const target of stage2Binary ? ["native"] as const : targets) {
     const mutant = process.env.KEXEDIT_SPATIAL_MUTANT;
-    const kernel = mutant ?? `${import.meta.dir}/../../src/trajectory/kernel`;
-    const load = () => loadTransfers(target, kernel, "kexedit_trajectory_kernel", ["spatialPath"],
-        ["--features", "policy-test"], mutant && `${mutant}/target-${target}`);
+    const load = () => loadPolicyTransfers(target, ["spatialPath"], { mutant });
     let producer: ReturnType<typeof load> | undefined;
     for (const pin of pins) test(`${target} ${pin.name} poses match the pin and path contract`, async () => {
         const id = `${target} ${pin.name}`;

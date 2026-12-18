@@ -1,23 +1,19 @@
 import { test } from "bun:test";
-import { resolve } from "node:path";
 import { TICK_FLOATS, TICK_LANES } from "../../src/trajectory/trajectory";
 import { check } from "./compare";
 import { packedTicks, placementCases } from "./placement-cases";
 import { comparePlacement, loadPlacementPins } from "./placement-comparison";
-import { loadTransfers, targets } from "./policy-targets";
+import { loadPolicyTransfers, targets } from "./policy-targets";
 
 const mutant = process.env.KEXEDIT_PLACEMENT_MUTANT;
-const source = resolve(mutant ?? `${import.meta.dir}/../../src/trajectory/kernel`);
-const build = `${source}/target/placement-oracle`;
 const pins = loadPlacementPins();
 
 for (const target of mutant ? ["wasm"] as const : targets) {
-    let producer: ReturnType<typeof loadTransfers<"placementQuery">> | undefined;
+    let producer: ReturnType<typeof loadPolicyTransfers<"placementQuery">> | undefined;
     for (const c of placementCases) {
         if (mutant && c.id !== "straight") continue;
         test(`release placement ${target} ${c.id}`, async () => {
-            const { placementQuery } = await (producer ??= loadTransfers(target, source,
-                "kexedit_trajectory_kernel", ["placementQuery"], ["--offline", "--features", "policy-test"], build));
+            const { placementQuery } = await (producer ??= loadPolicyTransfers(target, ["placementQuery"], { mutant, offline: true }));
             const { count, spacing, length } = c.path.header;
             const ticks = packedTicks(c.distances);
             const queries = mutant ? c.queries.filter(q => q.id === "short-final") : c.queries;

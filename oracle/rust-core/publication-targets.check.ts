@@ -52,7 +52,7 @@ for (const target of targets) {
     let producer: ReturnType<typeof loadPublication> | undefined;
     for (const [i, fixture] of publicationCases.entries()) test(`${target} publication ${fixture.id}`, async () => {
         const mutant = process.env.KEXEDIT_PUBLICATION_MUTANT;
-        const run = await (producer ??= loadPublication(target, mutant, mutant && `${mutant}/target-${target}`));
+        const run = await (producer ??= loadPublication(target, mutant));
         const id = `${target} ${fixture.id}`;
         const ref = reference[i];
         const { metadata, rows, diagnostic } = run(id, fixture.initial, fixture.intents, fixture.rate, fixture.constants);

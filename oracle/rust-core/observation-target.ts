@@ -1,7 +1,6 @@
-import { resolve } from "node:path";
 import { TICK_FLOATS } from "../../src/trajectory/trajectory";
 import { check } from "./compare";
-import { loadTransfers, targets } from "./policy-targets";
+import { loadPolicyTransfers, targets } from "./policy-targets";
 
 type Word = number | string;
 type Prefix = {
@@ -11,15 +10,13 @@ type Prefix = {
 export type ResultRow = number[] | string;
 export const mutant = process.env.KEXEDIT_OBSERVATION_MUTANT;
 export const observationTargets = mutant ? ["wasm"] as const : targets;
-const source = resolve(mutant ?? `${import.meta.dir}/../../src/trajectory/kernel`);
-const producers = new Map<typeof targets[number], ReturnType<typeof loadTransfers<"observationQuery">>>();
+const producers = new Map<typeof targets[number], ReturnType<typeof loadPolicyTransfers<"observationQuery">>>();
 
 export async function queryRelease(target: typeof targets[number], id: string, pin: Prefix,
     queries: Word[][], displaced: boolean): Promise<ResultRow[]> {
     let producer = producers.get(target);
     if (!producer) {
-        producer = loadTransfers(target, source, "kexedit_trajectory_kernel", ["observationQuery"],
-            ["--offline", "--features", "policy-test"], `${source}/target/policy-oracle`);
+        producer = loadPolicyTransfers(target, ["observationQuery"], { mutant, offline: true });
         producers.set(target, producer);
     }
     const { observationQuery } = await producer;
