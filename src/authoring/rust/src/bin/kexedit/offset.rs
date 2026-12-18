@@ -98,12 +98,22 @@ mod tests {
         ] {
             assert_eq!(parse(text), Some(want), "{text}");
         }
-        assert_eq!(parse(&format!("0x{}1", "0".repeat(2048))), Some(1.0));
-        assert_eq!(
-            parse(&format!("0xfffffffffffff8{}", "0".repeat(242))),
-            Some(f64::MAX)
-        );
-        assert_eq!(parse(&format!("0xfffffffffffffc{}", "0".repeat(242))), None);
-        assert_eq!(parse(&format!("0x1{}", "0".repeat(256))), None);
+        // Last finite result immediately below the overflow midpoint, and
+        // a binary operand whose low bits expose double rounding.
+        for (text, want) in [
+            (format!("0x{}1", "0".repeat(2048)), Some(1.0_f64.to_bits())),
+            (
+                format!("0xfffffffffffffb{}", "f".repeat(242)),
+                Some(0x7fef_ffff_ffff_ffff),
+            ),
+            (format!("0xfffffffffffffc{}", "0".repeat(242)), None),
+            (format!("0x1{}", "0".repeat(256)), None),
+            (
+                "0b10110110100010010011010000101010111001011110101100101011".into(),
+                Some(0x4366_d126_855c_bd65),
+            ),
+        ] {
+            assert_eq!(parse(&text).map(f64::to_bits), want, "{text}");
+        }
     }
 }
