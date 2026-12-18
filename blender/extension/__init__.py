@@ -68,7 +68,17 @@ def viewport_target(context):
         return tuple(item.as_pointer() for item in (window, window.screen, area, view))
 
 
+def view_lock(space):
+    if space.lock_object:
+        return 'Clear Lock to Object.'
+    if space.lock_cursor:
+        return 'Uncheck To 3D Cursor.'
+
+
 def fit(area, view, bounds, *, automatic=False):
+    space = area.spaces.active
+    if view_lock(space):
+        return False
     regions = [r for r in area.regions if r.type == 'WINDOW']
     region = next((r for r in regions if r.data == view), regions[0] if len(regions) == 1 else None)
     if not region or min(region.width, region.height) <= 0:
@@ -78,7 +88,6 @@ def fit(area, view, bounds, *, automatic=False):
             return False
         view.view_perspective = 'PERSP'
     low, high = map(Vector, bounds)
-    space = area.spaces.active
     view.view_location = (low + high) / 2
     aspect = max(region.width, region.height) / min(region.width, region.height)
     radius = max((high - low).length / 2 * 1.1, .01)
@@ -203,7 +212,11 @@ class KEXEDIT_OT_frame(bpy.types.Operator):
         return bool(overlay and overlay.lines and context.area and context.area.type == 'VIEW_3D')
 
     def execute(self, context):
-        view = context.region_data or context.space_data.region_3d
+        space = context.space_data
+        if unlock := view_lock(space):
+            self.report({'WARNING'}, f'Fit Path needs an unlocked view. View > View Lock: {unlock}')
+            return {'CANCELLED'}
+        view = context.region_data or space.region_3d
         return {'FINISHED'} if fit(context.area, view, overlay.bounds) else {'CANCELLED'}
 
 
@@ -260,15 +273,21 @@ class KEXEDIT_PT_path(bpy.types.Panel):
         if watch:
             layout.label(text=f"{'Selected' if watch.closed else 'Watching'}: {watch.target.name}")
         if overlay:
-            shown = context.space_data.overlay.show_overlays
+            space = context.space_data
+            shown = space.overlay.show_overlays
+            unlock = view_lock(space) if overlay.lines else None
             if not overlay.lines:
                 layout.label(text='No solved path')
-            elif shown:
-                layout.label(text='Displayed path (read-only)')
-            else:
+            elif not shown:
                 layout.label(text='Viewport overlays hidden', icon='INFO')
+            else:
+                layout.label(text='Path loaded (read-only)' if unlock else 'Displayed path (read-only)')
             layout.label(text=overlay.status)
-            if overlay.lines and shown:
+            if unlock:
+                layout.label(text='Fit blocked by view lock', icon='INFO')
+                layout.label(text='In View > View Lock:')
+                layout.label(text=unlock)
+            elif overlay.lines and shown:
                 layout.label(text='Red: right     Green: up')
         elif watch and watch_status == 'Updating':
             layout.label(text='Updating path…')

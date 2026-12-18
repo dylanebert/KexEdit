@@ -148,6 +148,44 @@ def scenario():
     assert (camera.matrix_world, camera.data.lens) == camera_state and ride.read_bytes() == original
     yield from capture('08-clear')
 
+    def coverage():
+        projected = [location_3d_to_region_2d(region, view, Vector(point))
+                     for points in addon.overlay.lines.values() for point in struct.iter_unpack('=3f', points)]
+        return sum(p is not None and 0 < p.x < region.width and 0 < p.y < region.height for p in projected), len(projected)
+
+    cube = bpy.data.objects['Cube']
+    cursor = bpy.context.scene.cursor
+    far = (10000, 20000, 30000)
+    cube.location = cursor.location = far
+    for lock in ('object', 'cursor'):
+        if lock == 'object':
+            space.lock_object = cube
+        else:
+            space.lock_cursor = True
+        yield lambda: True
+        locked_pose = pose()
+        clips = space.clip_start, space.clip_end
+        with bpy.context.temp_override(window=window, area=area, region=region):
+            assert bpy.ops.kexedit.open_path(filepath=str(ride)) == {'FINISHED'}
+        yield live
+        yield from capture(f'lock-{lock}')
+        locked_coverage = coverage()
+        with bpy.context.temp_override(window=window, area=area, region=region):
+            result = bpy.ops.kexedit.frame_path()
+        assert result == {'CANCELLED'}, f'{lock} Fit returned {result} with coverage {locked_coverage}'
+        assert pose() == locked_pose and (space.clip_start, space.clip_end) == clips, f'{lock} view mutated'
+        assert (space.lock_object == cube) if lock == 'object' else space.lock_cursor
+        assert locked_coverage[0] == 0, locked_coverage
+        space.lock_object = None
+        space.lock_cursor = False
+        with bpy.context.temp_override(window=window, area=area, region=region):
+            assert bpy.ops.kexedit.frame_path() == {'FINISHED'}
+        yield from capture(f'unlock-{lock}-fit')
+        inside, total = coverage()
+        assert inside == total, (lock, inside, total)
+        state[f'lock-{lock}']['coverage'] = locked_coverage
+        state[f'unlock-{lock}-fit']['coverage'] = [inside, total]
+
     # A large path should span multiple upload slices, yielding to other timers.
     large = json.loads(original)
     large.update(length=100_000, transitions=[])
