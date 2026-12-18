@@ -65,7 +65,7 @@ Usage: kexedit <command> [arguments]
 
 Inspect   solve    Evaluate motion and summarize the ride
           sample   Read an authored input step
-          observe  Read realized motion at a time boundary
+          observe  Read speed, forces and roll rate at a solved tick
 
 Document  get      Print the ride as .kex JSON
           apply    Apply edits and print inverse operations
@@ -136,9 +136,9 @@ $ kexedit observe --help
 Usage: kexedit observe <ride> <tick> [--offset <meters>]
        kexedit observe --target <socket> <tick> [--offset <meters>]
 
-Read realized motion at a solved boundary, including the last solved tick.
-At the reference heart (--offset 0), tick N uses the incoming step N-1.
-Tick 0 uses the initial state and first step's motion when one was solved.
+Read speed, forces and roll rate, including at the last solved tick.
+At zero offset, tick N uses the state and rates at the end of step N-1.
+Tick 0 uses the initial state and first step's rates, if available.
 
 --offset selects a station in signed meters from the reference heart
 (positive ahead), not a time shift. Defaults to zero for files or the host's
@@ -147,9 +147,11 @@ offset. Nonzero offsets require forward travel and a covered, moving station.
 Example: kexedit observe drop.kex 325
 ```
 
-Read tick 325 to see the motion arriving from step 324. For the same boundary
-at a displaced station, pass a signed `--offset` in meters, positive ahead.
-A host can set a default offset; pass `--offset 0` to read the reference heart.
+Step 324 requests about −0.25536 g. The solver uses the starting speed and
+orientation to choose the pitch rate, then holds that rate for 10 ms. At tick
+325, the speed and orientation have changed, so the same rate gives about
+−0.25922 g. Even at zero offset, the end load need not equal the input.
+
 The native CLI accepts signed decimal values
 and unsigned binary, octal or hexadecimal integers (`0b`, `0o`, `0x`). Round
 once to the nearest binary64 value, ties to even. Reject nonfinite results.
@@ -177,13 +179,14 @@ Usage: kexedit apply <ride> <ops> | kexedit apply --target <socket> <ops>
 Edit a v5 ride in place and print inverse operations as JSON.
 Use --ops-file <file> instead of inline JSON. A live host keeps its own history.
 
-Ops are a nonempty JSON list of json0 operations on the ride, not the file revision.
+Pass a nonempty JSON list of ops on the ride, not the file revision.
 Each op has a path "p" of member names and list indices, and one change:
   "od" + "oi" replace a member; "oi" adds an absent member; "od" removes one.
   "li" inserts a list item at an index; "ld" removes one.
 A mismatched "od" or "ld" refuses the whole edit.
 
-Shapes: bezier takes params [c1, c2], absolute cubic controls in the transition's units;
+Shapes:
+bezier takes params [c1, c2], absolute cubic controls in the transition's units;
 linear, smoothstep, sineInOut, quadIn, quadOut, smootherstep take params null.
 
 Example: kexedit apply drop.kex --ops-file edit.json > inverse.json
