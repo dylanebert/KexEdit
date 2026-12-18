@@ -1,0 +1,18 @@
+unpublished	read
+missing-initial	pass
+initial	initial	1
+missing-rows	pass
+still-unpublished	read
+exact-fit	set	0,-1
+first-pass	pass
+first-read	read
+extend-travel	edit	1	0
+overflow	pass
+retained	read
+restore-fit	edit	1	-1
+recovery	pass
+recovered	read
+stop	initial	0
+stationary	set	0,0
+stationary-pass	pass
+stationary-read	read
