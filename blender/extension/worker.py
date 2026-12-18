@@ -33,9 +33,19 @@ def read_document(path, expected):
         return document if revision(os.fstat(saved.fileno())) == expected else None
 
 
-def send(kind, status=None, lines=None):
+def bounds(lines):
+    low, high = [float('inf')] * 3, [-float('inf')] * 3
+    for points in lines.values():
+        for axis in range(3):
+            values = points[axis::3]
+            low[axis] = min(low[axis], min(values))
+            high[axis] = max(high[axis], max(values))
+    return (low, high) if lines else None
+
+
+def send(kind, status=None, lines=None, box=None):
     lines = lines or {}
-    header = json.dumps([kind, status, [(rgb, len(data)) for rgb, data in lines.items()]])
+    header = json.dumps([kind, status, [(rgb, len(data)) for rgb, data in lines.items()], box])
     blocks = [memoryview(header.encode() + b'\n'), *lines.values()]
     while blocks:
         count = os.writev(sys.stdout.fileno(), blocks)
@@ -55,7 +65,8 @@ def candidate(reader, path, observed):
         send('error', str(error))
     else:
         status = f"{result['endReason']} at tick {result['endTick']}"
-        send('candidate', status, {rgb: memoryview(points).cast('B') for rgb, points in result['lines'].items()})
+        lines = result['lines']
+        send('candidate', status, {rgb: memoryview(points).cast('B') for rgb, points in lines.items()}, bounds(lines))
     return True
 
 

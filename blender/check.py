@@ -189,7 +189,9 @@ def plain(pkg):
                     straight_geometry(arrives(watch, 'Live', 'complete at tick 100')[2])
 
     with saved_ride() as path, following(path) as watch:
-        _, _, lines = arrives(watch, 'Live', 'complete at tick 650')
+        _, _, lines, box = arrives(watch, 'Live', 'complete at tick 650')
+        axes = list(zip(*(p for rgb in lines for p in points(lines, rgb))))
+        assert box == [list(map(min, axes)), list(map(max, axes))], 'Bounds omit drawn vertices'
         assert points(lines, CHORD)[0] == (0, 0, 0)
         edited = json.loads(before)
         edited['initialLanes']['yaw']['value'] = .25
@@ -320,7 +322,7 @@ def plain(pkg):
                 worker_rss = peak_rss(retired.pid)
                 parent_rss = peak_rss(os.getpid())
                 start = monotonic()
-                _, _, lines = arrives(watch, 'Live', 'complete at tick 100000')
+                _, _, lines, _ = arrives(watch, 'Live', 'complete at tick 100000')
                 size = sum(map(len, lines.values()))
                 assert size > capacity and set(lines) == {CHORD, RIGHT, UP}
                 print(f'Large result: {size:,} bytes over {capacity:,}-byte pipe in {monotonic()-start:.2f}s; '
@@ -367,17 +369,34 @@ def blender(archive):
         wait_for(at_status, f'Blender watch did not reach {expected}')
 
     original = scene_snapshot()
-    with saved_ride() as path:
-        open_watch(path)
+    window = bpy.context.window_manager.windows[0]
+    area = next(area for area in window.screen.areas if area.type == 'VIEW_3D')
+    view = area.spaces.active.region_3d
+    camera = bpy.data.objects['Camera']
+    camera_matrix, camera_lens = camera.matrix_world.copy(), camera.data.lens
+    empty = json.loads((fixtures / 'stalled.kex').read_bytes())
+    empty['initial']['speed'] = 0
+    with saved_ride(b'{') as path:
+        with bpy.context.temp_override(window=window, area=area):
+            assert not bpy.ops.kexedit.frame_path.poll()
+            view.view_location = (41, 42, 43)
+            open_watch(path)
+        wait_for(lambda: (addon.poll_watch(), addon.watch_status not in ('Updating', 'Live'))[1],
+                 'Invalid initial document was not diagnosed')
+        assert tuple(view.view_location) == (41, 42, 43)
+        replace(path, json.dumps(empty).encode())
+        status('Live')
+        assert not addon.overlay.lines and tuple(view.view_location) == (41, 42, 43)
+        replace(path, before)
+        status('Updating')
         status('Live')
         assert addon.overlay.name == path.name and addon.overlay.status == 'complete at tick 650'
         assert points(addon.overlay.lines, CHORD)[0] == (0, 0, 0)
         assert path.read_bytes() == before
-        window = bpy.context.window_manager.windows[0]
-        area = next(area for area in window.screen.areas if area.type == 'VIEW_3D')
-        view = area.spaces.active.region_3d
-        with bpy.context.temp_override(window=window, area=area):
-            assert bpy.ops.kexedit.frame_path() == {'FINISHED'}
+        low, high = addon.overlay.bounds
+        assert all(abs(c - (a + b) / 2) < 1e-5 for c, a, b in zip(view.view_location, low, high)), 'First path did not frame'
+        view.view_location = (41, 42, 43)
+        view.view_distance = 99
         framed = view.view_location.copy(), view.view_distance
         replace(path, straight_bytes)
         status('Updating')
@@ -385,8 +404,7 @@ def blender(archive):
         status('Live')
         straight_geometry(addon.overlay.lines)
         gpu.init()
-        addon.overlay.prepare_batches()
-        assert len(addon.overlay.batches) == 3
+        assert len(list(addon.path_batches(addon.overlay.lines))) == 3
         assert (view.view_location, view.view_distance) == framed, 'Live update reframed the view'
         assert path.read_bytes() == straight_bytes
         path.unlink()
@@ -398,7 +416,17 @@ def blender(archive):
         replace(path, before)
         status('Live')
         assert addon.overlay.status == 'complete at tick 650' and path.read_bytes() == before
-        assert bpy.ops.kexedit.clear_path() == {'FINISHED'} and addon.overlay is None
+        assert (view.view_location, view.view_distance) == framed, 'Recovery reframed the view'
+        with bpy.context.temp_override(window=window, area=area):
+            view.view_perspective = 'CAMERA'
+            open_watch(path)
+            status('Live')
+            assert view.view_perspective == 'CAMERA' and (view.view_location, view.view_distance) == framed
+            assert bpy.ops.kexedit.frame_path() == {'FINISHED'}
+            assert view.view_perspective == 'PERSP' and (view.view_location, view.view_distance) != framed
+            assert bpy.ops.kexedit.clear_path() == {'FINISHED'} and addon.overlay is None
+            assert not bpy.ops.kexedit.frame_path.poll()
+        assert camera.matrix_world == camera_matrix and camera.data.lens == camera_lens
         assert scene_snapshot() == original, 'Opening, following or clearing the overlay changed the scene'
 
     def teardown(mode, end):

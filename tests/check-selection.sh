@@ -29,7 +29,7 @@ put src/trajectory/kernel.wasm.ts
 put src/authoring/rust/src/lib.rs
 put oracle/rust-core/saved-ride.check.ts
 base=$(commit)
-full='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application gpu browser'
+full='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application gpu browser blender-package'
 expect '' "$base" HEAD
 put checks-plan.sh
 selector=$(commit)
@@ -71,7 +71,7 @@ rename=$(commit)
 expect 'benchmark kernel view-wasm focus browser-smoke' "$shared_bench" "$rename"
 git rm -q src/authoring/rust/src/lib.rs
 deletion=$(commit)
-expect 'authoring-rust native-cli view-wasm' "$rename" "$deletion"
+expect 'authoring-rust native-cli view-wasm blender-package' "$rename" "$deletion"
 put oracle/rust-core/capture-v6-motion.ts
 put oracle/rust-core/v6-motion-reference.jsonl
 sampled=$(commit)
@@ -82,11 +82,11 @@ saved=$(commit)
 expect 'authoring-rust view-wasm' "$sampled" "$saved"
 put src/trajectory/kernel/execution.rs
 native=$(commit)
-expect 'kernel native-cli view-wasm' "$saved" "$native"
+expect 'kernel native-cli view-wasm blender-package' "$saved" "$native"
 put oracle/rust-core/execution-targets.check.ts
 oracle_execution=$(commit)
 expect 'kernel focus' "$native" "$oracle_execution"
-expect 'kernel native-cli view-wasm focus' "$saved" "$oracle_execution"
+expect 'kernel native-cli view-wasm focus blender-package' "$saved" "$oracle_execution"
 put src/trajectory/observe.test.ts
 test=$(commit)
 expect 'focus' "$oracle_execution" "$test"
@@ -98,7 +98,7 @@ preload=$(commit)
 expect 'kernel authoring-rust view-wasm application gpu' "$oracle" "$preload"
 put src/authoring/first-drop.kex
 fixture=$(commit)
-expect 'benchmark release-benchmark native-cli view-wasm application gpu browser' "$preload" "$fixture"
+expect 'benchmark release-benchmark native-cli view-wasm application gpu browser blender-package' "$preload" "$fixture"
 put src/trajectory/fixtures.fixture.ts
 trajectory_fixture=$(commit)
 expect 'benchmark release-benchmark kernel application gpu browser' "$fixture" "$trajectory_fixture"
@@ -123,7 +123,7 @@ selector_test=$(commit)
 expect 'selection' "$unknown" "$selector_test"
 put src/trajectory/kernel/lib.rs
 selector_kernel=$(commit)
-expect 'selection kernel native-cli view-wasm' "$unknown" "$selector_kernel"
+expect 'selection kernel native-cli view-wasm blender-package' "$unknown" "$selector_kernel"
 
 # The selector can forget to schedule its own contracts; the runner must not.
 mkdir "$tmp/mutant"
@@ -150,10 +150,10 @@ expect "$full" "$selector_kernel" "$runner_change"
 expect "$full" "$unknown" "$runner_change"
 put src/authoring/legacy_regions.rs
 legacy_regions=$(commit)
-expect 'kernel authoring-rust native-cli view-wasm focus' "$runner_change" "$legacy_regions"
+expect 'kernel authoring-rust native-cli view-wasm focus blender-package' "$runner_change" "$legacy_regions"
 put src/trajectory/kernel/Cargo.toml
 manifest=$(commit)
-expect 'kernel native-cli view-wasm' "$legacy_regions" "$manifest"
+expect 'kernel native-cli view-wasm blender-package' "$legacy_regions" "$manifest"
 put src/trajectory/kernel/build.ts
 build_driver=$(commit)
 expect 'kernel focus' "$manifest" "$build_driver"
@@ -213,7 +213,15 @@ view_input scripts/view-rustc.sh 'view-wasm application gpu browser'
 view_build_wrapper=$previous
 expect 'authoring-rust view-wasm' "$view_base" "$view_rust"
 
+for input in blender/extension/__init__.py blender/extension/worker.py blender/native.py \
+    blender/build.sh blender/check.py blender/check-native.py scripts/package-release.sh; do
+    view_input "$input" 'blender-package'
+done
+view_input blender/check-viewport.py ''
+
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
+put scripts/package-release.sh 'echo blender-package-fixture'
+[[ $(bash "$runner" run blender-package) == $'\n== blender-package ==\nblender-package-fixture' ]]
 put tests/check-selection.sh 'echo selector-fixture'
 [[ $(bash "$runner" run selection | tail -n 1) == selector-fixture ]]
 commands=$(bash "$runner" run $(bash "$runner" plan "$assets" "$release_bench"))

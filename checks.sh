@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-all='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application gpu browser'
+all='selection benchmark release-benchmark kernel authoring-rust native-cli view-wasm application gpu browser blender-package'
 authoring_targets=(./oracle/rust-core/{edit,envelope,legacy-document,v5,v6}-targets.check.ts)
 saved_ride_targets=(./oracle/rust-core/saved-ride.check.ts)
 
@@ -77,6 +77,11 @@ case "${1:-}" in
                     bun test .gpu.test.ts ;;
                 browser-smoke) bunx playwright test --workers=1 --grep @shipped-kernel ;;
                 browser) bunx playwright test --workers=1 ;;
+                blender-package) (
+                    work=$(mktemp -d)
+                    trap 'rm -rf "$work"' EXIT
+                    bash scripts/package-release.sh "$work/release"
+                ) ;;
                 *) echo "Unknown check tier: $tier" >&2; exit 2 ;;
             esac
             if [[ $saved_ride_pending == 1 && ( $tier == kernel || $tier == authoring-rust ) ]]; then

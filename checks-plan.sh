@@ -1,6 +1,6 @@
 # Sourced by checks.sh; reads NUL-separated changed paths from Git.
 select_checks() {
-    local path benchmark= release_benchmark= kernel= authoring= native_cli= view_wasm= focus= application= gpu= browser=
+    local path benchmark= release_benchmark= kernel= authoring= native_cli= view_wasm= focus= application= gpu= browser= blender_package=
     while IFS= read -r -d '' path; do
         # These generator inputs also keep their usual routes below.
         case "$path" in
@@ -32,6 +32,16 @@ select_checks() {
             src/authoring/first-drop.kex) native_cli=native-cli ;;
         esac
         case "$path" in
+            src/authoring/rust/src/bin/*) ;;
+            src/authoring/rust/src/*|src/authoring/rust/Cargo.*|src/authoring/legacy_keys.rs|\
+            src/authoring/legacy_regions.rs|src/trajectory/kernel/*.rs|src/trajectory/kernel/Cargo.*|\
+            src/authoring/first-drop.kex|src/authoring/stalled.kex|\
+            blender/extension/*|blender/build.sh|blender/native.py|blender/check.py|blender/check-native.py|\
+            scripts/package-release.sh) blender_package=blender-package ;;
+        esac
+        case "$path" in
+            blender/README.md|blender/check-viewport.py|blender/export.ts|blender/extension/*|blender/build.sh|\
+            blender/native.py|blender/check.py|blender/check-native.py|scripts/package-release.sh) ;;
             src/authoring/rust/src/bin/kexedit/*|src/authoring/rust/tests/live_socket.rs|\
             docs/cli-contract.md|tests/cli-contract.ts|tests/cli-contract-results.json) native_cli=native-cli ;;
             checks-plan.sh|tests/check-selection.sh) ;; # contracts are scheduled by checks.sh
@@ -84,5 +94,5 @@ select_checks() {
             *) printf '%s\n' "$all"; return ;;
         esac
     done
-    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli $view_wasm ${application:-$focus} $gpu $browser"
+    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli $view_wasm ${application:-$focus} $gpu $browser $blender_package"
 }

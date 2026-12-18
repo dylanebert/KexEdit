@@ -1,4 +1,3 @@
-import struct
 from pathlib import Path
 
 import bpy
@@ -10,28 +9,42 @@ from mathutils import Vector
 from .live import Watch, reap_workers
 
 
+def path_batches(lines):
+    fmt = gpu.types.GPUVertFormat()
+    pos = fmt.attr_add(id='pos', comp_type='F32', len=3, fetch_mode='FLOAT')
+    chunk_bytes = 8192 * 12
+    for rgb, points in lines.items():
+        color = tuple(byte / 255 for byte in rgb.to_bytes(3, 'big')) + (1,)
+        for start in range(0, len(points), chunk_bytes):
+            chunk = points[start:start + chunk_bytes]
+            count = len(chunk) // 12
+            vertices = gpu.types.GPUVertBuf(fmt, count)
+            vertices.attr_fill(pos, chunk.cast('f', shape=(count, 3)))
+            yield color, gpu.types.GPUBatch(type='LINES', buf=vertices)
+
+
 class Overlay:
     def __init__(self, geometry):
-        self.name, self.status, self.lines = geometry
+        self.name, self.status, self.lines, self.bounds = geometry
         self.batches = []
-
-    def prepare_batches(self):
-        self.shader = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
-        fmt = gpu.types.GPUVertFormat()
-        pos = fmt.attr_add(id='pos', comp_type='F32', len=3, fetch_mode='FLOAT')
-        for rgb, points in self.lines.items():
-            color = tuple(byte / 255 for byte in rgb.to_bytes(3, 'big')) + (1,)
-            count = len(points) // 12
-            vertices = gpu.types.GPUVertBuf(fmt, count)
-            vertices.attr_fill(pos, points.cast('f', shape=(count, 3)))
-            batch = gpu.types.GPUBatch(type='LINES', buf=vertices)
-            self.batches.append((color, batch))
+        self.upload = None
+        self.upload_progress = False
 
     def draw(self):
         if not self.lines or not bpy.context.space_data.overlay.show_overlays:
             return
         if not self.batches:
-            self.prepare_batches()
+            self.shader = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+            self.upload = path_batches(self.lines)
+        if self.upload is not None:
+            # Bound Python packing and first GPU use per draw, even for long paths.
+            for _ in range(3):
+                batch = next(self.upload, None)
+                if batch is None:
+                    self.upload = None
+                    break
+                self.batches.append(batch)
+                self.upload_progress = True
         self.shader.bind()
         self.shader.uniform_float('viewportSize', gpu.state.viewport_get()[2:])
         self.shader.uniform_float('lineWidth', 2.0)
@@ -44,18 +57,72 @@ overlay = None
 handle = None
 watch = None
 watch_status = None
+frame_target = None
+
+
+def viewport_target(context):
+    area, window = context.area, context.window
+    if window and area and area.type == 'VIEW_3D':
+        view = context.region_data or area.spaces.active.region_3d
+        return tuple(item.as_pointer() for item in (window, window.screen, area, view))
+
+
+def fit(area, view, bounds, *, automatic=False):
+    regions = [r for r in area.regions if r.type == 'WINDOW']
+    region = next((r for r in regions if r.data == view), regions[0] if len(regions) == 1 else None)
+    if not region or min(region.width, region.height) <= 0:
+        return False
+    if view.view_perspective == 'CAMERA':
+        if automatic:
+            return False
+        view.view_perspective = 'PERSP'
+    low, high = map(Vector, bounds)
+    space = area.spaces.active
+    view.view_location = (low + high) / 2
+    aspect = max(region.width, region.height) / min(region.width, region.height)
+    radius = max((high - low).length / 2 * 1.1, .01)
+    view.view_distance = radius * (1 + (aspect * space.lens / 30) ** 2) ** .5
+    near, far = view.view_distance - radius, view.view_distance + radius
+    if space.clip_end <= far:
+        space.clip_end = far * 1.01
+    if space.clip_start >= near:
+        space.clip_start = near * .99
+    area.tag_redraw()
+    return True
+
+
+def frame_first(context, target, bounds):
+    window_id, screen_id, area_id, view_id = target
+    for window in context.window_manager.windows:
+        if window.as_pointer() != window_id or window.screen.as_pointer() != screen_id:
+            continue
+        for area in window.screen.areas:
+            if area.as_pointer() != area_id or area.type != 'VIEW_3D':
+                continue
+            space = area.spaces.active
+            for view in space.region_quadviews or (space.region_3d,):
+                if view.as_pointer() == view_id:
+                    fit(area, view, bounds, automatic=True)
+                    return
 
 
 def poll_watch():
-    global overlay, watch_status
+    global overlay, watch_status, frame_target
     update = watch.poll()
     if update is not None:
         watch_status, result = update
         overlay = Overlay(result) if result is not None else None
+        if frame_target and overlay and overlay.bounds:
+            frame_first(bpy.context, frame_target, overlay.bounds)
+            frame_target = None
         redraw(bpy.context)
     if watch.closed:
         schedule_reap()
         return None
+    if overlay and overlay.upload is not None and overlay.upload_progress:
+        overlay.upload_progress = False
+        redraw(bpy.context)
+        return 0.01
     return 0.01 if watch_status == 'Updating' else 0.1
 
 
@@ -83,9 +150,9 @@ def redraw(context):
 
 @persistent
 def reset(_):
-    global overlay
+    global overlay, frame_target
     stop_watch()
-    overlay = None
+    overlay = frame_target = None
 
 
 def draw():
@@ -99,10 +166,16 @@ class KEXEDIT_OT_open(bpy.types.Operator, ImportHelper):
     filename_ext = '.kex'
     filter_glob: bpy.props.StringProperty(default='*.kex;*.ride.json', options={'HIDDEN'})
 
+    def invoke(self, context, event):
+        # Capture before ImportHelper switches context to the file browser.
+        self.target = viewport_target(context)
+        return ImportHelper.invoke(self, context, event)
+
     def execute(self, context):
-        global watch, watch_status
+        global watch, watch_status, frame_target
         path = Path(bpy.path.abspath(self.filepath)).absolute()
         reset(None)
+        frame_target = getattr(self, 'target', viewport_target(context))
         watch = Watch(path)
         watch_status = 'Updating'
         bpy.app.timers.register(poll_watch)
@@ -129,31 +202,8 @@ class KEXEDIT_OT_frame(bpy.types.Operator):
         return bool(overlay and overlay.lines and context.area and context.area.type == 'VIEW_3D')
 
     def execute(self, context):
-        low = [float('inf')] * 3
-        high = [-float('inf')] * 3
-        for points in overlay.lines.values():
-            for point in struct.iter_unpack('=3f', points):
-                for i, value in enumerate(point):
-                    low[i] = min(low[i], value)
-                    high[i] = max(high[i], value)
-        low, high = Vector(low), Vector(high)
-        space = context.space_data
-        region = next(r for r in context.area.regions if r.type == 'WINDOW')
-        view = space.region_3d
-        if view.view_perspective == 'CAMERA':
-            view.view_perspective = 'PERSP'
-        view.view_location = (low + high) / 2
-        aspect = max(region.width, region.height) / min(region.width, region.height)
-        radius = (high - low).length / 2
-        # Include the sphere's depth even at wide viewport lens angles.
-        view.view_distance = radius * (1 + (aspect * space.lens / 30) ** 2) ** 0.5
-        near = view.view_distance - radius
-        far = view.view_distance + radius
-        if space.clip_end <= far:
-            space.clip_end = far * 1.01
-        if space.clip_start >= near:
-            space.clip_start = near * 0.99
-        return {'FINISHED'}
+        view = context.region_data or context.space_data.region_3d
+        return {'FINISHED'} if fit(context.area, view, overlay.bounds) else {'CANCELLED'}
 
 
 class KEXEDIT_PT_path(bpy.types.Panel):

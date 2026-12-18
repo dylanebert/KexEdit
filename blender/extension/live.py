@@ -51,10 +51,10 @@ class Watch:
         budget = 256 * 1024
         while True:
             if self.header is None and (end := self.pending.find(b'\n')) != -1:
-                kind, status, sizes = json.loads(self.pending[:end])
+                kind, status, sizes, bounds = json.loads(self.pending[:end])
                 if any(size <= 0 or size % 24 for _, size in sizes):
                     raise ValueError('Invalid ride worker geometry')
-                self.header = kind, status, sizes, sum(size for _, size in sizes)
+                self.header = kind, status, sizes, sum(size for _, size in sizes), bounds
                 del self.pending[:end + 1]
             if self.header is not None and len(self.pending) >= self.header[3]:
                 update = self._message()
@@ -85,7 +85,7 @@ class Watch:
         return update
 
     def _message(self):
-        kind, status, sizes, length = self.header
+        kind, status, sizes, length, bounds = self.header
         self.header = None
         payload = memoryview(self.pending).toreadonly()
         self.pending = self.pending[length:]
@@ -101,7 +101,7 @@ class Watch:
             for rgb, size in sizes:
                 lines[rgb] = payload[offset:offset + size]
                 offset += size
-            self.candidate = ('Live', (self.target.name, status, lines)) if kind == 'candidate' else (status, None)
+            self.candidate = ('Live', (self.target.name, status, lines, bounds)) if kind == 'candidate' else (status, None)
             return None
         raise ValueError('Unexpected ride worker message')
 
