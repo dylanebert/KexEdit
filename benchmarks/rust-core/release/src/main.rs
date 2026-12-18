@@ -357,6 +357,45 @@ fn check(no_op: bool) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn measure(case: usize) {
+    use std::time::Instant;
+    const WARMUP: usize = 60;
+    const COUNT: usize = 240;
+    let name = CASES[case];
+    let mut work = prepare(case);
+    let mut timed = |i| {
+        let start = Instant::now();
+        work.step(1 - i % 2);
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        work.finish(name);
+        ms
+    };
+    for i in 0..WARMUP {
+        timed(i);
+    }
+    let mut samples = [0.0; COUNT];
+    let start = Instant::now();
+    for (i, sample) in samples.iter_mut().enumerate() {
+        *sample = timed(i);
+    }
+    let ops_per_sec = COUNT as f64 / start.elapsed().as_secs_f64();
+    samples.sort_unstable_by(f64::total_cmp);
+    let rss = std::fs::read_to_string("/proc/self/status").unwrap();
+    let peak_rss_kib: u64 = rss
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))
+        .and_then(|line| line.split_whitespace().next())
+        .expect("Linux process high-water RSS")
+        .parse()
+        .unwrap();
+    println!(
+        r#"{{"target":"native","name":"{name}","warmup":{WARMUP},"count":{COUNT},"p50Ms":{},"p95Ms":{},"opsPerSec":{ops_per_sec},"peakRssKiB":{peak_rss_kib}}}"#,
+        samples[COUNT.div_ceil(2) - 1],
+        samples[(95 * COUNT).div_ceil(100) - 1],
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
@@ -378,7 +417,13 @@ fn main() {
                 elapsed.as_secs_f64() * 1000.0
             );
         }
-        _ => panic!("expected check, check-no-op or sample CASE"),
+        [mode, name] if mode == "measure" => measure(
+            CASES
+                .iter()
+                .position(|case| case == name)
+                .expect("unknown case"),
+        ),
+        _ => panic!("expected check, check-no-op, sample CASE or measure CASE"),
     }
 }
 

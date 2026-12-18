@@ -21,13 +21,35 @@ try {
         wasm.verify(Number(mode === "check-no-op"));
     } else {
         const index = cases.indexOf(name);
-        assert(mode === "sample" && index >= 0, "expected check, check-no-op or sample CASE");
+        assert((mode === "sample" || mode === "measure") && index >= 0,
+            "expected check, check-no-op, sample CASE or measure CASE");
         wasm.setup(index);
-        const start = performance.now();
-        wasm.step(1);
-        const elapsedMs = performance.now() - start;
-        wasm.finish(index);
-        console.log(JSON.stringify({ target: "wasm", case: name, count: 1, elapsedMs }));
+        const timed = (side: number) => {
+            const start = performance.now();
+            wasm.step(side);
+            const elapsedMs = performance.now() - start;
+            wasm.finish(index);
+            return elapsedMs;
+        };
+        if (mode === "sample") {
+            console.log(JSON.stringify({ target: "wasm", case: name, count: 1, elapsedMs: timed(1) }));
+        } else {
+            const warmup = 60, count = 240;
+            for (let i = 0; i < warmup; i++) timed(1 - i % 2);
+            const samples: number[] = [];
+            const start = performance.now();
+            for (let i = 0; i < count; i++) samples.push(timed(1 - i % 2));
+            const batchMs = performance.now() - start;
+            samples.sort((a, b) => a - b);
+            console.log(JSON.stringify({
+                target: "wasm", name, warmup, count,
+                p50Ms: samples[Math.ceil(0.50 * count) - 1],
+                p95Ms: samples[Math.ceil(0.95 * count) - 1],
+                opsPerSec: count * 1000 / batchMs,
+                peakRssKiB: process.resourceUsage().maxRSS,
+                linearMemoryBytes: wasm.memory.buffer.byteLength,
+            }));
+        }
     }
 } catch (cause) {
     const packed = BigInt.asUintN(64, wasm.diagnostic());

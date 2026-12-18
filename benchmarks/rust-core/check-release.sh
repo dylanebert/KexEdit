@@ -7,7 +7,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 export KEX_BENCH_FIXTURES="$out/fixtures"
 bun "$suite/generate.ts" "$KEX_BENCH_FIXTURES"
-bun build "$suite/release.ts" --target=bun --minify --outfile="$out/release.js"
+bun build "$suite/release.ts" --target=bun --minify --outfile="$out/release.js" >&2
 manifest="$suite/release/Cargo.toml"
 target=$(realpath -m "${CARGO_TARGET_DIR:-$suite/release/target}")
 cargo build --locked --release --manifest-path "$manifest" --target-dir "$target"
@@ -20,7 +20,16 @@ if [[ ${1:-} == sample && $# == 2 ]]; then
     timeout 60s "${wasm[@]}" sample "$2"
     exit
 fi
-[[ $# == 0 ]] || { echo "usage: $0 [sample CASE]" >&2; exit 2; }
+if [[ ${1:-} == measure && $# == 1 ]]; then
+    for round in {1..5}; do
+        for case in short-full short-edited-full short-incremental long-full long-edited-full long-incremental long-direct; do
+            "$native" measure "$case"
+            "${wasm[@]}" measure "$case"
+        done
+    done
+    exit
+fi
+[[ $# == 0 ]] || { echo "usage: $0 [sample CASE | measure]" >&2; exit 2; }
 
 reject_no_op() {
     local expected=$1 target=$2 status=0

@@ -113,3 +113,60 @@ Cells are median [min–max] across process summaries. Budgets are maximum p50/p
 | Long direct control | 0.481 [0.479–0.482] | 0.499 [0.490–0.513] | 2012.8 [1996.7–2028.1] | 127.3 [124.7–129.9] | 0.531 / 0.565 / 1797 / 137 |
 
 Apply the budgets to the worst of five equivalent process summaries. Set them from the worst observed value in each metric, with ~10% extra room for latency and ~10% below the lowest observed throughput, rounded out; this retains the observed variability, including the short incremental throughput tail not reflected in its p95. RSS varied by at most 5.3 MiB across runs; allow 5% beyond each observed maximum, rounded up to MiB. These are same-host migration guardrails, not cross-machine targets. Investigate a miss against a rerun of the pinned reference on the same host before widening a budget. Compare like boundaries, not fresh document solves against pre-resolved edits.
+
+### Release core results
+
+Run manually on the baseline Linux host, from the candidate root:
+
+```bash
+timeout 360s taskset -c 2 bash benchmarks/rust-core/check-release.sh measure > release.jsonl
+python3 benchmarks/rust-core/budgets.py release.jsonl
+```
+
+This builds both release artifacts, then runs five rounds in case order, native
+then WASM in separate sequential processes per case. Each process warms up 60
+operations and measures 240. Per-call latency preserves the sample boundary
+above; throughput includes the measured loop's checks and result disposal.
+Native reports Linux `VmHWM`; WASM reports Bun process peak RSS and, separately,
+the module's linear-memory size after the batch. Neither is live heap size.
+The offline evaluator reports every miss and exits 1 on budget misses or 2 on
+invalid data. Its negative control changed one baseline `long-direct` throughput
+to 1796 ops/s: exit 1, with only `MISS reference long-direct opsPerSec: 1796 < 1797`.
+Routine checks do not measure or apply budgets.
+
+On 2026-12-17, the Ryzen 9 5900X baseline host used Linux `7.3.6-17-omarchy`,
+Bun 1.4.5, Rust 1.99.1 for the candidate, and CPU 2 with the `powersave`
+governor. Affinity was not exclusive; CPU 14 was non-idle for about 16% of the
+final candidate run. The initial candidate run took 44.8 s, the fresh pinned
+reference rerun 108.3 s, and the candidate repeat 46.6 s. The pinned reference
+was rebuilt from the archive and frozen lockfile as above, not from the candidate.
+Raw summaries: [initial candidate](release-initial.jsonl),
+[candidate repeat](release-pinned.jsonl), [reference rerun](reference-rerun.jsonl).
+
+Each tuple is worst p50 ms / p95 ms / ops/s / peak RSS MiB across five processes
+from the candidate repeat or the reference rerun. Bold metrics missed the
+unchanged budgets; verdicts use unrounded values.
+
+| Case | Native | Standalone WASM | Reference rerun |
+|---|---:|---:|---:|
+| Short full | 0.243 / 0.310 / 3735 / 3.04 | 0.480 / 1.641 / 1627 / 74.54 | **6.419** / **13.151** / **139** / 130.19 |
+| Short edit, fresh | 0.266 / 0.327 / 3478 / 3.04 | 0.469 / 1.568 / 1639 / 74.33 | **6.580** / **15.150** / **135** / 131.13 |
+| Short edit, incremental | 0.062 / 0.077 / 15482 / 3.13 | **0.145** / **0.185** / 6119 / 70.78 | 0.125 / **0.164** / **5008** / 131.12 |
+| Long full | 4.713 / 6.519 / 206 / 5.28 | 6.884 / 7.849 / 145 / 75.28 | **21.452** / **26.166** / **47** / **149.46** |
+| Long edit, fresh | 4.651 / 6.059 / 206 / 5.12 | 7.052 / 8.183 / 141 / 75.27 | **21.154** / **27.065** / **46** / 138.49 |
+| Long edit, incremental | 0.266 / 0.320 / 3586 / 6.75 | **0.576** / **0.709** / **1646** / 76.10 | 0.467 / **0.575** / 1945 / 139.49 |
+| Long direct control | 0.307 / 0.364 / 3118 / 3.38 | **0.616** / **0.749** / **1582** / 71.70 | 0.502 / **0.679** / **1782** / 128.78 |
+
+Native met every budget. Both candidate runs missed the same eight WASM
+metrics. The reference rerun also missed several budgets, but its worst p50 and
+p95 were lower than the candidate's on all three execution-only cases. Its
+long incremental and direct throughput were also higher. The rerun does not
+clear the WASM misses or isolate their cause.
+
+Standalone WASM linear-memory capacity reached 2.50 MiB for either short full
+case, 2.69 MiB for short incremental, 4.75 MiB for either long full case,
+6.44 MiB for long incremental, and 3.69 MiB for long direct. WASM memory does not
+shrink, so the end-of-batch size is the high-water capacity, not live or resident
+bytes. The shipped reference kernel's 256 MiB shared-memory layout ceiling is an
+upper bound, not memory committed by these workloads; reference linear-memory
+usage was not measured.
