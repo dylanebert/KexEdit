@@ -25,7 +25,7 @@ pub fn read_edit_ops(text: &str) -> Result<Json, String> {
 
 /// Serialize an inverse op list, including the terminal newline and signed zero.
 pub fn serialize_edit_inverse(inverse: &Json) -> String {
-    let mut text = stringify(inverse, inverse.root(), true);
+    let mut text = stringify(inverse, inverse.root(), Render::Artifact);
     text.push('\n');
     text
 }
@@ -38,7 +38,7 @@ pub fn apply_components(
     ops: &Json,
     components: &[Node],
 ) -> Result<Option<Json>, String> {
-    run(document, ops, components, None)
+    run(document, ops, components, None).map_err(|error| error.message())
 }
 
 /// Apply decoded components to a canonical v5 document as one transaction.
@@ -51,27 +51,80 @@ pub fn apply_lane_batch(
     ops: &Json,
     components: &[Node],
 ) -> Result<(LaneDocument, Json), Vec<u16>> {
+    apply_lane_batch_detailed(document, ops, components).map_err(|error| match error {
+        LaneBatchError::Component(error) => error.message().encode_utf16().collect(),
+        LaneBatchError::InvalidResult(reason) => reason,
+    })
+}
+
+#[derive(Debug)]
+pub enum LaneBatchError {
+    Component(ComponentError),
+    InvalidResult(Vec<u16>),
+}
+
+#[derive(Debug)]
+pub struct ComponentError {
+    pub index: usize,
+    pub reason: ComponentRefusal,
+}
+
+#[derive(Debug)]
+pub enum ComponentRefusal {
+    Invalid(String),
+    Stale {
+        path: String,
+        // Renderings for diagnostics, not artifacts. None means absent, not null.
+        expected: Option<String>,
+        found: Option<String>,
+        // Whether applying the object operation would leave the current value as is.
+        replacement_matches: bool,
+    },
+}
+
+impl ComponentError {
+    pub fn message(&self) -> String {
+        let index = self.index;
+        match &self.reason {
+            ComponentRefusal::Invalid(reason) => format!("op {index}: {reason}"),
+            ComponentRefusal::Stale { path, .. } => {
+                format!("op {index}: stale old value at {path}")
+            }
+        }
+    }
+}
+
+/// Apply the same v5 transaction with structured component refusals for presentation.
+pub fn apply_lane_batch_detailed(
+    document: &LaneDocument,
+    ops: &Json,
+    components: &[Node],
+) -> Result<(LaneDocument, Json), LaneBatchError> {
     let fields = parse_unique_json(&save_lane_document(document, FileRevision::Unmarked))
         .expect("canonical v5 writer must emit JSON");
     let mut inverse = Json::empty_array();
-    let edited = run(fields, ops, components, Some(&mut inverse))
-        .map_err(|reason| reason.encode_utf16().collect::<Vec<_>>())?;
+    let edited =
+        run(fields, ops, components, Some(&mut inverse)).map_err(LaneBatchError::Component)?;
     let validated = match &edited {
         Some(fields) => read_lane_document_order(fields),
         None => Err(invalid("root", "expected an object")),
     };
     let result_error = |reason: &[u16]| {
-        "invalid result: "
-            .encode_utf16()
-            .chain(reason.iter().copied())
-            .collect::<Vec<_>>()
+        LaneBatchError::InvalidResult(
+            "invalid result: "
+                .encode_utf16()
+                .chain(reason.iter().copied())
+                .collect(),
+        )
     };
     let (document, canonical_order) =
         validated.map_err(|error| result_error(error.diagnostic()))?;
     if !canonical_order {
-        return Err("invalid result: noncanonical transition order"
-            .encode_utf16()
-            .collect());
+        return Err(result_error(
+            &"noncanonical transition order"
+                .encode_utf16()
+                .collect::<Vec<_>>(),
+        ));
     }
     let Value::Array(undo) = inverse.root_mut() else {
         unreachable!()
@@ -85,11 +138,11 @@ fn run(
     ops: &Json,
     components: &[Node],
     mut inverse: Option<&mut Json>,
-) -> Result<Option<Json>, String> {
+) -> Result<Option<Json>, ComponentError> {
     let mut root = Some(document.root());
     for (i, &op) in components.iter().enumerate() {
         let edit = apply(&mut document, &mut root, ops, op)
-            .map_err(|reason| format!("op {i}: {reason}"))?;
+            .map_err(|reason| ComponentError { index: i, reason })?;
         if let Some(inverse) = inverse.as_deref_mut() {
             edit.snapshot(&document, ops, inverse);
         }
@@ -132,8 +185,13 @@ impl Change {
     }
 }
 
-fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Result<Change, String> {
-    let shape = || "invalid op shape".to_owned();
+fn apply(
+    doc: &mut Json,
+    root: &mut Option<Node>,
+    ops: &Json,
+    op: Node,
+) -> Result<Change, ComponentRefusal> {
+    let shape = || ComponentRefusal::Invalid("invalid op shape".into());
     let Value::Object(fields) = ops.get(op) else {
         return Err(shape());
     };
@@ -153,7 +211,9 @@ fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Resul
         if let Value::String(key) = ops.get(part) {
             for reserved in ["__proto__", "constructor", "prototype"] {
                 if key.iter().copied().eq(reserved.encode_utf16()) {
-                    return Err(format!("reserved path segment {reserved}"));
+                    return Err(ComponentRefusal::Invalid(format!(
+                        "reserved path segment {reserved}"
+                    )));
                 }
             }
         }
@@ -169,12 +229,22 @@ fn apply(doc: &mut Json, root: &mut Option<Node>, ops: &Json, op: Node) -> Resul
     {
         return Err(shape());
     }
-    let bad = || format!("bad path {}", stringify(ops, path, false));
-    let stale = || format!("stale old value at {}", stringify(ops, path, false));
+    let bad =
+        || ComponentRefusal::Invalid(format!("bad path {}", stringify(ops, path, Render::Path)));
     let check_old = |doc: &Json, actual, expected| match (actual, expected) {
         (Some(a), Some(b)) if same_value(doc, a, ops, b) => Ok(()),
         (None, None) => Ok(()),
-        _ => Err(stale()),
+        _ => Err(ComponentRefusal::Stale {
+            path: stringify(ops, path, Render::Path),
+            expected: expected.map(|node| stringify(ops, node, Render::Diagnostic)),
+            found: actual.map(|node| stringify(doc, node, Render::Diagnostic)),
+            replacement_matches: object
+                && match (actual, oi) {
+                    (Some(a), Some(b)) => same_value(doc, a, ops, b),
+                    (None, None) => true,
+                    _ => false,
+                },
+        }),
     };
     let change = |removed, inserted| Change {
         path,
@@ -278,8 +348,15 @@ fn same_value(a: &Json, left: Node, b: &Json, right: Node) -> bool {
     true
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Render {
+    Path,
+    Artifact,
+    Diagnostic,
+}
+
 // A bad path can contain any JSON value, not just valid path segments.
-fn stringify(json: &Json, root: Node, signed_zero: bool) -> String {
+fn stringify(json: &Json, root: Node, render: Render) -> String {
     enum Part<'a> {
         Node(crate::Node),
         Key(&'a [u16]),
@@ -296,15 +373,15 @@ fn stringify(json: &Json, root: Node, signed_zero: bool) -> String {
             Node(node) => match json.get(node) {
                 Value::Null => out.push_str("null"),
                 Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-                Value::Number(n) => {
-                    out.push_str(if signed_zero && *n == 0.0 && n.is_sign_negative() {
+                Value::Number(n) => out.push_str(
+                    if render != Render::Path && *n == 0.0 && n.is_sign_negative() {
                         "-0"
-                    } else if n.is_finite() {
+                    } else if n.is_finite() || render == Render::Diagnostic {
                         decimal.format(*n)
                     } else {
                         "null"
-                    })
-                }
+                    },
+                ),
                 Value::String(s) => quote(&mut out, s),
                 Value::Array(items) => {
                     out.push('[');

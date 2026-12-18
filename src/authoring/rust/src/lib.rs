@@ -8,7 +8,10 @@ mod sampled_document;
 mod save;
 mod state;
 
-pub use edit::{apply_components, apply_lane_batch, read_edit_ops, serialize_edit_inverse};
+pub use edit::{
+    ComponentError, ComponentRefusal, LaneBatchError, apply_components, apply_lane_batch,
+    apply_lane_batch_detailed, read_edit_ops, serialize_edit_inverse,
+};
 pub use envelope::{EnvelopeError, FileRevision, MotionVersion, RideEnvelope, read_ride_envelope};
 
 pub use json::{Json, Node, ReadError, Value, parse_unique_json};

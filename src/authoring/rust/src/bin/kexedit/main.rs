@@ -1,3 +1,4 @@
+mod file_edit;
 mod help;
 mod inspect;
 mod offset;
@@ -8,6 +9,7 @@ use std::{
     process::ExitCode,
 };
 
+use file_edit::{Edit, Ops};
 use kexedit_authoring::open_saved_ride;
 
 #[derive(Debug, PartialEq)]
@@ -25,6 +27,11 @@ enum Command<'a> {
         path: &'a str,
         read: Read,
         json: bool,
+    },
+    Edit {
+        path: &'a str,
+        edit: Edit,
+        ops: Ops<'a>,
     },
 }
 
@@ -44,7 +51,10 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
     if matches!(args, ["--help" | "-h"]) {
         return Ok(Command::Help(usage));
     }
-    if !matches!(verb, "get" | "sample" | "solve" | "observe") {
+    if !matches!(
+        verb,
+        "get" | "sample" | "solve" | "observe" | "apply" | "undo"
+    ) {
         return Err(format!("{verb}: not available in this executable"));
     }
     let Some((&path, args)) = args.split_first() else {
@@ -55,6 +65,19 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
     }
     if path.is_empty() || path.starts_with("--") {
         return Err(usage.trim_end().into());
+    }
+    if matches!(verb, "apply" | "undo") {
+        let ops = match args {
+            ["--ops-file", file] if !file.is_empty() && !file.starts_with("--") => Ops::File(file),
+            [text] if !text.starts_with("--") => Ops::Inline(text),
+            _ => return Err(usage.trim_end().into()),
+        };
+        let edit = if verb == "apply" {
+            Edit::Apply
+        } else {
+            Edit::Undo
+        };
+        return Ok(Command::Edit { path, edit, ops });
     }
     let mut args = args.iter().copied();
     let tick = if matches!(verb, "sample" | "observe") {
@@ -99,6 +122,9 @@ fn input_error(message: impl Into<String>) -> Failure {
 fn run(args: &[&str]) -> Result<String, Failure> {
     match parse(args).map_err(input_error)? {
         Command::Help(text) => Ok(text.into()),
+        Command::Edit { path, edit, ops } => {
+            file_edit::commit(path, edit, ops).map_err(input_error)
+        }
         Command::File { path, read, json } => {
             let text =
                 fs::read_to_string(path).map_err(|err| input_error(format!("{path}: {err}")))?;
