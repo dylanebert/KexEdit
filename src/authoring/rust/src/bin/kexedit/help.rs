@@ -78,11 +78,12 @@ Example: kexedit undo drop.kex --ops-file inverse.json
     ),
     (
         "host",
-        "Usage: kexedit host <ride> --target <socket> [--view [--no-open] [--offset <meters>]]
+        "Usage: kexedit host <ride> --target <socket>
+       kexedit host <ride> --target <socket> --view [--no-open] [--offset <m>]
 
 --view     Print and open a private URL for a read-only browser view.
 --no-open  Print the URL without opening a browser.
---offset   Set the signed observation offset for the view and hosted observe.
+--offset   Set the view offset in meters. Live observe uses it by default.
 
 Example: kexedit host drop.kex --target ride.sock --view --no-open --offset -1
 ",
