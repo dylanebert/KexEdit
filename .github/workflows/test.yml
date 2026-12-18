@@ -34,17 +34,20 @@ jobs:
             plan=$(bash checks.sh plan "$BASE" HEAD)
           fi
           echo "Checks: $plan"
-          if [[ $plan = *[![:space:]]* ]]; then
-            echo 'any=true' >> "$GITHUB_OUTPUT"
-            for tier in $plan; do
-              echo "$tier=true" >> "$GITHUB_OUTPUT"
-            done
-          fi
+          needs_bun=false
+          for tier in $plan; do
+            echo "$tier=true" >> "$GITHUB_OUTPUT"
+            if [[ $tier != selection ]]; then needs_bun=true; fi
+          done
+          echo "needs-bun=$needs_bun" >> "$GITHUB_OUTPUT"
+      - name: Check selection
+        if: steps.checks.outputs.selection == 'true'
+        run: bash checks.sh run selection
       - uses: oven-sh/setup-bun@v2
-        if: steps.checks.outputs.any == 'true'
+        if: steps.checks.outputs.needs-bun == 'true'
         with:
           bun-version-file: .bun-version
-      - if: steps.checks.outputs.any == 'true'
+      - if: steps.checks.outputs.needs-bun == 'true'
         run: bun install --frozen-lockfile
       - name: Benchmark driver
         if: steps.checks.outputs.benchmark == 'true'

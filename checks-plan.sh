@@ -1,0 +1,48 @@
+# Sourced by checks.sh; reads NUL-separated changed paths from Git.
+select_checks() {
+    local path selection= benchmark= kernel= authoring= focus= application= gpu= browser=
+    while IFS= read -r -d '' path; do
+        case "$path" in
+            checks-plan.sh|tests/check-selection.sh) selection=selection ;;
+            README.md|docs/*.md|CONTRIBUTING.md|AGENTS.md|benchmarks/rust-core/README.md|\
+            oracle/rust-core/*.md|tests/driven-policy/README.md|tests/resolved-march/README.md) ;;
+            benchmarks/rust-core/reference.ts|benchmarks/rust-core/baseline.jsonl) benchmark=benchmark ;;
+            tests/preload.ts) kernel=kernel; authoring=authoring-rust; application=application; gpu=gpu ;;
+            src/authoring/preload.ts) printf '%s\n' "$all"; return ;;
+            src/authoring/rust/*|oracle/rust-core/capture-v[56]-motion.ts|oracle/rust-core/saved-ride.check.ts|\
+            oracle/rust-core/capture-legacy-ride.ts|oracle/rust-core/v1-v4-motion-reference.jsonl|\
+            oracle/rust-core/v[56]-motion-reference.jsonl|oracle/rust-core/legacy-key-*.tsv) authoring=authoring-rust ;;
+            src/authoring/legacy_keys.rs|src/authoring/legacy_regions.rs)
+                kernel=kernel; authoring=authoring-rust; focus=focus ;;
+            # Rust, not its TS consumers: kernel verifies the release bytes are unchanged.
+            src/trajectory/kernel/*.rs|src/trajectory/kernel/Cargo.toml|src/trajectory/kernel/Cargo.lock) kernel=kernel ;;
+            src/trajectory/kernel/build.ts|src/trajectory/kernel/nightly|src/authoring/*.rs|\
+            tests/driven-policy/*|tests/resolved-march/*|oracle/rust-core/execution*|\
+            oracle/rust-core/check-execution-*|oracle/rust-core/*spatial-*) kernel=kernel; focus=focus ;;
+            oracle/rust-core/*)
+                kernel=kernel; authoring=authoring-rust; focus=focus ;;
+            src/*.gpu.test.ts) application=application; gpu=gpu ;;
+            src/trajectory/*.test.ts|src/path/*.test.ts) focus=focus ;;
+            src/*.test.ts) application=application ;;
+            src/path/*.fixture.ts) benchmark=benchmark; focus=focus ;;
+            src/trajectory/kernel.wasm.ts)
+                benchmark=benchmark; kernel=kernel; focus=focus; browser=${browser:-browser-smoke} ;;
+            src/trajectory/train.ts) application=application ;;
+            src/trajectory/observe.ts)
+                application=application; gpu=gpu; browser=browser ;;
+            src/trajectory/*.ts|src/path/path.ts)
+                benchmark=benchmark; kernel=kernel; application=application; gpu=gpu; browser=browser ;;
+            tests/*.e2e.ts|tests/ride-fixture.ts|playwright.config.ts) browser=browser ;;
+            src/authoring/first-drop.kex)
+                benchmark=benchmark; application=application; gpu=gpu; browser=browser ;;
+            src/authoring/*.ts)
+                benchmark=benchmark; kernel=kernel; application=application; gpu=gpu; browser=browser ;;
+            src/*.svelte|src/*.css|src/path/*.ts|src/timeline/*.ts|src/authoring/*.kex|\
+            src/main.ts|src/page-subject.ts|src/ride.ts|src/world.ts|src/playback.ts|src/transport.ts|\
+            src/presentation.ts|src/rider-view.ts|src/capability.ts)
+                application=application; gpu=gpu; browser=browser ;;
+            *) printf '%s\n' "$all"; return ;;
+        esac
+    done
+    printf '%s\n' "$selection $benchmark $kernel $authoring ${application:-$focus} $gpu $browser"
+}

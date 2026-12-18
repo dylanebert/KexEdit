@@ -29,15 +29,18 @@ put src/trajectory/kernel.wasm.ts
 put src/authoring/rust/src/lib.rs
 put oracle/rust-core/saved-ride.check.ts
 base=$(commit)
-full='benchmark kernel authoring-rust application gpu browser'
+full='selection benchmark kernel authoring-rust application gpu browser'
+expect '' "$base" HEAD
+put checks-plan.sh
+selector=$(commit)
+expect 'selection' "$base" "$selector"
 expect "$full"
 expect "$full" missing HEAD
-expect '' "$base" HEAD
 put docs/notes.md changed
 put README.md
 put oracle/rust-core/README.md
 docs=$(commit)
-expect '' "$base" "$docs"
+expect '' "$selector" "$docs"
 put src/trajectory/kernel.wasm.ts changed
 kernel=$(commit)
 expect 'benchmark kernel focus browser-smoke' "$docs" "$kernel"
@@ -64,12 +67,15 @@ put oracle/rust-core/v1-v4-motion-reference.jsonl
 saved=$(commit)
 expect 'authoring-rust' "$sampled" "$saved"
 put src/trajectory/kernel/execution.rs
-put oracle/rust-core/execution-targets.check.ts
 native=$(commit)
-expect 'kernel focus' "$saved" "$native"
+expect 'kernel' "$saved" "$native"
+put oracle/rust-core/execution-targets.check.ts
+oracle_execution=$(commit)
+expect 'kernel focus' "$native" "$oracle_execution"
+expect 'kernel focus' "$saved" "$oracle_execution"
 put src/trajectory/observe.test.ts
 test=$(commit)
-expect 'focus' "$native" "$test"
+expect 'focus' "$oracle_execution" "$test"
 put oracle/rust-core/edit-targets.check.ts
 oracle=$(commit)
 expect 'kernel authoring-rust focus' "$test" "$oracle"
@@ -94,9 +100,32 @@ expect 'benchmark kernel application gpu browser' "$fixture" "$mixed"
 put .github/workflows/other.yml
 unknown=$(commit)
 expect "$full" "$mixed" "$unknown"
+put tests/check-selection.sh
+selector_test=$(commit)
+expect 'selection' "$unknown" "$selector_test"
+put src/trajectory/kernel/lib.rs
+selector_kernel=$(commit)
+expect 'selection kernel' "$unknown" "$selector_kernel"
+put checks.sh
+runner_change=$(commit)
+expect "$full" "$selector_kernel" "$runner_change"
+expect "$full" "$unknown" "$runner_change"
+put src/authoring/legacy_regions.rs
+legacy_regions=$(commit)
+expect 'kernel authoring-rust focus' "$runner_change" "$legacy_regions"
+put src/trajectory/kernel/Cargo.toml
+manifest=$(commit)
+expect 'kernel' "$legacy_regions" "$manifest"
+put src/trajectory/kernel/build.ts
+build_driver=$(commit)
+expect 'kernel focus' "$manifest" "$build_driver"
+put src/trajectory/kernel/extra-input.bin
+unknown_kernel=$(commit)
+expect "$full" "$build_driver" "$unknown_kernel"
 
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
-put tests/check-selection.sh ':'
+put tests/check-selection.sh 'echo selector-fixture'
+[[ $(bash "$runner" run selection | tail -n 1) == selector-fixture ]]
 mkdir bin
 for tool in bun cargo bunx; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "${0##*/}" "$*"\n' > "bin/$tool"
