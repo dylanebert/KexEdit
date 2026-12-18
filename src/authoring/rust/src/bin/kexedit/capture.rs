@@ -58,9 +58,9 @@ pub fn absolute(output: &str) -> Result<String, Failure> {
         .map_err(|_| input_error("capture: output path must be UTF-8"))
 }
 
-pub fn file(path: &str, capture: Capture<'_>) -> Result<String, Failure> {
+pub fn file(requested: &str, capture: Capture<'_>) -> Result<String, Failure> {
     let output = absolute(capture.output)?;
-    let path = fs::canonicalize(path).map_err(failure)?;
+    let path = fs::canonicalize(requested).map_err(failure)?;
     let mut ride = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
@@ -75,8 +75,12 @@ pub fn file(path: &str, capture: Capture<'_>) -> Result<String, Failure> {
     kexedit_authoring::open_saved_ride(&snapshot)
         .map_err(|err| input_error(String::from_utf16_lossy(&err)))?;
     render(&snapshot, &source, &output, capture.replace, || {
-        if !same_file(&fs::metadata(&path)?, &source) {
-            return Err(io::Error::other("ride changed during capture"));
+        // Keep the requested lookup, including symlinked parents and `..`.
+        // The canonical path alone cannot detect a retargeted input alias.
+        for lookup in [&path, Path::new(requested)] {
+            if !fs::metadata(lookup).is_ok_and(|current| same_file(&current, &source)) {
+                return Err(io::Error::other("ride changed during capture"));
+            }
         }
         Ok(())
     })

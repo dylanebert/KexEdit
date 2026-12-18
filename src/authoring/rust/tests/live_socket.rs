@@ -414,6 +414,67 @@ fn entered(case: &Case) -> String {
     }
 }
 
+fn capture_refuses_retargeted_input(parent_alias: bool) {
+    let case = Case::new();
+    let (alias, from, to, input, output) = if parent_alias {
+        for dir in ["old", "new"] {
+            fs::create_dir(case.0.join(dir)).unwrap();
+        }
+        ("alias", "old", "new", "alias/ride.kex", "new/ride.kex")
+    } else {
+        (
+            "alias.kex",
+            "ride.kex",
+            "other.kex",
+            "alias.kex",
+            "other.kex",
+        )
+    };
+    let original = if parent_alias { "old/ride.kex" } else { from };
+    fs::write(case.0.join(original), RIDE).unwrap();
+    let destination = RIDE.replacen("\"speed\": 6.7", "\"speed\": 8", 1);
+    assert_ne!(destination, RIDE);
+    fs::write(case.0.join(output), &destination).unwrap();
+    symlink(from, case.0.join(alias)).unwrap();
+    let child = capture_command(
+        &case,
+        "gate",
+        &["capture", input, "--output", output, "--replace"],
+    )
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+    entered(&case);
+    symlink(to, case.0.join("next-alias")).unwrap();
+    fs::rename(case.0.join("next-alias"), case.0.join(alias)).unwrap();
+    fs::write(case.0.join("release"), "").unwrap();
+    diagnostic(
+        child.wait_with_output().unwrap(),
+        "ride changed during capture",
+    );
+    assert_eq!(fs::read_to_string(case.0.join(input)).unwrap(), destination);
+    assert_eq!(
+        fs::read_to_string(case.0.join(output)).unwrap(),
+        destination
+    );
+    assert_eq!(fs::read_to_string(case.0.join(original)).unwrap(), RIDE);
+    no_capture_staging(&case);
+    if parent_alias {
+        assert_eq!(fs::read_dir(case.0.join("new")).unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn capture_file_refuses_retargeted_input_symlink() {
+    capture_refuses_retargeted_input(false);
+}
+
+#[test]
+fn capture_file_refuses_retargeted_input_parent_symlink() {
+    capture_refuses_retargeted_input(true);
+}
+
 #[test]
 fn capture_live_serializes_publication_and_rechecks_replacement() {
     let case = Case::new();
