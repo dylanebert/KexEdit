@@ -116,6 +116,18 @@ impl Directory {
         })
     }
 
+    pub fn link_to(&self, from: &CStr, directory: &Self, to: &CStr) -> io::Result<()> {
+        status(unsafe {
+            libc::linkat(
+                self.0.as_raw_fd(),
+                from.as_ptr(),
+                directory.0.as_raw_fd(),
+                to.as_ptr(),
+                0,
+            )
+        })
+    }
+
     pub fn remove_file(&self, name: &CStr) -> io::Result<()> {
         status(unsafe { libc::unlinkat(self.0.as_raw_fd(), name.as_ptr(), 0) })
     }

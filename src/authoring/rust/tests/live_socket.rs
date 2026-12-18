@@ -35,7 +35,10 @@ impl Case {
 
     fn cmd(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_kexedit"));
-        cmd.current_dir(&self.0).args(args);
+        cmd.current_dir(&self.0)
+            .env_remove("KEXEDIT_CAPTURE_BUN")
+            .env_remove("KEXEDIT_CAPTURE_COMPANION")
+            .args(args);
         cmd
     }
 
@@ -44,9 +47,12 @@ impl Case {
     }
 
     fn start(&self) -> Host {
+        self.start_with(self.cmd(&["host", "ride.kex", "--target", "sock"]))
+    }
+
+    fn start_with(&self, mut cmd: Command) -> Host {
         let host = Host(
-            self.cmd(&["host", "ride.kex", "--target", "sock"])
-                .stdout(Stdio::null())
+            cmd.stdout(Stdio::null())
                 .stderr(Stdio::piped())
                 .spawn()
                 .unwrap(),
@@ -112,6 +118,356 @@ fn reply(mut socket: UnixStream) -> Value {
     let mut text = String::new();
     socket.read_to_string(&mut text).unwrap();
     serde_json::from_str(&text).unwrap()
+}
+
+// The controlled renderer writes its input as the artifact so a valid-looking
+// receipt cannot hide the wrong source bytes. Production runs the Bun entry instead.
+fn capture_command(case: &Case, mode: &str, args: &[&str]) -> Command {
+    let companion = case.0.join("renderer");
+    if !companion.exists() {
+        fs::write(
+            &companion,
+            r#"#!/bin/sh
+set -eu
+[ "$PWD/renderer" = "$0" ]
+[ "$PWD/entry.ts" = "$1" ]
+printf 'launch\n' >> launches
+/bin/cat > "$2"
+case "${CAPTURE_MODE}" in
+    fail) echo 'controlled renderer failure' >&2; exit 7;;
+    bad-receipt) echo '{}'; exit;;
+    gate) : > entered; while [ ! -e release ]; do /bin/sleep .01; done;;
+    timeout) echo "$$" > entered; exec /bin/sleep 60;;
+esac
+printf '%s\n' '{"width":1,"height":2,"camera":{"position":[1,2,3],"rotation":[0,0,0,1],"fov":45}}'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&companion, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(case.0.join("entry.ts"), "unused by the controlled renderer").unwrap();
+    }
+    let mut cmd = case.cmd(args);
+    cmd.env("KEXEDIT_CAPTURE_BUN", companion)
+        .env("KEXEDIT_CAPTURE_COMPANION", case.0.join("entry.ts"))
+        .env("CAPTURE_MODE", mode);
+    cmd
+}
+
+fn diagnostic(output: Output, expected: &str) {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(expected),
+        "{output:?}"
+    );
+}
+
+fn no_capture_staging(case: &Case) {
+    assert!(fs::read_dir(&case.0).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".kexedit-")
+    }));
+}
+
+#[test]
+fn capture_file_uses_explicit_companion_and_keeps_existing_artifacts_on_failure() {
+    let case = Case::new();
+    let args = ["capture", "ride.kex", "--output", "drop.png"];
+    let mut control = capture_command(&case, "ok", &args);
+    let unconfigured = case.cmd(&args).env("PATH", &case.0).output().unwrap();
+    diagnostic(unconfigured, "set KEXEDIT_CAPTURE_BUN");
+    diagnostic(
+        capture_command(&case, "ok", &args)
+            .env("KEXEDIT_CAPTURE_COMPANION", "entry.ts")
+            .output()
+            .unwrap(),
+        "set KEXEDIT_CAPTURE_COMPANION",
+    );
+    diagnostic(
+        capture_command(&case, "ok", &args)
+            .env("KEXEDIT_CAPTURE_BUN", case.0.join("absent"))
+            .output()
+            .unwrap(),
+        "cannot start companion",
+    );
+    assert!(case.run(&["solve", "ride.kex"]).status.success());
+    assert!(!case.0.join("launches").exists());
+    assert!(!case.0.join("drop.png").exists());
+    let result = control.output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+        json!({
+            "output": case.0.join("drop.png"), "width": 1, "height": 2,
+            "camera": {"position": [1,2,3], "rotation": [0,0,0,1], "fov":45}
+        })
+    );
+    assert_eq!(fs::read_to_string(case.0.join("drop.png")).unwrap(), RIDE);
+    fs::write(case.0.join("drop.png"), "keep me").unwrap();
+    diagnostic(
+        capture_command(&case, "ok", &args).output().unwrap(),
+        "already exists",
+    );
+    let replace = ["capture", "ride.kex", "--output", "drop.png", "--replace"];
+    for (mode, expected) in [
+        ("fail", "controlled renderer failure"),
+        ("bad-receipt", "invalid companion receipt"),
+    ] {
+        diagnostic(
+            capture_command(&case, mode, &replace).output().unwrap(),
+            expected,
+        );
+        assert_eq!(
+            fs::read_to_string(case.0.join("drop.png")).unwrap(),
+            "keep me"
+        );
+        no_capture_staging(&case);
+    }
+    assert_eq!(
+        fs::read_to_string(case.0.join("launches")).unwrap(),
+        "launch\n".repeat(3)
+    );
+    assert_eq!(case.bytes(), RIDE);
+}
+
+#[test]
+fn capture_refuses_ride_and_alias_replacements_in_file_and_live_modes() {
+    let case = Case::new();
+    fs::hard_link(case.0.join("ride.kex"), case.0.join("hard.kex")).unwrap();
+    symlink("ride.kex", case.0.join("alias.kex")).unwrap();
+    symlink(&case.0, case.0.join("via-dir")).unwrap();
+    let mut host = case.start_with(capture_command(
+        &case,
+        "ok",
+        &["host", "ride.kex", "--target", "sock"],
+    ));
+    for (output, expected) in [
+        ("ride.kex", "cannot replace its ride"),
+        ("hard.kex", "cannot replace its ride"),
+        ("via-dir/ride.kex", "cannot replace its ride"),
+        ("alias.kex", "can only replace a regular file"),
+        ("sock", "can only replace a regular file"),
+    ] {
+        let tail = ["--output", output, "--replace"];
+        diagnostic(
+            capture_command(
+                &case,
+                "ok",
+                &[&["capture", "alias.kex"][..], &tail].concat(),
+            )
+            .output()
+            .unwrap(),
+            expected,
+        );
+        diagnostic(
+            case.run(&[&["capture", "--target", "sock"][..], &tail].concat()),
+            expected,
+        );
+    }
+    assert_eq!(case.bytes(), RIDE);
+    assert_eq!(fs::read_to_string(case.0.join("hard.kex")).unwrap(), RIDE);
+    assert_eq!(
+        fs::read_link(case.0.join("alias.kex")).unwrap(),
+        PathBuf::from("ride.kex")
+    );
+    assert!(!case.0.join("launches").exists());
+    case.stop(&mut host);
+    no_capture_staging(&case);
+}
+
+#[test]
+fn capture_live_uses_exact_committed_bytes_and_client_output_path() {
+    let case = Case::new();
+    let initial = format!("\n{RIDE}\n");
+    fs::write(case.0.join("ride.kex"), &initial).unwrap();
+    let mut host = case.start_with(capture_command(
+        &case,
+        "ok",
+        &["host", "ride.kex", "--target", "sock"],
+    ));
+    let cwd = case.0.join("client");
+    fs::create_dir(&cwd).unwrap();
+    let capture = |expected: &str| {
+        let result = case
+            .cmd(&[
+                "capture",
+                "--target",
+                "../sock",
+                "--output",
+                "drop.png",
+                "--replace",
+            ])
+            .current_dir(&cwd)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.stdout).unwrap()["output"],
+            json!(cwd.join("drop.png"))
+        );
+        assert_eq!(fs::read_to_string(cwd.join("drop.png")).unwrap(), expected);
+        assert!(!case.0.join("drop.png").exists());
+    };
+    capture(&initial);
+    assert!(
+        case.run(&["apply", "--target", "sock", EDIT])
+            .status
+            .success()
+    );
+    let committed = case.bytes();
+    assert_ne!(committed, RIDE);
+    // An in-place out-of-band write preserves the inode but is not the host's
+    // committed revision. A renderer that reopens the path would paint it.
+    fs::write(case.0.join("ride.kex"), RIDE).unwrap();
+    capture(&committed);
+    assert_eq!(case.bytes(), RIDE);
+    assert!(case.run(&["undo", "--target", "sock"]).status.success());
+    capture(RIDE);
+    assert_eq!(case.bytes(), RIDE);
+    case.stop(&mut host);
+    no_capture_staging(&case);
+}
+
+#[test]
+fn capture_live_failure_does_not_retry_or_change_undo_history() {
+    let case = Case::new();
+    let host_args = ["host", "ride.kex", "--target", "sock"];
+    let args = [
+        "capture",
+        "--target",
+        "sock",
+        "--output",
+        "drop.png",
+        "--replace",
+    ];
+    let mut host = case.start();
+    diagnostic(case.run(&args), "set KEXEDIT_CAPTURE_BUN");
+    case.stop(&mut host);
+
+    let mut host = case.start_with(capture_command(&case, "fail", &host_args));
+    assert!(
+        case.run(&["apply", "--target", "sock", EDIT])
+            .status
+            .success()
+    );
+    let committed = case.bytes();
+    assert_ne!(committed, RIDE);
+    fs::write(case.0.join("drop.png"), "old artifact").unwrap();
+    diagnostic(case.run(&args), "controlled renderer failure");
+    assert_eq!(case.bytes(), committed);
+    assert_eq!(
+        case.run(&["get", "--target", "sock"]).stdout,
+        committed.as_bytes()
+    );
+    assert_eq!(
+        fs::read_to_string(case.0.join("drop.png")).unwrap(),
+        "old artifact"
+    );
+    assert_eq!(
+        fs::read_to_string(case.0.join("launches")).unwrap(),
+        "launch\n"
+    );
+    assert!(case.run(&["undo", "--target", "sock"]).status.success());
+    assert_eq!(case.bytes(), RIDE);
+    case.stop(&mut host);
+    no_capture_staging(&case);
+}
+
+fn entered(case: &Case) -> String {
+    let start = Instant::now();
+    loop {
+        match fs::read_to_string(case.0.join("entered")) {
+            Ok(text) => return text,
+            Err(err) => assert!(start.elapsed() < WAIT, "companion did not enter: {err}"),
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn capture_live_serializes_publication_and_rechecks_replacement() {
+    let case = Case::new();
+    let mut host = case.start_with(capture_command(
+        &case,
+        "gate",
+        &["host", "ride.kex", "--target", "sock"],
+    ));
+    let output = case.0.join("drop.png");
+    let capture = case.request(&["capture", "--output", output.to_str().unwrap(), "--replace"]);
+    entered(&case);
+    let mut apply = case.request(&["apply", EDIT]);
+    apply
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    let mut probe = [0];
+    assert!(matches!(
+        apply.read(&mut probe).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+    ));
+    assert_eq!(case.bytes(), RIDE);
+    fs::hard_link(case.0.join("ride.kex"), &output).unwrap();
+    fs::write(case.0.join("release"), "").unwrap();
+    assert!(
+        reply(capture)["error"]
+            .as_str()
+            .unwrap()
+            .contains("cannot replace its ride")
+    );
+    apply.set_read_timeout(Some(WAIT)).unwrap();
+    assert!(reply(apply)["stdout"].is_string());
+    assert_eq!(fs::read_to_string(output).unwrap(), RIDE);
+    assert_ne!(case.bytes(), RIDE);
+    assert_eq!(
+        fs::read_to_string(case.0.join("launches")).unwrap(),
+        "launch\n"
+    );
+    case.stop(&mut host);
+    no_capture_staging(&case);
+}
+
+#[test]
+fn capture_live_timeout_reaps_companion_and_releases_host_for_stop() {
+    let case = Case::new();
+    let mut host = case.start_with(capture_command(
+        &case,
+        "timeout",
+        &["host", "ride.kex", "--target", "sock"],
+    ));
+    let output = case.0.join("drop.png");
+    let capture = case.request(&["capture", "--output", output.to_str().unwrap()]);
+    capture
+        .set_read_timeout(Some(Duration::from_secs(19)))
+        .unwrap();
+    entered(&case);
+    let stop = case.request(&["stop"]);
+    stop.set_read_timeout(Some(Duration::from_secs(19)))
+        .unwrap();
+    assert!(
+        reply(capture)["error"]
+            .as_str()
+            .unwrap()
+            .contains("companion timed out")
+    );
+    assert_eq!(reply(stop), json!({"stdout": ""}));
+    assert!(host.0.wait().unwrap().success());
+    let pid: libc::pid_t = fs::read_to_string(case.0.join("entered"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+    assert_eq!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::ESRCH)
+    );
+    assert_eq!(case.bytes(), RIDE);
+    assert!(!output.exists());
+    assert!(!case.0.join("sock").exists());
+    assert!(!case.0.join("ride.kex.kexedit-lock").exists());
+    no_capture_staging(&case);
 }
 
 #[test]

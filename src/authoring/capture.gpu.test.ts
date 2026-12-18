@@ -7,9 +7,10 @@ import { pathOffsetPose } from "../path/placement";
 import { openSavedRide, solveRide } from "./document";
 import { straightRates } from "../testing/sampled-ride";
 
-const cli = join(import.meta.dir, "cli.ts");
-function run(...args: string[]) {
-    const { exitCode, stdout, stderr } = Bun.spawnSync([process.execPath, cli, ...args]);
+const candidate = Bun.env.KEXEDIT_NATIVE_CAPTURE_TEST;
+const cli = candidate ? [candidate] : [process.execPath, join(import.meta.dir, "cli.ts")];
+function run(cwd: string, ...args: string[]) {
+    const { exitCode, stdout, stderr } = Bun.spawnSync([...cli, ...args], { cwd: candidate ? cwd : undefined });
     return { code: exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
 }
 
@@ -44,7 +45,7 @@ test("opening capture fits all four cars on a 1.86 m solved straight", async () 
         const bytes = JSON.stringify(straightRates(93));
         await writeFile(ride, bytes);
         expect(solveRide(openSavedRide(bytes)).ride!.path().path.header.length).toBeCloseTo(1.86, 5);
-        const result = run("capture", ride, "--output", output);
+        const result = run(dir, "capture", ride, "--output", output);
         expect(result.code, result.stderr).toBe(0);
         const receipt: Receipt = JSON.parse(result.stdout);
         const image = PNG.sync.read(await readFile(output));
@@ -92,10 +93,10 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
     const ride = join(dir, "ride.kex"), target = join(dir, "sock"), output = join(dir, "drop.png");
     const bytes = await readFile(join(import.meta.dir, "first-drop.kex"), "utf8");
     await writeFile(ride, bytes);
-    const host = Bun.spawn([process.execPath, cli, "host", ride, "--target", target], { stderr: "pipe" });
+    const host = Bun.spawn([...cli, "host", ride, "--target", target], { cwd: candidate ? dir : undefined, stderr: "pipe" });
     const hostStderr = new Response(host.stderr).text();
-    const local = (verb: string, ...args: string[]) => run(verb, ride, ...args);
-    const remote = (verb: string, ...args: string[]) => run(verb, "--target", target, ...args);
+    const local = (verb: string, ...args: string[]) => run(dir, verb, ride, ...args);
+    const remote = (verb: string, ...args: string[]) => run(dir, verb, "--target", target, ...args);
     try {
         for (let i = 0; i < 100 && !(await lstat(target).catch(() => undefined)); i++) await Bun.sleep(10);
         const before = local("solve");
@@ -149,6 +150,19 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
         expect(remote("solve")).toEqual(before);
         expect(remote("get").stdout).toBe(bytes);
         expect(await readFile(ride, "utf8")).toBe(bytes);
+
+        if (candidate) {
+            const edit = remote("apply", '[{"p":["initial","speed"],"od":6.7,"oi":8}]');
+            expect(edit.code, edit.stderr).toBe(0);
+            const live = remote("capture", "--output", output, "--replace");
+            expect(live.code, live.stderr).toBe(0);
+            const edited = await readFile(output);
+            expect(edited.equals(png), "the edited snapshot must change the rendered view").toBe(false);
+            const fromFile = local("capture", "--output", output, "--replace");
+            expect(fromFile.code, fromFile.stderr).toBe(0);
+            expect(fromFile.stdout).toBe(live.stdout);
+            expect(await readFile(output)).toEqual(edited);
+        }
         expect(remote("stop").code).toBe(0);
         const stderr = await hostStderr;
         expect(await host.exited, stderr).toBe(0);
@@ -158,4 +172,4 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
         await host.exited;
         await rm(dir, { recursive: true, force: true });
     }
-}, 9_000);
+}, candidate ? 25_000 : 9_000);

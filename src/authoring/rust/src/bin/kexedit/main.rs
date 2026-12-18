@@ -1,4 +1,6 @@
 #[cfg(unix)]
+mod capture;
+#[cfg(unix)]
 mod directory;
 mod file_edit;
 mod help;
@@ -33,6 +35,11 @@ enum Command<'a> {
         read: Read,
         json: bool,
     },
+    #[cfg(unix)]
+    Capture {
+        path: &'a str,
+        capture: capture::Capture<'a>,
+    },
     Edit {
         path: &'a str,
         edit: Edit,
@@ -51,6 +58,8 @@ enum Command<'a> {
 #[derive(Debug, PartialEq)]
 enum Live<'a> {
     Read(Read, bool),
+    #[cfg(unix)]
+    Capture(capture::Capture<'a>),
     Apply(Ops<'a>),
     Undo,
     Stop,
@@ -73,8 +82,9 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
     if matches!(args, ["--help" | "-h"]) {
         return Ok(Command::Help(usage));
     }
+    #[cfg(not(unix))]
     if verb == "capture" {
-        return Err(format!("{verb}: not available in this executable"));
+        return Err("capture: requires a Unix executable".into());
     }
     let invalid = || usage.trim_end().to_owned();
     let valid_path = |path: &str| !path.is_empty() && !path.starts_with("--");
@@ -95,6 +105,8 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
             "stop" if args.is_empty() => Live::Stop,
             "describe" if args.is_empty() => Live::Describe,
             "apply" => Live::Apply(parse_ops(args).ok_or_else(invalid)?),
+            #[cfg(unix)]
+            "capture" => Live::Capture(capture::parse(args).ok_or_else(invalid)?),
             "get" | "sample" | "solve" | "observe" => {
                 let (read, json) = parse_read(verb, args)?;
                 Live::Read(read, json)
@@ -117,6 +129,13 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
             Edit::Undo
         };
         return Ok(Command::Edit { path, edit, ops });
+    }
+    #[cfg(unix)]
+    if verb == "capture" {
+        return Ok(Command::Capture {
+            path,
+            capture: capture::parse(args).ok_or_else(invalid)?,
+        });
     }
     let (read, json) = parse_read(verb, args)?;
     Ok(Command::File { path, read, json })
@@ -185,6 +204,8 @@ fn run(args: &[&str]) -> Result<String, Failure> {
             let ride = load(Path::new(path)).map_err(input_error)?;
             inspect::present(inspect::read(&ride, read)?, read, json)
         }
+        #[cfg(unix)]
+        Command::Capture { path, capture } => capture::file(path, capture),
         #[cfg(unix)]
         Command::Host { path, target } => live::host(path, target),
         #[cfg(unix)]

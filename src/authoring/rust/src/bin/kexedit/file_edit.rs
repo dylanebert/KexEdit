@@ -95,17 +95,19 @@ impl Writer {
         Ok(Self { file, _lock: lock })
     }
 
-    fn load(&self) -> Result<SavedRide, String> {
+    fn load(&self) -> Result<(SavedRide, String), String> {
+        let error = |err| format!("{}: {err}", self.file.display());
         #[cfg(not(unix))]
-        return super::load(&self.file);
+        let text = fs::read_to_string(&self.file).map_err(error)?;
         #[cfg(unix)]
-        {
+        let text = {
             let mut text = String::new();
-            (&self.ride)
-                .read_to_string(&mut text)
-                .map_err(|err| format!("{}: {err}", self.file.display()))?;
-            kexedit_authoring::open_saved_ride(&text).map_err(|err| String::from_utf16_lossy(&err))
-        }
+            (&self.ride).read_to_string(&mut text).map_err(error)?;
+            text
+        };
+        let ride = kexedit_authoring::open_saved_ride(&text)
+            .map_err(|err| String::from_utf16_lossy(&err))?;
+        Ok((ride, text))
     }
 
     #[cfg(unix)]
@@ -150,18 +152,38 @@ pub fn commit(path: &str, edit: Edit, input: Ops<'_>) -> Result<String, String> 
 pub struct Session {
     writer: Writer,
     pub ride: SavedRide,
+    #[cfg(unix)]
+    snapshot: String,
     history: Vec<String>,
 }
 
 impl Session {
     pub fn open(path: &str) -> Result<Self, String> {
         let writer = Writer::open(path)?;
-        let ride = writer.load()?;
+        let (ride, _snapshot) = writer.load()?;
         Ok(Self {
             writer,
             ride,
+            #[cfg(unix)]
+            snapshot: _snapshot,
             history: Vec::new(),
         })
+    }
+
+    #[cfg(unix)]
+    pub fn capture(&self, capture: super::capture::Capture<'_>) -> Result<String, super::Failure> {
+        let source = self
+            .writer
+            .ride
+            .metadata()
+            .map_err(|err| super::input_error(err.to_string()))?;
+        super::capture::render(
+            &self.snapshot,
+            &source,
+            capture.output,
+            capture.replace,
+            || self.writer.ensure_current(),
+        )
     }
 
     #[cfg(unix)]
@@ -220,6 +242,8 @@ impl Session {
         };
         // Rename changes the visible ride even if directory sync fails.
         self.ride = SavedRide::Shaped(next);
+        #[cfg(unix)]
+        self.snapshot.clone_from(&bytes);
         let receipt = match edit {
             Edit::Apply => {
                 let inverse = serialize_edit_inverse(&inverse);
@@ -334,7 +358,7 @@ fn replace(writer: &mut Writer, bytes: &str) -> Result<(), ReplaceError> {
     stage_and_rename(&writer.file, bytes).map_err(ReplaceError::NotReplaced)
 }
 
-fn staging_name() -> String {
+pub(super) fn staging_name() -> String {
     static SERIAL: AtomicU64 = AtomicU64::new(0);
     let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
     format!(".kexedit-{}-{serial}", process::id())

@@ -21,6 +21,28 @@ export async function captureRide(text: string, ride: string, output: string, re
         if (source.dev === entry.dev && source.ino === entry.ino) throw new Error("capture cannot replace its ride");
     };
     await checkOutput();
+    const { png, ...receipt } = await renderRide(text);
+    const staging = await mkdtemp(join(dirname(output), ".kexedit-"));
+    try {
+        const staged = join(staging, "capture.png");
+        await writeFile(staged, png);
+        if (replace) {
+            await checkOutput();
+            await rename(staged, output);
+        } else {
+            await link(staged, output).catch(error => {
+                if (error.code === "EEXIST") throw exists();
+                throw error;
+            });
+        }
+    } finally {
+        await rm(staging, { recursive: true, force: true }).catch(() => {});
+    }
+    return { output, ...receipt };
+}
+
+/** Render saved bytes with view WASM, without opening or publishing a ride file. */
+export async function renderRide(text: string) {
     const read = await loadHeadlessRideReader();
     const { width, height } = CAPTURE_CONTRACT;
     const app = await openGpuApp({ plugins: [editorWorld()] });
@@ -50,21 +72,5 @@ export async function captureRide(text: string, ride: string, output: string, re
     } finally {
         app.dispose();
     }
-    const staging = await mkdtemp(join(dirname(output), ".kexedit-"));
-    try {
-        const staged = join(staging, "capture.png");
-        await writeFile(staged, png);
-        if (replace) {
-            await checkOutput();
-            await rename(staged, output);
-        } else {
-            await link(staged, output).catch(error => {
-                if (error.code === "EEXIST") throw exists();
-                throw error;
-            });
-        }
-    } finally {
-        await rm(staging, { recursive: true, force: true }).catch(() => {});
-    }
-    return { output, width, height, camera };
+    return { png, width, height, camera };
 }

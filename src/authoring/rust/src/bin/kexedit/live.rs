@@ -15,7 +15,7 @@ use kexedit_authoring::SavedRide;
 use serde_json::{Value, json};
 
 use super::{
-    Failure, Live, Read,
+    Failure, Live, Read, capture,
     file_edit::{Edit, Ops, Session},
     help, input_error, inspect, parse_read,
 };
@@ -35,6 +35,17 @@ pub fn client(target: &str, action: Live<'_>) -> Reply {
         Live::Undo => (vec!["undo".into()], None, true),
         Live::Stop => (vec!["stop".into()], None, false),
         Live::Describe => (vec!["describe".into()], None, false),
+        Live::Capture(request) => {
+            let mut words = vec![
+                "capture".into(),
+                "--output".into(),
+                capture::absolute(request.output)?,
+            ];
+            if request.replace {
+                words.push("--replace".into());
+            }
+            (words, None, false)
+        }
         Live::Read(read, json) => {
             let words = match read {
                 Read::Get => vec!["get".into()],
@@ -167,6 +178,9 @@ fn run_request(session: &mut Session, verb: &str, args: &[&str]) -> Reply {
             .map_err(input_error),
         ("undo", []) => session.edit(Edit::Undo, None).map_err(input_error),
         ("undo", _) => Err(input_error("host undo takes no inverse argument")),
+        ("capture", _) => session.capture(
+            capture::parse(args).ok_or_else(|| input_error("invalid host capture request"))?,
+        ),
         ("get" | "sample" | "solve" | "observe", _) => {
             let (read, json) = parse_read(verb, args).map_err(input_error)?;
             if json {
