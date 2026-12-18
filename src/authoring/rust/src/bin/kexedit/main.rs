@@ -1,5 +1,6 @@
 mod help;
 mod inspect;
+mod offset;
 
 use std::{
     env, fs,
@@ -39,10 +40,7 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
         [] | ["--help" | "-h" | "describe"] => return Ok(Command::Help(help::TOP)),
         [verb, args @ ..] => (*verb, args),
     };
-    let usage = help::command(verb).ok_or_else(|| match verb {
-        "slove" => "Unknown command 'slove'. Did you mean 'solve'?".into(),
-        _ => format!("Unknown command '{verb}'. Run kexedit --help for available commands."),
-    })?;
+    let usage = help::command(verb).ok_or_else(|| help::unknown(verb))?;
     if matches!(args, ["--help" | "-h"]) {
         return Ok(Command::Help(usage));
     }
@@ -72,8 +70,7 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
             "--offset" if verb == "observe" && offset.is_none() => {
                 offset = Some(
                     args.next()
-                        .and_then(|s| s.trim().parse::<f64>().ok())
-                        .filter(|n| n.is_finite())
+                        .and_then(offset::parse)
                         .ok_or("offset: expected finite meters")?,
                 );
             }
@@ -145,6 +142,10 @@ mod tests {
             (&["sample", "missing", "1e2"], "sample tick"),
             (&["observe", "missing", "9007199254740992"], "observe tick"),
             (&["observe", "missing", "0", "--offset"], "finite meters"),
+            (
+                &["observe", "missing", "0", "--offset", "0b2"],
+                "finite meters",
+            ),
             (
                 &["observe", "missing", "0", "--offset", "NaN"],
                 "finite meters",
