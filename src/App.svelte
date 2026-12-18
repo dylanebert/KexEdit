@@ -39,7 +39,7 @@
     let savedVerdict = $state<Awaited<ReturnType<typeof openRide>>>();
     let savedError = $state("");
     /** Open saved JSON text or a File read-only, and return the projected ride's verdict. */
-    async function openRide(source: string | File, rewind = true, offset = 0) {
+    async function openRide(source: string | File, rewind = true, offset = 0, onProjectAttempt?: () => void) {
         if (!shellReady || !project) throw new Error("KexEdit view is not ready");
         return selection.open(async check => {
             const text = typeof source === "string" ? source : await source.text();
@@ -48,6 +48,7 @@
             return { text, read: await reader };
         }, ({ read, text }) => {
             if (!project) throw new Error("Ride open was superseded");
+            onProjectAttempt?.();
             const version = project(read, text);
             transport.setObservationOffset(offset);
             // Opening starts paused at zero; a followed host edit keeps the person's playback.
@@ -103,11 +104,12 @@
                 const offset = Number(response.headers.get(hostViewOffsetHeader) ?? 0);
                 if (requested() && (text !== previous || offset !== previousOffset)) {
                     const first = !savedVerdict;
-                    // A committed ride can still fail to solve; name it and keep following the host.
-                    previous = text;
-                    previousOffset = offset;
                     try {
-                        await openRide(text, first, offset);
+                        await openRide(text, first, offset, () => {
+                            // Retry reader acquisition, but don't solve the same rejected ride on every poll.
+                            previous = text;
+                            previousOffset = offset;
+                        });
                         savedError = "";
                     } catch (error) {
                         if (!lifetime.signal.aborted) savedError = `Cannot show the host ride: ${error instanceof Error ? error.message : String(error)}`;

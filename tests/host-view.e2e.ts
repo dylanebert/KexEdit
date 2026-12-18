@@ -195,7 +195,65 @@ for (const isolated of [false, true]) test(`host view follows apply, undo and pl
     }
 });
 
+test("host view retries WASM loading on an unchanged ride", async ({ page }) => {
+    const dir = await mkdtemp(join(tmpdir(), "kexedit-view-retry-"));
+    const ride = join(dir, "ride.kex"), target = join(dir, "ride.sock");
+    try {
+        await copyFile("src/authoring/first-drop.kex", ride);
+        let loads = 0, polls = 0;
+        const snapshots = new Set<string>();
+        page.on("response", async response => {
+            if (new URL(response.url()).pathname === "/__kexedit/ride" && response.ok()) {
+                snapshots.add(await response.text());
+                polls++;
+            }
+        });
+        await page.route("**/assets/kexedit_view-*.wasm", async route => {
+            if (++loads === 1) await route.fulfill({ status: 503 });
+            else await route.continue();
+        });
+        const host = spawn("bun", [cli, "host", ride, "--target", target, "--view", "--no-open"],
+            { stdio: ["ignore", "pipe", "inherit"] });
+        const exited = once(host, "exit");
+        const output = createInterface({ input: host.stdout });
+        try {
+            const { value: url } = await output[Symbol.asyncIterator]().next();
+            await page.goto(url);
+            await expect.poll(() => polls).toBeGreaterThanOrEqual(3);
+            expect(snapshots.size).toBe(1);
+            expect(loads).toBe(2);
+            await expect(page.locator('[data-region="shell"]')).toHaveAttribute("data-ride-length", "650");
+            await expect(page.getByRole("alert")).toHaveCount(0);
+        } finally {
+            output.close();
+            host.kill("SIGTERM");
+            await exited;
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
 test("host view recovers when the host starts on a ride that fails to solve", async ({ page }) => {
+    await page.addInitScript(() => {
+        const instantiate = WebAssembly.Instance;
+        let solves = 0;
+        WebAssembly.Instance = new Proxy(instantiate, {
+            construct(target, args: ConstructorParameters<typeof WebAssembly.Instance>) {
+                const instance = new target(...args);
+                const solve = instance.exports.view_solve;
+                if (typeof solve !== "function") return instance;
+                return { exports: { ...instance.exports, view_solve(...input: number[]) {
+                    document.documentElement.dataset.viewSolves = String(++solves);
+                    return solve(...input);
+                } } };
+            },
+        });
+    });
+    let polls = 0;
+    page.on("response", response => {
+        if (new URL(response.url()).pathname === "/__kexedit/ride" && response.ok()) polls++;
+    });
     const dir = await mkdtemp(join(tmpdir(), "kexedit-view-"));
     const ride = join(dir, "ride.kex");
     const target = join(dir, "ride.sock");
@@ -216,6 +274,8 @@ test("host view recovers when the host starts on a ride that fails to solve", as
             expect(solved.status).toBe(2);
             const alert = page.getByRole("alert");
             await expect(alert).toContainText(solved.stderr.trim().replace(/^evaluation error: /, ""));
+            await expect.poll(() => polls).toBeGreaterThanOrEqual(4);
+            await expect(page.locator("html")).toHaveAttribute("data-view-solves", "1");
             // The first ride the view can show arrives through a followed edit.
             cliRun("apply", "--target", target, '[{"p":["transitions",0,"to"],"od":1e100,"oi":-0.2497659112738484}]');
             const shell = page.locator('[data-region="shell"]');
