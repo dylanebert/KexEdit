@@ -16,6 +16,8 @@ Chrome and canvas are not page content: no text selection, tap highlight, drag, 
 
 The [executable examples](docs/cli-contract.md) specify the native CLI. `solve`, `sample` and `observe` print one full-precision text result for both people and scripts. Keep the same format for files and live targets, terminals and pipes. `get`, `apply` and `undo` print reusable JSON documents or operations.
 
+Build the native candidate with `bash scripts/build-native-cli.sh` from the checkout. Run `scripts/kexedit-native.sh` by absolute path from another directory; ride and output paths are relative to the caller. Ordinary commands need Bash and the compiled binary, not Bun. For `capture` or `host --view`, install the project dependencies, put Bun on `PATH` and build the [viewer](#commands) (`build:view` for capture, `build` for hosting). The launcher locates the companion in this checkout.
+
 The Bun commands below still print JSON for inspection. Switch each reader’s parser with its executable. Reference mode checks the old behavior; native mode also checks the text contract.
 
 ## Commands
@@ -72,7 +74,8 @@ Run `bun run kexedit capture "$ride" --output "$dir/drop.png"`, or replace `"$ri
 
 ## Tests
 
-- `bun run test` runs cheap and GPU checks using Shallot's testing timeouts. `bash checks.sh run gpu` builds the viewer module before running just the GPU checks
+- `bun run test` runs cheap and GPU checks using Shallot's testing timeouts. `bash checks.sh run gpu` builds the viewer module and native CLI before running the GPU checks
+- `bash checks.sh run native-presentation` checks the native host’s HTTP guards, GPU capture and browser follow. When `gpu` or `browser` runs in the same invocation, that tier covers the corresponding presentation check
 - Run cheap checks alone with `bun run test --path-ignore-patterns '**/*.gpu.test.ts'`, or Dawn checks with `bun test src/view.gpu.test.ts src/authoring/capture.gpu.test.ts`; missing adapters fail rather than skip
 - After `bunx playwright install chromium`, `bunx playwright test --workers=1` builds the page and checks stepped presentation, interaction and lifecycle
 - Run `bash pre-land.sh BASE` to check the committed changes since the merge base with the branch you intend to land on. With no argument it uses the configured upstream; with no usable base it runs all tiers.
