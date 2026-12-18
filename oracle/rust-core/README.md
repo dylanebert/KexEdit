@@ -39,7 +39,7 @@ It checks both packed streams, accepted inputs, refusal, diagnostics, handle
 presence and published paths against the [pins](../../docs/rust-core-inventory.md#motion-and-publication).
 After each edit it compares the resumed result with a separate same-target
 handle forced to march from tick zero. Both targets also run the shared analytic
-motion cases. Observation and placement checks remain reference-only.
+motion cases. This check ends at publication; separate observation, placement and saved-ride release checks are mapped in the [release audit](../../docs/rust-core-audit.md).
 
 The capacity control is separate and on demand:
 `timeout 5s bun test ./oracle/rust-core/motion-execution-capacity.control.ts`.
@@ -696,7 +696,7 @@ timeout 60s bun test ./oracle/rust-core/observation-native.check.ts ./oracle/rus
 
 ## Reusing the cases
 
-`adapter.ts` defaults to `reference.ts`. Set `KEX_ORACLE_ADAPTER` to the absolute path of a Bun-loadable shim and run `bun test oracle/rust-core` to use the same cases and expectations against another target. The shim supplies the calls exported by `reference.ts`; the cases own the inputs, comparison rules and bounds. The CLI callback returns stdout, stderr and exit code. Scene-free calls expose logical packed streams and publication metadata, not native addresses. Exact incremental bytes are compared against a fresh solve **on the same target**, not against the reference's scratch memory. Only the pinned byte-capacity layout and stale append metadata characterizations are reference-only. The wider source suites still test the pin even when the adapter is overridden.
+`adapter.ts` defaults to `reference.ts`. Set `KEX_ORACLE_ADAPTER` to the absolute path of a Bun-loadable shim and run `bun test oracle/rust-core` to use the same cases and expectations against another target. The shim supplies the calls exported by `reference.ts`; the cases own the inputs, comparison rules and bounds. The CLI callback returns stdout, stderr and exit code. Scene-free calls expose logical packed streams and publication metadata, not native addresses. Exact incremental bytes are compared against a fresh solve **on the same target**, not against the reference's scratch memory. The adapter interface does not make every assertion portable: the pinned byte-capacity layout and stale append metadata characterize the reference, and no Rust adapter runs the CLI assertions. The wider source suites still exercise the TypeScript route even when the adapter is overridden.
 
 `canonical/` contains the pinned CLI's `get` output on the six legacy inputs in `src/authoring`. Both the legacy input and the canonical reopen must produce those bytes. Do not regenerate the goldens from a candidate. Numeric physics expectations are analytic and fixture-specific. Exact comparisons distinguish absent fields, signed zero, diagnostic text, counts, reason and tick. Bounded scalar and quaternion rules reject nonfinite values and have no default tolerance.
 
