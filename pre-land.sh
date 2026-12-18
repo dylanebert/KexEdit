@@ -7,4 +7,4 @@ if [[ ${1:-} != --full ]]; then
 fi
 plan=$(bash checks.sh plan "$base" HEAD)
 # The planner emits only fixed tier names.
-bash checks.sh run $plan
+bash checks.sh run-local $plan

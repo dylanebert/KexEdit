@@ -28,10 +28,15 @@ case "${1:-}" in
             printf '%s\n' "$all"
         fi
         ;;
-    run)
+    run|run-local)
+        mode=$1
         shift
         saved_ride_pending=1
         for tier in "$@"; do
+            if [[ $mode == run-local && $tier == blender-package && $(uname -s):$(uname -m) != Linux:x86_64 ]]; then
+                echo 'Deferred blender-package: runs in Linux x64 hosted CI (test and release).' >&2
+                continue
+            fi
             printf '\n== %s ==\n' "$tier"
             case "$tier" in
                 selection) bash tests/check-selection.sh ;;
@@ -90,5 +95,5 @@ case "${1:-}" in
             fi
         done
         ;;
-    *) echo 'Usage: bash checks.sh plan [BASE HEAD] | run [TIER ...]' >&2; exit 2 ;;
+    *) echo 'Usage: bash checks.sh plan [BASE HEAD] | {run|run-local} [TIER ...]' >&2; exit 2 ;;
 esac

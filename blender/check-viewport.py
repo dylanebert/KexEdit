@@ -14,6 +14,9 @@ import bpy
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 
+if not __debug__:
+    raise SystemExit('run the viewport checks without Python optimization')
+
 faulthandler.enable()
 bpy.context.preferences.view.show_splash = False
 archive, cli, evidence = map(lambda p: Path(p).resolve(), sys.argv[-3:])

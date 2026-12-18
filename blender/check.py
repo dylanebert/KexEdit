@@ -13,6 +13,9 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from unittest.mock import patch
 
+if not __debug__:
+    raise SystemExit('run the file-follow checks without Python optimization')
+
 fixtures = Path(__file__).resolve().parents[1] / 'src/authoring'
 ride = fixtures / 'first-drop.kex'
 straight = fixtures / 'straight.ride.json'

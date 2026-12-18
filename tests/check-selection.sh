@@ -227,6 +227,23 @@ put tests/check-selection.sh 'echo selector-fixture'
 commands=$(bash "$runner" run $(bash "$runner" plan "$assets" "$release_bench"))
 [[ $commands == $'\n== release-benchmark ==\nrelease-workload-fixture' ]]
 mkdir bin target
+printf '#!/usr/bin/env bash\ncase "$1" in -s) echo "$MODEL_OS" ;; -m) echo "$MODEL_ARCH" ;; *) exit 2 ;; esac\n' > bin/uname
+chmod +x bin/uname
+for host in 'Linux x86_64' 'Linux aarch64' 'Darwin arm64' 'Darwin x86_64'; do
+    read -r os arch <<< "$host"
+    model=(env PATH="$tmp/bin:$PATH" MODEL_OS="$os" MODEL_ARCH="$arch" bash "$runner")
+    result=$("${model[@]}" run-local blender-package selection 2>&1)
+    if [[ $host == 'Linux x86_64' ]]; then
+        grep -Fxq blender-package-fixture <<< "$result"
+        [[ $result != *Deferred* ]]
+    else
+        grep -Fxq 'Deferred blender-package: runs in Linux x64 hosted CI (test and release).' <<< "$result"
+        [[ $result != *blender-package-fixture* ]]
+    fi
+    grep -Fxq selector-fixture <<< "$result"
+    # Explicit requests and hosted CI use run, never the local filter.
+    [[ $("${model[@]}" run blender-package) == $'\n== blender-package ==\nblender-package-fixture' ]]
+done
 export CARGO_TARGET_DIR="$tmp/target"
 for tool in bun cargo bunx; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "${0##*/}" "$*"\n' > "bin/$tool"
