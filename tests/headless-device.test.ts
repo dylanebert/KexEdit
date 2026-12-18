@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { requireHostAdapter } from "./headless-device";
 
+test("accepts the hosted macOS Dawn paravirtual adapter only as real", () => {
+    const identity = "apple apple-paravirtual-device Metal driver on macOS Version 15.8.3 (Build 24H241)";
+    expect(() => requireHostAdapter("paravirtual", { class: "real", identity })).not.toThrow();
+    expect(() => requireHostAdapter("paravirtual", { class: "fallback", identity })).toThrow();
+});
+
 test("host guards distinguish paravirtual Mac, WARP and SwiftShader", () => {
     const mac = { class: "real", identity: "apple 0x0000 Apple Paravirtual device" };
     const warp = { class: "fallback", identity: "microsoft warp 0x008c Microsoft Basic Render Driver" };

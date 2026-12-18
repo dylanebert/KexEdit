@@ -1,6 +1,6 @@
 export function requireHostAdapter(expected: string, adapter: { class: string; identity: string }) {
     const matches = expected === "paravirtual"
-        ? adapter.class === "real" && /apple paravirtual/i.test(adapter.identity)
+        ? adapter.class === "real" && /^(?:apple 0x0000 Apple Paravirtual device|apple apple-paravirtual-device Metal driver on macOS Version .+)$/.test(adapter.identity)
         : expected === "warp"
             ? adapter.class === "fallback" && /\bwarp\b|microsoft basic render/i.test(adapter.identity)
             : expected === "swiftshader"
