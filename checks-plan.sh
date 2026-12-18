@@ -24,13 +24,15 @@ select_checks() {
             src/timeline/lanes.ts|src/timeline/observations.ts|src/playback.ts|src/presentation.ts|src/ride.ts|\
             src/rider-view.ts|src/transport.ts|src/view-scene.check.ts|src/world.ts|tests/preload.ts) view_wasm=view-wasm ;;
         esac
+        # Capture shares edit state and staging; the viewer shares Get serialization.
         case "$path" in
             scripts/build-native-cli.sh|scripts/kexedit-native.sh|tests/native-host-view.ts|\
             src/authoring/presentation-companion.ts|src/authoring/capture.ts|src/authoring/host-view*.ts|\
             src/authoring/rust/src/bin/kexedit/main.rs|src/authoring/rust/src/bin/kexedit/live.rs|\
             src/authoring/rust/src/bin/kexedit/capture.rs|src/authoring/rust/src/bin/kexedit/viewer.rs|\
             src/authoring/rust/src/bin/kexedit/presentation.rs|src/authoring/rust/src/bin/kexedit/offset.rs|\
-            src/authoring/rust/src/bin/kexedit/directory.rs)
+            src/authoring/rust/src/bin/kexedit/directory.rs|src/authoring/rust/src/bin/kexedit/file_edit.rs|\
+            src/authoring/rust/src/bin/kexedit/inspect.rs)
                 native_presentation=native-presentation ;;
         esac
         # The native candidate links authoring and the motion kernel, not the view ABI.

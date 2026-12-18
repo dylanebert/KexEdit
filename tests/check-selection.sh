@@ -163,7 +163,7 @@ expect "$full" "$build_driver" "$unknown_kernel"
 
 previous=$unknown_kernel
 for input in docs/cli-contract.md tests/cli-contract.ts tests/cli-contract-results.json \
-    scripts/native-inspection.ts src/authoring/rust/src/bin/kexedit/inspect.rs src/authoring/rust/tests/live_socket.rs; do
+    scripts/native-inspection.ts src/authoring/rust/src/bin/kexedit/help.rs src/authoring/rust/tests/live_socket.rs; do
     put "$input"
     next=$(commit)
     expect 'native-cli' "$previous" "$next"
@@ -220,8 +220,12 @@ done
 view_input blender/check-viewport.py ''
 view_input scripts/build-native-cli.sh 'native-cli native-presentation'
 view_input scripts/kexedit-native.sh 'native-cli native-presentation'
-view_input src/authoring/rust/src/bin/kexedit/main.rs 'native-cli native-presentation'
-view_input src/authoring/rust/src/bin/kexedit/presentation.rs 'native-cli native-presentation'
+# File edits own the committed capture input and the staging name for its output.
+view_input src/authoring/rust/src/bin/kexedit/file_edit.rs 'native-cli native-presentation'
+file_edit_presentation=$previous
+for module in directory capture inspect live main offset presentation viewer; do
+    view_input "src/authoring/rust/src/bin/kexedit/$module.rs" 'native-cli native-presentation'
+done
 view_input src/authoring/presentation-companion.ts 'native-presentation'
 view_input tests/native-host-view.ts 'native-presentation'
 presentation_only=$previous
@@ -316,7 +320,8 @@ if grep -Eq 'build:view|native-host-view|playwright|\.gpu\.test' <<< "$commands"
     printf 'Ordinary native CLI route requires presentation:\n%s\n' "$commands" >&2
     exit 1
 fi
-for route in "$(bash "$runner" plan "$presentation_only^" "$presentation_only")" "$(bash "$runner" plan)"; do
+for route in "$(bash "$runner" plan "$file_edit_presentation^" "$file_edit_presentation")" \
+    "$(bash "$runner" plan "$presentation_only^" "$presentation_only")" "$(bash "$runner" plan)"; do
     commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
     if [[ " $route " == *' gpu '* ]]; then
         capture='bun test .gpu.test.ts'
