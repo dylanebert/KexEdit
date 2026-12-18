@@ -119,21 +119,25 @@ jobs:
 
   native-macos:
     needs: select
-    if: contains(needs.select.outputs.plan, '|native-macos|')
+    if: contains(needs.select.outputs.plan, '|native-macos|') || contains(needs.select.outputs.plan, '|presentation-macos|')
     runs-on: macos-15
     timeout-minutes: 10
+    env:
+      PLAN: ${{ needs.select.outputs.plan }}
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      - run: bash scripts/build-native-cli.sh
       - name: Native launcher and file/live contract
+        if: contains(env.PLAN, '|native-macos|')
         run: |
-          bash scripts/build-native-cli.sh
           bash tests/native-launcher.sh
           bun --no-install tests/cli-contract.ts native -- "$PWD/scripts/kexedit-native.sh"
       - name: Directory sync, permissions, aliases and shutdown
+        if: contains(env.PLAN, '|native-macos|')
         run: |
           bash scripts/test-named.sh --locked --manifest-path src/authoring/rust/Cargo.toml --features cli --bin kexedit -- \
             file_edit::tests::live_history_follows_rename_even_when_directory_sync_fails
@@ -144,17 +148,44 @@ jobs:
             cleanup_does_not_remove_a_replacement_endpoint \
             interrupted_and_unframed_requests_do_not_mutate_or_hold_stop
 
+      - name: Build editor and install Chromium
+        id: mac-browser
+        if: contains(env.PLAN, '|presentation-macos|')
+        run: |
+          rustup target add wasm32-unknown-unknown
+          bun run build
+          bunx playwright install chromium
+      - name: Dawn first-drop file and live capture
+        if: contains(env.PLAN, '|presentation-macos|')
+        env:
+          KEXEDIT_CAPTURE_ADAPTER: paravirtual
+        run: time -p bun test src/authoring/capture.gpu.test.ts -t 'capture shows the tick-zero train'
+      - name: Chromium built editor and Unix host follow
+        if: ${{ !cancelled() && steps.mac-browser.outcome == 'success' }}
+        env:
+          KEXEDIT_BROWSER_PREBUILT: '1'
+          KEXEDIT_BROWSER_ADAPTER: paravirtual
+        run: time -p bunx playwright test --workers=1 tests/editor.e2e.ts tests/host-view.e2e.ts --grep '@host-editor|host view follows apply, undo and playback \(unisolated\)'
+      - uses: actions/upload-artifact@v6
+        if: failure() && contains(env.PLAN, '|presentation-macos|')
+        with:
+          name: macos-page-failure
+          path: test-results
+
   native-windows:
     needs: select
-    if: contains(needs.select.outputs.plan, '|native-windows|')
+    if: contains(needs.select.outputs.plan, '|native-windows|') || contains(needs.select.outputs.plan, '|presentation-windows|')
     runs-on: windows-latest
     timeout-minutes: 10
+    env:
+      PLAN: ${{ needs.select.outputs.plan }}
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
       - name: Native replacement, writer exclusion and Unix-only refusals
+        if: contains(env.PLAN, '|native-windows|')
         shell: bash
         run: |
           bash scripts/test-named.sh --locked --manifest-path src/authoring/rust/Cargo.toml --target-dir src/authoring/rust/target --release --features cli --test windows_file -- \
@@ -162,6 +193,26 @@ jobs:
             unix_only_commands_refuse_without_side_effects
       - run: bun install --frozen-lockfile
       - name: Executable file contract
+        if: contains(env.PLAN, '|native-windows|')
         run: |
           $binary = (Resolve-Path src/authoring/rust/target/release/kexedit.exe).Path
           bun --no-install tests/cli-contract.ts native --files -- $binary
+      - name: Build editor and install Chromium
+        if: contains(env.PLAN, '|presentation-windows|')
+        shell: bash
+        run: |
+          rustup target add wasm32-unknown-unknown
+          bun run build
+          bunx playwright install chromium
+      - name: Chromium built editor
+        if: contains(env.PLAN, '|presentation-windows|')
+        shell: bash
+        env:
+          KEXEDIT_BROWSER_PREBUILT: '1'
+          KEXEDIT_BROWSER_ADAPTER: warp
+        run: time -p bunx playwright test --workers=1 tests/editor.e2e.ts --grep @host-editor
+      - uses: actions/upload-artifact@v6
+        if: failure() && contains(env.PLAN, '|presentation-windows|')
+        with:
+          name: windows-page-failure
+          path: test-results

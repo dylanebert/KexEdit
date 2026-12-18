@@ -9,8 +9,8 @@ import { straightRates } from "../testing/sampled-ride";
 
 import { cli } from "../../tests/native-cli";
 
-function run(cwd: string, ...args: string[]) {
-    const { exitCode, stdout, stderr } = Bun.spawnSync([cli, ...args], { cwd });
+function run(cwd: string, executable: string, env: NodeJS.ProcessEnv | undefined, ...args: string[]) {
+    const { exitCode, stdout, stderr } = Bun.spawnSync([executable, ...args], { cwd, env });
     return { code: exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
 }
 
@@ -45,7 +45,7 @@ test("opening capture fits all four cars on a 1.86 m solved straight", async () 
         const bytes = JSON.stringify(straightRates(93));
         await writeFile(ride, bytes);
         expect(solveRide(openSavedRide(bytes)).ride!.path().path.header.length).toBeCloseTo(1.86, 5);
-        const result = run(dir, "capture", ride, "--output", output);
+        const result = run(dir, cli, undefined, "capture", ride, "--output", output);
         expect(result.code, result.stderr).toBe(0);
         const receipt: Receipt = JSON.parse(result.stdout);
         const image = PNG.sync.read(await readFile(output));
@@ -97,10 +97,18 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
     // Exercise the same pathname distinction as macOS's /tmp alias on Linux too.
     await symlink(".", client);
     await mkdir(hostDir);
-    const host = Bun.spawn([cli, "host", "../ride.kex", "--target", "../sock"], { cwd: hostDir, stderr: "pipe" });
+    const deviceLog = join(dir, "devices.jsonl");
+    const env = process.env.KEXEDIT_CAPTURE_ADAPTER ? {
+        ...process.env,
+        KEXEDIT_PRESENTATION_BUN: process.execPath,
+        KEXEDIT_PRESENTATION_COMPANION: join(import.meta.dir, "../../tests/capture-device-companion.ts"),
+        KEXEDIT_CAPTURE_DEVICE_LOG: deviceLog,
+    } : undefined;
+    const executable = env ? join(import.meta.dir, "rust/target/release/kexedit") : cli;
+    const host = Bun.spawn([executable, "host", "../ride.kex", "--target", "../sock"], { cwd: hostDir, stderr: "pipe", env });
     const hostStderr = new Response(host.stderr).text();
-    const local = (verb: string, ...args: string[]) => run(client, verb, ride, ...args);
-    const remote = (verb: string, ...args: string[]) => run(client, verb, "--target", target, ...args);
+    const local = (verb: string, ...args: string[]) => run(client, executable, env, verb, ride, ...args);
+    const remote = (verb: string, ...args: string[]) => run(client, executable, env, verb, "--target", target, ...args);
     try {
         for (let i = 0; i < 100 && !(await lstat(target).catch(() => undefined)); i++) await Bun.sleep(10);
         const before = local("solve");
@@ -167,6 +175,17 @@ test("capture shows the tick-zero train, crest and trough without editing or cha
         expect(fromFile.code, fromFile.stderr).toBe(0);
         expect(JSON.parse(fromFile.stdout)).toEqual({ ...liveReceipt, output });
         expect(await readFile(output)).toEqual(edited);
+        if (env) {
+            const grants = (await readFile(deviceLog, "utf8")).trim().split("\n");
+            expect(grants).toHaveLength(4); // Each successful file/live capture opened a guarded device.
+            for (const grant of grants) {
+                console.info("KexEdit Dawn capture device", grant);
+                const { features, limits } = JSON.parse(grant);
+                expect(features).toContain("indirect-first-instance");
+                expect(limits.maxBindGroups).toBeGreaterThanOrEqual(4);
+                expect(limits.maxStorageBuffersPerShaderStage).toBeGreaterThanOrEqual(8);
+            }
+        }
         expect(await lstat(join(hostDir, "drop.png")).catch(error => error.code)).toBe("ENOENT");
         expect(remote("stop").code).toBe(0);
         const stderr = await hostStderr;

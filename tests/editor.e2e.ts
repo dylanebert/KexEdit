@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { PNG } from "pngjs";
+import { requireHostAdapter } from "./headless-device";
 import { openFixture } from "./ride-fixture";
 import { KERNEL_MAX_MEMORY, KERNEL_WASM_BASE64 } from "../src/trajectory/kernel.wasm";
 
@@ -67,6 +69,72 @@ test("startup has no ride until a saved ride is opened", async ({ page }) => {
     await expect(velocity).toHaveAttribute("data-end", "650");
     await expect(ruler).toHaveAttribute("aria-valuemax", "650");
     await expect(play).toBeEnabled();
+});
+
+test("built first drop renders on the granted device and accepts input", { tag: "@host-editor" }, async ({ page, browser }, testInfo) => {
+    const errors = watchErrors(page);
+    await start(page);
+    const grant = await page.evaluate(() => {
+        const { adapter, device } = window.kexeditSubject!.app!.world.gpu;
+        const info = device.adapterInfo as (GPUAdapterInfo & { backend?: string }) | undefined;
+        const deviceIdentity = [info?.vendor, info?.architecture, info?.device, info?.description].filter(Boolean).join(" ");
+        return { adapter, deviceIdentity, features: [...device.features], limits: {
+            maxBindGroups: device.limits.maxBindGroups,
+            maxStorageBuffersPerShaderStage: device.limits.maxStorageBuffersPerShaderStage,
+        }, backend: info?.backend ?? "not exposed" };
+    });
+    console.info("KexEdit Chromium rendering device", browser.version(), JSON.stringify(grant));
+    expect(grant.adapter).toBeDefined();
+    if (process.env.KEXEDIT_BROWSER_ADAPTER) {
+        const expected = process.env.KEXEDIT_BROWSER_ADAPTER;
+        requireHostAdapter(expected, grant.adapter!);
+        if (grant.deviceIdentity) requireHostAdapter(expected, { ...grant.adapter!, identity: grant.deviceIdentity });
+    }
+    expect(grant.features).toContain("indirect-first-instance");
+    expect(grant.limits.maxBindGroups).toBeGreaterThanOrEqual(4);
+    expect(grant.limits.maxStorageBuffersPerShaderStage).toBeGreaterThanOrEqual(8);
+
+    const pathPixels = async (name: string) => {
+        const { data } = PNG.sync.read(await page.locator("canvas").screenshot({ path: testInfo.outputPath(`${name}.png`) }));
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            if (r > 130 && g < 0.45 * r && b < 0.35 * r) count++;
+        }
+        return count;
+    };
+    const empty = await pathPixels("welcome");
+    await openFixture(page);
+    await step(page);
+    expect(await pathPixels("first-drop"), "first-drop pitch path, not just the welcome grid").toBeGreaterThan(empty + 20);
+    await expect(page.locator('[data-lane="3"] .timeline-span')).toHaveText("Free");
+    const ruler = page.getByRole("slider", { name: "Timeline playhead" });
+    await expect(ruler).toHaveAttribute("aria-valuemax", "650");
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await step(page, 0.05);
+    await expect(ruler).toHaveAttribute("aria-valuenow", "5");
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
+    await page.keyboard.press("Home");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "0");
+    expect(errors).toEqual([]);
+});
+
+for (const mode of ["missing adapter", "rejected device"] as const) test(`built editor blocks readiness with ${mode}`, { tag: "@host-editor" }, async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(mode => {
+        if (mode === "missing adapter") {
+            Object.defineProperty(navigator.gpu, "requestAdapter", { value: async () => null });
+        } else {
+            GPUAdapter.prototype.requestDevice = async () => { throw new Error("controlled device denial"); };
+        }
+    }, mode);
+    await page.goto("/?stepped");
+    const block = page.locator('[data-region="capability-block"]');
+    await expect(block).toBeVisible();
+    await expect(block).toContainText(mode === "missing adapter" ? "No compatible WebGPU adapter" : "Shallot failed to initialize");
+    if (mode === "rejected device") expect(errors.join("\n")).toContain("controlled device denial");
+    await expect(page.locator(shell)).toHaveCount(0);
+    expect(await page.evaluate(() => window.kexeditSubject!.app)).toBeUndefined();
 });
 
 test("the shipped reference ABI still runs in Chromium independently of the editor", { tag: "@shipped-kernel" }, async ({ page }) => {

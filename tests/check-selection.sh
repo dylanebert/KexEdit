@@ -54,7 +54,8 @@ expect_base full missing
 rm checks.sh
 expect "$full"
 expect "$full" missing HEAD
-hosted_full="$full native-macos native-windows"
+presentation_hosts='presentation-macos presentation-windows'
+hosted_full="$full native-macos native-windows $presentation_hosts"
 expect "$hosted_full" --hosted
 expect "$hosted_full" --hosted missing HEAD
 expect "$hosted_full" --hosted "$base" missing
@@ -81,7 +82,7 @@ expect 'benchmark kernel view-wasm focus browser-smoke' "$docs" "$kernel"
 put tests/editor.e2e.ts
 interaction=$(commit)
 expect 'browser' "$kernel" "$interaction"
-expect 'browser' --hosted "$kernel" "$interaction"
+expect "browser $presentation_hosts" --hosted "$kernel" "$interaction"
 expect 'benchmark kernel view-wasm focus browser' "$docs" "$interaction"
 put benchmarks/rust-core/reference.ts
 benchmark=$(commit)
@@ -135,7 +136,7 @@ expect 'kernel authoring-rust view-wasm application gpu' "$oracle" "$preload"
 put src/authoring/first-drop.kex
 fixture=$(commit)
 expect 'benchmark release-benchmark native-cli view-wasm application gpu browser blender-package' "$preload" "$fixture"
-expect 'benchmark release-benchmark native-cli view-wasm application gpu browser blender-package native-macos native-windows' --hosted "$preload" "$fixture"
+expect "benchmark release-benchmark native-cli view-wasm application gpu browser blender-package native-macos native-windows $presentation_hosts" --hosted "$preload" "$fixture"
 put src/trajectory/fixtures.fixture.ts
 trajectory_fixture=$(commit)
 expect 'benchmark release-benchmark kernel application gpu browser' "$fixture" "$trajectory_fixture"
@@ -216,7 +217,7 @@ host_input() {
     local next
     next=$(commit)
     expect "$2" "$previous" "$next"
-    expect "${2:+$2 }$3" --hosted "$previous" "$next"
+    expect "$2${2:+${3:+ }}$3" --hosted "$previous" "$next"
     previous=$next
 }
 for input in docs/cli-contract.md tests/cli-contract.ts tests/cli-contract-results.json \
@@ -226,9 +227,8 @@ done
 for input in tests/native-launcher.sh src/authoring/rust/tests/live_socket.rs; do
     host_input "$input" native-cli native-macos
 done
-for input in src/authoring/rust/src/bin/kexedit/live.rs src/authoring/rust/src/bin/kexedit/directory.rs; do
-    host_input "$input" 'native-cli native-presentation' native-macos
-done
+host_input src/authoring/rust/src/bin/kexedit/live.rs 'native-cli native-presentation' 'native-macos presentation-macos'
+host_input src/authoring/rust/src/bin/kexedit/directory.rs 'native-cli native-presentation' native-macos
 for input in src/authoring/rust/src/bin/kexedit/file_edit.rs src/authoring/rust/src/bin/kexedit/main.rs \
     src/authoring/rust/src/bin/kexedit/inspect.rs src/authoring/rust/src/bin/kexedit/offset.rs; do
     host_input "$input" 'native-cli native-presentation' 'native-macos native-windows'
@@ -295,7 +295,7 @@ for input in blender/extension/__init__.py blender/extension/worker.py blender/n
 done
 view_input blender/check-viewport.py ''
 for input in scripts/build-native-cli.sh scripts/kexedit-native.sh; do
-    host_input "$input" 'native-cli application native-presentation browser' native-macos
+    host_input "$input" 'native-cli application native-presentation browser' 'native-macos presentation-macos'
 done
 host_input scripts/native-inspection.ts 'native-cli application native-presentation browser' 'native-macos native-windows'
 view_input tests/native-cli.ts 'application gpu browser'
@@ -308,6 +308,23 @@ done
 view_input src/authoring/presentation-companion.ts 'native-presentation'
 view_input tests/native-host-view.ts 'native-presentation'
 presentation_only=$previous
+
+# Shared editor and Unix-only capture/follow inputs route independently of the local plan.
+host_input src/View.svelte 'application gpu browser' "$presentation_hosts"
+host_input src/capability.ts 'application gpu browser' "$presentation_hosts"
+host_input scripts/build-view-wasm.sh 'view-wasm application gpu browser' "$presentation_hosts"
+host_input tests/ride-fixture.ts browser "$presentation_hosts"
+host_input playwright.config.ts browser "$presentation_hosts"
+host_input tests/headless-device.ts 'application gpu browser' "$presentation_hosts"
+host_input tests/headless-device.test.ts application ''
+host_input tests/host-view.e2e.ts browser presentation-macos
+host_input src/authoring/capture.gpu.test.ts 'application gpu' presentation-macos
+host_input tests/capture-device-companion.ts gpu presentation-macos
+host_input scripts/view-rustc.sh 'view-wasm application gpu browser' presentation-macos
+[[ $(printf '%s\n' presentation-windows | bash "$runner" ci-outputs) == \
+    $'plan=|presentation-windows|\nneeds-bun=false' ]]
+host_input tests/native-chrome.e2e.ts browser ''
+host_input src/view.gpu.test.ts 'application gpu' ''
 
 # Record commands instead of building. The release-target suites are not run by bun test discovery.
 put scripts/package-release.sh 'echo blender-package-fixture'

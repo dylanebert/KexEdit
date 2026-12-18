@@ -1,9 +1,26 @@
 # Sourced by checks.sh; reads NUL-separated changed paths from Git.
 select_checks() {
     local path benchmark= release_benchmark= kernel= authoring= native_cli= native_presentation= view_wasm= focus= application= gpu= browser= blender_package=
-    local macos= windows=
+    local macos= windows= mac_presentation= windows_presentation=
     while IFS= read -r -d '' path; do
         if [[ $hosted == true ]]; then
+            case "$path" in
+                index.html|vite.config.ts|package.json|bun.lock|.bun-version|playwright.config.ts|\
+                tests/editor.e2e.ts|tests/ride-fixture.ts|tests/headless-device.ts|\
+                scripts/build-view-wasm.sh|src/authoring/view-*.ts|\
+                src/authoring/rust/Cargo.*|src/authoring/rust/src/bin/kexedit_view.rs|\
+                src/authoring/first-drop.kex|src/*.svelte|src/*.css|\
+                src/main.ts|src/page-subject.ts|src/capability.ts|src/world.ts|src/ride.ts|\
+                src/ride-selection.ts|src/playback.ts|src/transport.ts|src/presentation.ts|src/rider-view.ts|\
+                src/path/view.ts|src/timeline/*.ts)
+                    mac_presentation=presentation-macos; windows_presentation=presentation-windows ;;
+                scripts/view-rustc.sh|scripts/build-native-cli.sh|scripts/kexedit-native.sh|tests/native-cli.ts|tests/host-view.e2e.ts|\
+                tests/capture-device-companion.ts|src/authoring/capture*.ts|src/authoring/host-view*.ts|\
+                src/authoring/preload.ts|src/authoring/presentation-companion.ts|\
+                src/authoring/rust/src/bin/kexedit/capture.rs|src/authoring/rust/src/bin/kexedit/live.rs|\
+                src/authoring/rust/src/bin/kexedit/viewer.rs|src/authoring/rust/src/bin/kexedit/presentation.rs)
+                    mac_presentation=presentation-macos ;;
+            esac
             case "$path" in
                 docs/cli-contract.md|tests/cli-contract.ts|tests/cli-contract-results.json|scripts/native-inspection.ts|\
                 src/authoring/first-drop.kex|src/authoring/shape-definitions.ts|\
@@ -120,6 +137,9 @@ select_checks() {
             src/trajectory/*.ts|src/path/path.ts)
                 benchmark=benchmark; kernel=kernel; application=application; gpu=gpu; browser=browser ;;
             tests/native-cli.ts) application=application; gpu=gpu; browser=browser ;;
+            tests/headless-device.test.ts) application=application ;;
+            tests/headless-device.ts) application=application; gpu=gpu; browser=browser ;;
+            tests/capture-device-companion.ts) gpu=gpu ;;
             tests/*.e2e.ts|tests/ride-fixture.ts|playwright.config.ts) browser=browser ;;
             src/authoring/first-drop.kex)
                 benchmark=benchmark; application=application; gpu=gpu; browser=browser ;;
@@ -132,5 +152,5 @@ select_checks() {
             *) printf '%s\n' "$all"; return ;;
         esac
     done
-    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli $view_wasm ${application:-$focus} $native_presentation $gpu $browser $blender_package $macos $windows"
+    printf '%s\n' "$benchmark $release_benchmark $kernel $authoring $native_cli $view_wasm ${application:-$focus} $native_presentation $gpu $browser $blender_package $macos $windows $mac_presentation $windows_presentation"
 }
