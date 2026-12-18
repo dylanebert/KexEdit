@@ -1,8 +1,8 @@
 #![cfg(feature = "motion")]
 
 use kexedit_authoring::{
-    Value, apply_lane_batch, open_shaped_ride, read_edit_ops, read_shaped_prescriptions,
-    solve_shaped_ride,
+    LaneDocument, SavedRide, Value, apply_lane_batch, open_saved_ride, read_edit_ops,
+    read_shaped_prescriptions, solve_shaped_ride,
 };
 use kexedit_trajectory_kernel::{policy::Energy, shaped_regions::AngularSamples};
 use serde_json::{Value as Json, json};
@@ -20,9 +20,16 @@ fn pin(name: &str) -> Json {
         .unwrap()
 }
 
+fn shaped(text: &str) -> LaneDocument {
+    let SavedRide::Shaped(document) = open_saved_ride(text).unwrap() else {
+        panic!("expected v5 document");
+    };
+    document
+}
+
 fn compare(name: &str) {
     let p = pin(name);
-    let document = open_shaped_ride(p["text"].as_str().unwrap()).unwrap();
+    let document = shaped(p["text"].as_str().unwrap());
     let document = if p["edit"].is_null() {
         document
     } else {
@@ -32,8 +39,12 @@ fn compare(name: &str) {
         };
         apply_lane_batch(&document, &ops, components).unwrap().0
     };
-    let result = solve_shaped_ride(&document).unwrap();
+    let ride = SavedRide::Shaped(document);
+    let result = ride.solve().unwrap();
     compare_evaluation(name, &p, &result);
+    let SavedRide::Shaped(document) = ride else {
+        unreachable!()
+    };
 
     // Read prescriptions independently after evaluation, including the refused tail.
     let lanes = read_shaped_prescriptions(&document).unwrap();
@@ -104,7 +115,7 @@ fn expansion_is_separate_from_opening() {
     let raw = pin("driven");
     let mut raw: Json = serde_json::from_str(raw["text"].as_str().unwrap()).unwrap();
     raw["length"] = json!(9_007_199_254_740_991u64);
-    let document = open_shaped_ride(&raw.to_string()).unwrap();
+    let document = shaped(&raw.to_string());
     assert_eq!(document.length, 9_007_199_254_740_991.0);
     assert_eq!(
         solve_shaped_ride(&document).err().unwrap(),
@@ -115,7 +126,7 @@ fn expansion_is_separate_from_opening() {
         "ride samples: authored length exceeds the target index range"
     );
     raw["length"] = json!(u32::MAX);
-    let document = open_shaped_ride(&raw.to_string()).unwrap();
+    let document = shaped(&raw.to_string());
     let regions = read_shaped_prescriptions(&document).expect("holds do not expand");
     assert_eq!(regions.speed().end, u32::MAX as usize);
     assert_eq!(
@@ -124,7 +135,7 @@ fn expansion_is_separate_from_opening() {
     );
     raw["length"] = json!(20_000_000);
     raw["transitions"] = json!([{ "lane":"pitch", "quantity":"normalG", "start":0, "end":20000000, "to":2, "shape":{"id":"linear", "params":null} }]);
-    let document = open_shaped_ride(&raw.to_string()).unwrap();
+    let document = shaped(&raw.to_string());
     assert_eq!(
         read_shaped_prescriptions(&document).err().unwrap(),
         "ride samples: cannot materialize shaped transitions"

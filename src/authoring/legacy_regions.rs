@@ -184,7 +184,7 @@ pub fn build(
     spans: &[Span<'_>],
     target: &[Transition<'_>],
     roll: &[Transition<'_>],
-) -> Result<LegacyRegions, NonfiniteSample> {
+) -> Result<LegacyRegions, BuildError> {
     let mut lanes = LegacyRegions {
         pitch: Vec::new(),
         yaw: Vec::new(),
@@ -208,9 +208,7 @@ pub fn build(
         let target = transition_keys(span, span.target, target);
         let mut accel = Sampler::new(span.accel);
         regions(&target, span.end, span.accel, |r| {
-            let limits = (r.start..r.end)
-                .map(|tick| accel.sample(tick as u64))
-                .collect::<Result<_, _>>()?;
+            let limits = expand(r.start as u64, r.end as u64, &mut accel)?;
             lanes.speed.push(Region {
                 start: r.start,
                 end: r.end,
@@ -264,8 +262,8 @@ fn regions(
     keys: &[SamplingKey<'_>],
     span_end: u64,
     splits: &[SamplingKey<'_>],
-    mut push: impl FnMut(Region<Values>) -> Result<(), NonfiniteSample>,
-) -> Result<(), NonfiniteSample> {
+    mut push: impl FnMut(Region<Values>) -> Result<(), BuildError>,
+) -> Result<(), BuildError> {
     let mut sample = Sampler::new(keys);
     let mut splits = splits.iter().map(|key| key.tick).peekable();
     for (i, key) in keys.iter().enumerate() {
@@ -280,11 +278,7 @@ fn regions(
             let prescription = if next.is_none() || matches!(key.ease, Ease::Hold) {
                 Values::Scalar(key.value)
             } else {
-                Values::PerTick(
-                    (start..edge)
-                        .map(|tick| sample.sample(tick))
-                        .collect::<Result<_, _>>()?,
-                )
+                Values::PerTick(expand(start, edge, &mut sample)?)
             };
             push(Region {
                 start: start as usize,
@@ -295,4 +289,31 @@ fn regions(
         }
     }
     Ok(())
+}
+
+#[derive(Debug)]
+pub enum BuildError {
+    Capacity,
+    Sample(NonfiniteSample),
+}
+
+impl core::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Capacity => f.write_str("ride samples: cannot materialize legacy samples"),
+            Self::Sample(error) => error.fmt(f),
+        }
+    }
+}
+
+fn expand(start: u64, end: u64, sampler: &mut Sampler<'_>) -> Result<Vec<f64>, BuildError> {
+    let count = usize::try_from(end - start).map_err(|_| BuildError::Capacity)?;
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| BuildError::Capacity)?;
+    for tick in start..end {
+        values.push(sampler.sample(tick).map_err(BuildError::Sample)?);
+    }
+    Ok(values)
 }

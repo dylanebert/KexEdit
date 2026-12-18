@@ -8,6 +8,7 @@ const authoring = "src/authoring/rust";
 const kernel = "src/trajectory/kernel";
 const cargo = ["cargo", "test", "--locked", "--release", "--manifest-path",
     `${authoring}/Cargo.toml`, "--features", "motion"];
+const legacy = Bun.env.KEX_LEGACY_MOTION_MUTATION === "1";
 const v5 = Bun.env.KEX_V5_MOTION_MUTATION === "1";
 const v6 = Bun.env.KEX_V6_MOTION_MUTATION === "1";
 
@@ -30,6 +31,9 @@ function mutation(version: string, target: string, file: string, needle: string,
             cpSync(join(root, dir), join(scratch, dir), { recursive: true,
                 filter: path => path !== join(root, dir, "target") });
         }
+        for (const path of ["src/authoring/legacy_keys.rs", "src/authoring/legacy_regions.rs"]) {
+            cpSync(join(root, path), join(scratch, path));
+        }
         mkdirSync(join(scratch, "oracle/rust-core"), { recursive: true });
         const fixture = `oracle/rust-core/${version}-motion-reference.jsonl`;
         cpSync(join(root, fixture), join(scratch, fixture));
@@ -45,6 +49,12 @@ function mutation(version: string, target: string, file: string, needle: string,
     }
 }
 
+if (legacy) test("native v4: reversing the geometry yaw changes the handoff at tick 7", () => {
+    mutation("v1-v4", "legacy_ride", `${authoring}/src/legacy_ride.rs`,
+        "Handoff::Geometry([\n                                pitch_rad_per_meter,\n                                yaw_rad_per_meter,",
+        "Handoff::Geometry([\n                                pitch_rad_per_meter,\n                                -yaw_rad_per_meter,",
+        "handoffs", "v4-handoffs yaw sample tick 7 value");
+}, 10_000);
 if (v5) test("native v5: omitting the rail offset changes the edited march", () => {
     mutation("v5", "shaped_ride", `${authoring}/src/ride.rs`, "heart_to_rail: constants.heart_to_rail,",
         "heart_to_rail: None,", "edited", "edited trajectory row 0 acceleration");
@@ -54,7 +64,12 @@ if (v6) test("native v6: shifting the vector limit changes tick 3 at the speed s
         "accel: accel.at(match accel { Samples::PerTick(values) => (offset + 1).min(values.len() - 1), _ => offset }),",
         "seams", "seams resolved tick 3 speed acceleration limit");
 }, 10_000);
-if (!v5 && !v6) {
+if (!legacy && !v5 && !v6) {
+    test("native v1–v4: saved documents reach samples, resolution and evaluation", () => {
+        const result = run(root, ["legacy_ride"], 55_000);
+        expect(result.code, result.out).toBe(0);
+    }, 60_000);
+
     test("native v5: saved documents reach sampled regions and motion", () => {
         const result = run(root, ["shaped_ride"], 55_000);
         expect(result.code, result.out).toBe(0);

@@ -1,19 +1,9 @@
 //! Connect validated v5 authoring to the scene-free motion kernel.
 
-use crate::{
-    LaneDocument, lane_document as saved, read_lane_document, read_ride_envelope,
-    ride::evaluate_ride,
-};
+use crate::{LaneDocument, lane_document as saved, ride::evaluate_ride};
 use kexedit_trajectory_kernel::{
-    motion, policy, prescriptions, shaped_regions as shaped, shapes::ShapeParams,
+    motion, prescriptions, shaped_regions as shaped, shapes::ShapeParams,
 };
-
-/// Open v5 fields without sampling or requiring that any motion can be solved.
-/// Diagnostics retain their UTF-16 code units, as in the document reader.
-pub fn open_shaped_ride(text: &str) -> Result<LaneDocument, Vec<u16>> {
-    let envelope = read_ride_envelope(text).map_err(|error| error.diagnostic())?;
-    read_lane_document(&envelope.fields).map_err(|error| error.diagnostic().to_vec())
-}
 
 /// Expand transition samples, leaving holds and ride-wide energy as regions.
 /// The input is the result of validation or a validated edit batch.
@@ -52,11 +42,8 @@ pub fn read_shaped_prescriptions(document: &LaneDocument) -> Result<shaped::Shap
             }
         })
         .collect();
-    let energy = match document.energy {
-        saved::Energy::Free => policy::Energy::Free,
-        saved::Energy::Driven { target, accel } => policy::Energy::Driven { target, accel },
-    };
-    shaped::build(length, seeds, &transitions, energy).map_err(|error| error.to_string())
+    shaped::build(length, seeds, &transitions, (&document.energy).into())
+        .map_err(|error| error.to_string())
 }
 
 /// Resolve the same regions exposed to sample readers, then evaluate only the

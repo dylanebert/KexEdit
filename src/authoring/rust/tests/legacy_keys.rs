@@ -1,6 +1,4 @@
-#![cfg(feature = "policy-test")]
-
-#[path = "../../../authoring/legacy_keys.rs"]
+#[path = "../../legacy_keys.rs"]
 mod legacy_keys;
 
 use legacy_keys::{Ease, Pin, Sampler, SamplingKey};

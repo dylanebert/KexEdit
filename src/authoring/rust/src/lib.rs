@@ -32,14 +32,20 @@ pub use save::{save_lane_document, save_sampled_document};
 pub use state::{InitialState, RideConstants, RideState, StateError, read_state};
 
 #[cfg(feature = "motion")]
+mod legacy_ride;
+#[cfg(feature = "motion")]
+pub use legacy_ride::{LegacyPrescriptions, LegacyRide};
+#[cfg(feature = "motion")]
 mod ride;
+#[cfg(feature = "motion")]
+mod saved_ride;
+#[cfg(feature = "motion")]
+pub use saved_ride::{SavedRide, open_saved_ride};
 #[cfg(feature = "motion")]
 mod sampled_ride;
 #[cfg(feature = "motion")]
-pub use sampled_ride::{
-    SampledPrescription, open_sampled_ride, resolve_sampled_ride, solve_sampled_ride,
-};
+pub use sampled_ride::{SampledPrescription, resolve_sampled_ride, solve_sampled_ride};
 #[cfg(feature = "motion")]
 mod shaped_ride;
 #[cfg(feature = "motion")]
-pub use shaped_ride::{open_shaped_ride, read_shaped_prescriptions, solve_shaped_ride};
+pub use shaped_ride::{read_shaped_prescriptions, solve_shaped_ride};

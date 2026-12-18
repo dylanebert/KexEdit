@@ -27,7 +27,7 @@ expect() {
 put docs/notes.md
 put src/trajectory/kernel.wasm.ts
 put src/authoring/rust/src/lib.rs
-put oracle/rust-core/v5-motion.check.ts
+put oracle/rust-core/saved-ride.check.ts
 base=$(commit)
 full='benchmark kernel authoring-rust application gpu browser'
 expect "$full"
@@ -57,8 +57,12 @@ deletion=$(commit)
 expect 'authoring-rust' "$rename" "$deletion"
 put oracle/rust-core/capture-v6-motion.ts
 put oracle/rust-core/v6-motion-reference.jsonl
+sampled=$(commit)
+expect 'authoring-rust' "$deletion" "$sampled"
+put oracle/rust-core/capture-legacy-ride.ts
+put oracle/rust-core/v1-v4-motion-reference.jsonl
 saved=$(commit)
-expect 'authoring-rust' "$deletion" "$saved"
+expect 'authoring-rust' "$sampled" "$saved"
 put src/trajectory/kernel/execution.rs
 put oracle/rust-core/execution-targets.check.ts
 native=$(commit)
@@ -119,7 +123,7 @@ for route in "$(bash "$runner" plan "$rename" "$deletion")" \
     "$(bash "$runner" plan "$deletion" "$saved")" \
     "$(bash "$runner" plan "$saved" "$native")" "$(bash "$runner" plan)"; do
     commands=$(PATH="$tmp/bin:$PATH" bash "$runner" run $route)
-    count=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "./oracle/rust-core/v5-motion.check.ts") n++ } END { print n+0 }' <<< "$commands")
+    count=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "./oracle/rust-core/saved-ride.check.ts") n++ } END { print n+0 }' <<< "$commands")
     if [[ $count != 1 ]]; then
         printf 'Expected one shared saved-ride check for [%s], got %s\n' "$route" "$count" >&2
         exit 1

@@ -116,7 +116,7 @@ fn compile(lanes: Lanes<'_>, len: usize, keyed: bool) -> Result<(String, Vec<Int
 pub fn keyed<'a>(
     version: &str,
     lines: impl Iterator<Item = &'a str>,
-) -> Result<LegacyRegions, crate::legacy_keys::NonfiniteSample> {
+) -> Result<LegacyRegions, legacy_regions::BuildError> {
     let mut spans = Vec::new();
     let mut transitions = Vec::new();
     for line in lines {

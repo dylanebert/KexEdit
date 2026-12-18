@@ -1,6 +1,6 @@
 use kexedit_trajectory_kernel::{
     motion::Evaluation,
-    policy::Lane,
+    policy::{Energy, Intent, Lane, Shape},
     publication::{Row, Verdict},
 };
 use serde_json::{Value as Json, json};
@@ -47,6 +47,56 @@ fn row_lanes(r: &Row) -> [f32; 16] {
         r.reserved[0],
         r.reserved[1],
     ]
+}
+
+#[allow(dead_code)] // Shaped fixtures pin the regions instead of resolved intents.
+pub fn compare_intents(name: &str, actual: &[Intent], expected: &Json) {
+    let expected = expected.as_array().unwrap();
+    assert_eq!(actual.len(), expected.len(), "{name} intent count");
+    for (tick, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+        let label = format!("{name} resolved tick {tick}");
+        let shape = &expected["shape"];
+        let (kind, values, expected_values) = match actual.shape {
+            Shape::Rates(values) => (
+                "rates",
+                values,
+                [0, 1, 2].map(|i| shape["omega"][i].as_f64()),
+            ),
+            Shape::Geometry(values) => (
+                "geometry",
+                values,
+                [0, 1, 2].map(|i| shape["radiansPerMeter"][i].as_f64()),
+            ),
+            Shape::Forces {
+                normal,
+                lateral,
+                roll,
+            } => (
+                "forces",
+                [normal, lateral, roll],
+                ["normal", "lateral", "roll"].map(|key| shape[key].as_f64()),
+            ),
+        };
+        assert_eq!(kind, shape["kind"], "{label} shape kind");
+        assert_eq!(values.map(Some), expected_values, "{label} shape values");
+        let energy = &expected["energy"];
+        match actual.energy {
+            Energy::Free => assert_eq!(energy, &json!({"kind":"free"}), "{label} energy"),
+            Energy::Driven { target, accel } => {
+                assert_eq!("driven", energy["kind"], "{label} energy");
+                assert_eq!(
+                    Some(target),
+                    energy["target"].as_f64(),
+                    "{label} speed target"
+                );
+                assert_eq!(
+                    Some(accel),
+                    energy["accel"].as_f64(),
+                    "{label} speed acceleration limit"
+                );
+            }
+        }
+    }
 }
 
 pub fn compare_evaluation(name: &str, p: &Json, result: &Evaluation) {
@@ -99,39 +149,50 @@ pub fn compare_evaluation(name: &str, p: &Json, result: &Evaluation) {
         "{name} rail"
     );
     let (reason, refusal) = match &t.verdict {
-        Verdict::Complete => ("complete", false),
-        Verdict::Unsatisfiable(r) => {
-            let Lane::Forces(quantity) = &r.lane else {
-                panic!("{name}: expected force refusal")
-            };
-            assert_eq!(
-                r.need,
-                p["refusal"]["need"].as_f64().unwrap(),
-                "{name} refusal need"
-            );
-            assert_eq!(
-                r.have,
-                p["refusal"]["have"].as_f64().unwrap(),
-                "{name} refusal have"
-            );
-            assert_eq!(json!(r.tick), p["refusal"]["tick"], "{name} refusal tick");
-            assert_eq!("forces", p["refusal"]["lane"], "{name} refusal lane");
-            assert_eq!(
-                quantity.label(),
-                p["refusal"]["quantity"],
-                "{name} refusal quantity"
-            );
-            assert_eq!(
-                "unsatisfiable", p["refusal"]["reason"],
-                "{name} refusal reason"
-            );
-            ("unsatisfiable", true)
-        }
-        Verdict::Stalled(_) => panic!("{name}: unexpected stall"),
+        Verdict::Complete => ("complete", None),
+        Verdict::Unsatisfiable(r) => ("unsatisfiable", Some(r)),
+        Verdict::Stalled(r) => ("stalled", Some(r)),
     };
     assert_eq!(reason, h["endReason"], "{name} verdict");
-    assert_eq!(refusal, !p["refusal"].is_null(), "{name} refusal presence");
-    let path = result.execution.as_ref().unwrap().path().unwrap();
+    let expected = &p["refusal"];
+    assert_eq!(
+        refusal.is_some(),
+        !expected.is_null(),
+        "{name} refusal presence"
+    );
+    if let Some(r) = refusal {
+        let (lane, quantity) = match &r.lane {
+            Lane::Forces(quantity) => ("forces", Some(quantity.label())),
+            Lane::Energy => ("energy", None),
+        };
+        assert_eq!(reason, expected["reason"], "{name} refusal reason");
+        assert_eq!(json!(r.tick), expected["tick"], "{name} refusal tick");
+        assert_eq!(lane, expected["lane"], "{name} refusal lane");
+        assert_eq!(
+            quantity,
+            expected["quantity"].as_str(),
+            "{name} refusal quantity"
+        );
+        assert_eq!(
+            Some(r.need),
+            expected["need"].as_f64(),
+            "{name} refusal need"
+        );
+        assert_eq!(
+            Some(r.have),
+            expected["have"].as_f64(),
+            "{name} refusal have"
+        );
+    }
+    assert_eq!(
+        result.execution.is_none(),
+        p["path"].is_null(),
+        "{name} path presence"
+    );
+    let Some(execution) = &result.execution else {
+        return;
+    };
+    let path = execution.path().unwrap();
     let ph = &p["path"]["header"];
     assert_eq!(
         json!(path.header.version),

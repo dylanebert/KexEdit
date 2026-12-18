@@ -1,9 +1,18 @@
-//! Evaluate any resolved current ride without a scene.
+//! Evaluate any resolved saved ride without a scene.
 
-use crate::RideState;
+use crate::{Energy, RideState};
 use kexedit_trajectory_kernel::{State, motion, policy};
 
 const RATE: f64 = 100.0;
+
+impl From<&Energy> for policy::Energy {
+    fn from(energy: &Energy) -> Self {
+        match *energy {
+            Energy::Free => Self::Free,
+            Energy::Driven { target, accel } => Self::Driven { target, accel },
+        }
+    }
+}
 
 pub(crate) fn evaluate_ride(
     state: &RideState,

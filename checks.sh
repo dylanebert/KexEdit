@@ -3,7 +3,7 @@ set -euo pipefail
 
 all='benchmark kernel authoring-rust application gpu browser'
 authoring_targets=(./oracle/rust-core/{edit,envelope,legacy-document,v5,v6}-targets.check.ts)
-saved_ride_targets=(./oracle/rust-core/v5-motion.check.ts)
+saved_ride_targets=(./oracle/rust-core/saved-ride.check.ts)
 
 select_checks() {
     local path benchmark= kernel= authoring= focus= application= gpu= browser=
@@ -14,8 +14,10 @@ select_checks() {
             benchmarks/rust-core/reference.ts|benchmarks/rust-core/baseline.jsonl) benchmark=benchmark ;;
             tests/preload.ts) kernel=kernel; authoring=authoring-rust; application=application; gpu=gpu ;;
             src/authoring/preload.ts) printf '%s\n' "$all"; return ;;
-            src/authoring/rust/*|oracle/rust-core/capture-v[56]-motion.ts|oracle/rust-core/v5-motion.check.ts|\
-            oracle/rust-core/v[56]-motion-reference.jsonl) authoring=authoring-rust ;;
+            src/authoring/rust/*|oracle/rust-core/capture-v[56]-motion.ts|oracle/rust-core/saved-ride.check.ts|\
+            oracle/rust-core/capture-legacy-ride.ts|oracle/rust-core/v1-v4-motion-reference.jsonl|\
+            oracle/rust-core/v[56]-motion-reference.jsonl|oracle/rust-core/legacy-key-*.tsv) authoring=authoring-rust ;;
+            src/authoring/legacy_keys.rs) kernel=kernel; authoring=authoring-rust; focus=focus ;;
             src/trajectory/kernel/*|src/authoring/*.rs|tests/driven-policy/*|tests/resolved-march/*|\
             oracle/rust-core/execution*|oracle/rust-core/check-execution-*|\
             oracle/rust-core/*spatial-*) kernel=kernel; focus=focus ;;

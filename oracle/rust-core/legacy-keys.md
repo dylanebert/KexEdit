@@ -16,8 +16,8 @@ timeout 5s bun oracle/rust-core/capture-legacy-keys.ts --wrong-pin
 # Regenerate the reference to stdout (do not capture from Rust).
 timeout 5s bun oracle/rust-core/capture-legacy-keys.ts
 # Compare native values and diagnostics with the reference and closed forms.
-timeout 15s cargo test --locked --release --manifest-path src/trajectory/kernel/Cargo.toml \
-  --features policy-test --test legacy_keys
+timeout 15s cargo test --locked --release --manifest-path src/authoring/rust/Cargo.toml \
+  --test legacy_keys
 ```
 
 The negative control must fail with `pins tick 6: expected -0, got 0`.

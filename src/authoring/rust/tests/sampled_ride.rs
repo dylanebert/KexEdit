@@ -1,10 +1,10 @@
 #![cfg(feature = "motion")]
 
 use kexedit_authoring::{
-    AccelerationLimit, Lane, RegionSamples, SampledDocument, SampledPrescription,
-    open_sampled_ride, resolve_sampled_ride, solve_sampled_ride,
+    AccelerationLimit, Lane, RegionSamples, SampledDocument, SampledPrescription, SavedRide,
+    open_saved_ride, resolve_sampled_ride, solve_sampled_ride,
 };
-use kexedit_trajectory_kernel::policy::{Energy, Shape};
+use kexedit_trajectory_kernel::policy::Shape;
 use serde_json::{Value as Json, json};
 
 #[path = "support/motion.rs"]
@@ -20,7 +20,10 @@ fn pin(name: &str) -> Json {
 }
 
 fn open(p: &Json) -> SampledDocument {
-    open_sampled_ride(p["text"].as_str().unwrap()).unwrap()
+    let SavedRide::Sampled(doc) = open_saved_ride(p["text"].as_str().unwrap()).unwrap() else {
+        panic!("expected v6 document");
+    };
+    doc
 }
 
 fn samples(name: &str, doc: &SampledDocument, p: &Json) {
@@ -65,54 +68,7 @@ fn samples(name: &str, doc: &SampledDocument, p: &Json) {
 }
 
 fn resolved(name: &str, doc: &SampledDocument, p: &Json) {
-    let intents = resolve_sampled_ride(doc).unwrap();
-    let expected = p["intents"].as_array().unwrap();
-    assert_eq!(intents.len(), expected.len(), "{name} intent count");
-    for (tick, (actual, expected)) in intents.iter().zip(expected).enumerate() {
-        let s = &expected["shape"];
-        let (kind, actual_values, expected_values) = match actual.shape {
-            Shape::Rates(omega) => ("rates", omega, [0, 1, 2].map(|i| s["omega"][i].as_f64())),
-            Shape::Forces {
-                normal,
-                lateral,
-                roll,
-            } => (
-                "forces",
-                [normal, lateral, roll],
-                ["normal", "lateral", "roll"].map(|key| s[key].as_f64()),
-            ),
-            Shape::Geometry(curvature) => {
-                panic!("{name} resolved tick {tick}: unexpected geometry {curvature:?}")
-            }
-        };
-        assert_eq!(kind, s["kind"], "{name} resolved tick {tick} shape kind");
-        assert_eq!(
-            actual_values.map(Some),
-            expected_values,
-            "{name} resolved tick {tick} shape values"
-        );
-        let e = &expected["energy"];
-        match actual.energy {
-            Energy::Free => assert_eq!(
-                e,
-                &json!({"kind":"free"}),
-                "{name} resolved tick {tick} energy"
-            ),
-            Energy::Driven { target, accel } => {
-                assert_eq!("driven", e["kind"], "{name} resolved tick {tick} energy");
-                assert_eq!(
-                    Some(target),
-                    e["target"].as_f64(),
-                    "{name} resolved tick {tick} speed target"
-                );
-                assert_eq!(
-                    Some(accel),
-                    e["accel"].as_f64(),
-                    "{name} resolved tick {tick} speed acceleration limit"
-                );
-            }
-        }
-    }
+    motion::compare_intents(name, &resolve_sampled_ride(doc).unwrap(), &p["intents"]);
 }
 
 #[test]
@@ -121,7 +77,7 @@ fn seams() {
     let doc = open(&p);
     samples("seams", &doc, &p);
     resolved("seams", &doc, &p);
-    motion::compare_evaluation("seams", &p, &solve_sampled_ride(&doc).unwrap());
+    motion::compare_evaluation("seams", &p, &SavedRide::Sampled(doc).solve().unwrap());
 }
 
 #[test]
@@ -153,7 +109,9 @@ fn geometric_quantities_preserve_stored_values() {
         "roll": [{"start":0,"end":1,"quantity":"rollRadPerMeter","values":[-0.0]}],
         "speed": [{"start":0,"end":1,"quantity":"speedMps","values":[6],"accelerationLimit":-0.0}]
     });
-    let doc = open_sampled_ride(&raw.to_string()).unwrap();
+    let SavedRide::Sampled(doc) = open_saved_ride(&raw.to_string()).unwrap() else {
+        panic!("expected v6 document");
+    };
     let Some(SampledPrescription::Driven {
         acceleration_limit, ..
     }) = doc.sample(Lane::Speed, 0)
@@ -174,7 +132,7 @@ fn geometric_quantities_preserve_stored_values() {
 #[test]
 fn oversized() {
     let p = pin("oversized");
-    let diagnostic = open_sampled_ride(p["text"].as_str().unwrap()).unwrap_err();
+    let diagnostic = open_saved_ride(p["text"].as_str().unwrap()).unwrap_err();
     assert_eq!(String::from_utf16(&diagnostic).unwrap(), p["openError"]);
 
     // A tiny v6 file cannot validate as a huge ride: angular values must

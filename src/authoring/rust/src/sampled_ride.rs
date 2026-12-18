@@ -1,21 +1,13 @@
 //! Connect validated v6 regions to the shared prescription resolver.
 
 use crate::{
-    AccelerationLimit, Lane, RegionSamples, SampledDocument, SampledRegion, read_ride_envelope,
-    read_sampled_document, ride::evaluate_ride,
+    AccelerationLimit, Lane, RegionSamples, SampledDocument, SampledRegion, ride::evaluate_ride,
 };
 use kexedit_trajectory_kernel::{
     motion,
     policy::Intent,
     prescriptions::{self, Lanes, Quantity, Region, Samples, Speed},
 };
-
-/// Open v6 without requiring lane compatibility or materializing intents.
-/// The returned document holds the authored prescription regions directly.
-pub fn open_sampled_ride(text: &str) -> Result<SampledDocument, Vec<u16>> {
-    let envelope = read_ride_envelope(text).map_err(|error| error.diagnostic())?;
-    read_sampled_document(&envelope.fields).map_err(|error| error.diagnostic().to_vec())
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SampledPrescription {
