@@ -187,3 +187,62 @@ The [five-round run](release-sqrt.jsonl) on 2026-12-17 took 41.7 s. Both
 targets met every budget. Worst WASM p50 / p95 ms and minimum ops/s were
 0.076 / 0.113 / 10599 for short incremental, 0.331 / 0.431 / 2883 for long
 incremental and 0.358 / 0.492 / 2560 for long direct.
+
+## Independent ride jobs
+
+This opt-in probe compares one thread with four persistent workers. Each
+batch solves 16 independent saved rides (four copies each of the short, long
+and edited variants). Each job runs a full solve and path publication; ticks
+within a ride keep their normal sequential dependency. All routes encode the
+same headers, packed ticks, checkpoints and poses and deliver 3,492,288 ordered
+bytes per batch. The job requests carry IDs, not copies of the embedded fixtures.
+The caller compares every result in order against that target's single-thread
+bytes outside the timer. Chromium also compares the ordered SHA-256 across its
+isolated and fallback pages. This is a concurrency check, not a physics oracle.
+
+Shallot `d5e951f8`, `src/standard/physics/kernel/kernel.ts` (`host`, `resolve`,
+`boot`), checks for shared-memory support on standalone hosts, checks COOP/COEP
+isolation in a browser, and uses the single kernel when the host cannot start a
+pool. This probe follows the browser gate and start-or-fallback behavior, not
+Shallot's shared-memory implementation or thread count. Here native workers move
+owned buffers over channels, and Chromium dedicated workers instantiate the same
+import-free WASM module as the page and return transferable buffers. The caller
+only dispatches and collects while the pool runs. An unisolated page and an
+isolated page with `worker-src 'none'` exercise real browser fallback; a
+one-CPU affinity exercises native insufficient-capacity fallback.
+
+```bash
+out=$(mktemp -d)
+bash benchmarks/rust-core/check-workers.sh build "$out"
+timeout 15s taskset -c 4-7 bash benchmarks/rust-core/check-workers.sh corrupt "$out"
+timeout 180s taskset -c 4-7 bash benchmarks/rust-core/check-workers.sh measure "$out"
+```
+
+Use four available physical cores and Playwright's installed Chromium. On the
+Ryzen 9 5900X / Linux `7.3.6-17-omarchy`, Rust 1.99.1, Bun 1.4.5 and headless
+Chromium 156.0.8078.4, the corruption check took 0.54 s and rejected both worker
+replies with `job 1: tick speed differs at byte 44`. The full check took 2.21 s.
+Both browser fallbacks produced the isolated route's ordered digest
+`18c9c34f9d39801dca7c00f1cbe6b04a668309afe11ef8002dd7a718f8eae5df`;
+native fallback used zero workers and passed the ordered byte check.
+
+| Target | Pool startup (ms) | First single / pool batch (ms) | Steady single median [min, max] (ms) | Steady pool median [min, max] (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 0.41 | 33.68 / 10.06 | 31.71 [30.46, 34.14] | 11.85 [9.23, 15.43] |
+| Chromium WASM | 14.97 | 57.26 / 23.67 | 39.40 [38.26, 45.39] | 23.36 [21.31, 32.71] |
+
+Nine alternating steady pairs include encode, dispatch, delivery and ordering,
+not verification. Pool startup runs after the first single batch; browser
+startup includes module handoff and worker instantiation, not the common
+14.26 ms fetch/compile or 0.99 ms page instantiation. The first pool batch is not
+an independent cold-process comparison. Native wall time minus the slowest
+worker's local time was 0.022 ms median (up to 0.868 ms), a dispatch/handoff
+residual, not buffer copy time. In Chromium, the sum of WASM-to-buffer copies
+was 1.61 ms median across workers (page: 1.37 ms). The slowest reply's
+transfer-list post-to-handler interval was 0.30 ms median (up to 5.54 ms),
+including event-loop scheduling. These costs overlap and should not be added.
+
+On this host, reusable workers reduced the measured steady batch median by
+2.68× native and 1.69× in Chromium. Keep the pool in the benchmark only. These
+results don't justify a shipped pool, an edit or single-ride speedup, a cold
+one-shot win, or the same scaling on other hosts. No timing assertion runs in CI.

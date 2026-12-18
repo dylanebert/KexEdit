@@ -8,6 +8,8 @@ use kexedit_trajectory_kernel::{
 };
 use std::{hint::black_box, num::NonZeroUsize};
 
+mod workers;
+
 const CHUNK: usize = 1024;
 const ROWS: usize = 5000;
 const SHORT: [&str; 2] = [
@@ -401,6 +403,7 @@ fn main() {
     match args.as_slice() {
         [mode] if mode == "check" => check(false),
         [mode] if mode == "check-no-op" => check(true),
+        [mode] if mode == "workers" => workers::native(),
         [mode, name] if mode == "sample" => {
             let mut work = prepare(
                 CASES
@@ -423,7 +426,7 @@ fn main() {
                 .position(|case| case == name)
                 .expect("unknown case"),
         ),
-        _ => panic!("expected check, check-no-op, sample CASE or measure CASE"),
+        _ => panic!("expected check, check-no-op, sample CASE, measure CASE or workers"),
     }
 }
 
