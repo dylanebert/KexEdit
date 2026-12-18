@@ -40,7 +40,7 @@ select_checks() {
             src/authoring/rust/src/bin/kexedit_view.rs) ;;
             src/authoring/rust/src/*|src/authoring/rust/Cargo.*|src/authoring/legacy_keys.rs|\
             src/authoring/legacy_regions.rs|src/trajectory/kernel/*.rs|src/trajectory/kernel/Cargo.*|\
-            src/authoring/first-drop.kex) native_cli=native-cli ;;
+            src/authoring/first-drop.kex|src/authoring/shape-definitions.ts) native_cli=native-cli ;;
         esac
         case "$path" in
             src/authoring/rust/src/bin/*) ;;

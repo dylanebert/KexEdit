@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import expected from "./cli-contract-results.json";
 import { parseObserve, parseSample, parseSolve } from "../scripts/native-inspection";
+import { builtInShapes } from "../src/authoring/shape-definitions";
 
 const [mode, ...options] = Bun.argv.slice(2);
 const probe = options[0] === "--probe";
@@ -112,6 +113,37 @@ function inspect(location: string[]) {
     if (native && location === target) rejectsJson(location);
 }
 
+function checkHelp() {
+    const top = run(["--help"]).output;
+    for (const verb of ["solve", "sample", "observe", "get", "apply", "undo", "host", "stop", "capture"]) {
+        assert.match(top, new RegExp(`\\b${verb} +`), `--help lists ${verb}`);
+        assert(run([verb, "--help"]).output.startsWith(`Usage: kexedit ${verb} `), `${verb} --help shows usage`);
+    }
+    for (const args of [["describe"], ["describe", "--target", "unused.sock"]]) {
+        text(args, "Unknown command 'describe'. Run kexedit --help for available commands.\n", 1);
+    }
+
+    const help = run(["apply", "--help"]).output.replace(/\s+/g, " ");
+    for (const phrase of ["--ops-file", "nonempty JSON list", 'path "p"', '"od" + "oi" replace',
+        '"oi" adds', '"od" removes', '"li" inserts', '"ld" removes', 'A mismatched "od" or "ld" refuses']) {
+        assert(help.includes(phrase), `apply --help omits ${phrase}`);
+    }
+    const shapes = /Shapes:\s*(\w+) takes params \[c1, c2\], absolute cubic controls in the transition's units; (\w+(?:, \w+)*) take params null\./.exec(help);
+    assert(shapes, "apply --help omits shape parameters");
+    const [, cubic, presets] = shapes;
+    const ids = [cubic, ...presets.split(", ")];
+    assert.deepEqual(ids.sort(), Object.keys(builtInShapes).sort(), "apply --help lists every built-in shape");
+    const { initialLanes, transitions: [first] } = JSON.parse(original);
+    for (const id of ids) {
+        const params = id === cubic ? [initialLanes.pitch.value, first.to] : null;
+        const ops = [{ p: ["transitions", 0, "shape"], od: first.shape, oi: { id, params } }];
+        const inverse = run(["apply", ...file, JSON.stringify(ops)]).output;
+        assert.equal(parseSolve(run(solve(file)).output).endReason, "complete", `solve after applying ${id}`);
+        text(["undo", ...file, inverse], original);
+        bytes(file[0], original);
+    }
+}
+
 function editRide(ride: string, location: string[], live: boolean) {
     text(["get", ...location], original);
     const applyFromFile = (location: string[]) => ["apply", ...location, "--ops-file", editFile];
@@ -171,7 +203,12 @@ function checkSharp(location: string[]) {
     });
     sample(0, 1);
     const outgoing = sample(1, 2);
-    diagnostic(["sample", ...location, "2"], 1, /\[0, 2\)/);
+    if (native) {
+        text(["sample", ...location, "2"], "sample step: expected an integer in [0, 2)\n", 1);
+        text(["sample", ...location, "-1"], "sample step: expected a nonnegative integer\n", 1);
+    } else {
+        diagnostic(["sample", ...location, "2"], 1, /\[0, 2\)/);
+    }
 
     for (const [tick, expectedNormal] of [[0, 1], [1, 1], [2, 1 + Math.cos(0.01)]]) {
         // Flat 1g needs no pitch. At the start of step 1, 2g needs an extra
@@ -273,7 +310,10 @@ try {
         discovery(["--help"]);
         discovery(["slove"], 1);
         for (const verb of ["solve", "sample", "observe", "apply"]) discovery([verb, "--help"]);
-        if (native) rejectsJson(file);
+        if (native) {
+            checkHelp();
+            rejectsJson(file);
+        }
         writeFileSync(join(cwd, editFile), `${edit}\n`);
         inspect(file);
         editRide(file[0], file, false);

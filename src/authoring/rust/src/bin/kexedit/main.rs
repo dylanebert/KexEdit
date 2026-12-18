@@ -79,10 +79,7 @@ fn tick(verb: &str, text: Option<&str>) -> Result<i64, String> {
     text.filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|s| s.parse().ok())
         .filter(|&tick| tick <= 9_007_199_254_740_991)
-        .ok_or_else(|| {
-            let operand = if verb == "sample" { "step" } else { "tick" };
-            format!("{verb} {operand}: expected a nonnegative integer")
-        })
+        .ok_or_else(|| format!("{verb} tick: expected a nonnegative integer"))
 }
 
 fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>, String> {
@@ -221,6 +218,18 @@ fn load(path: &Path) -> Result<kexedit_authoring::SavedRide, String> {
 }
 
 fn run(args: &[&str]) -> Result<String, Failure> {
+    dispatch(args).map_err(|(code, message)| {
+        // The saved-ride API and socket protocol retain their original diagnostics.
+        if args.first() == Some(&"sample")
+            && let Some(detail) = message.strip_prefix("sample tick: ")
+        {
+            return (code, format!("sample step: {detail}"));
+        }
+        (code, message)
+    })
+}
+
+fn dispatch(args: &[&str]) -> Result<String, Failure> {
     match parse(args).map_err(input_error)? {
         Command::Help(text) => Ok(text.into()),
         Command::Edit { path, edit, ops } => {

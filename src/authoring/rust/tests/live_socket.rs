@@ -780,7 +780,7 @@ fn cleanup_does_not_remove_a_replacement_endpoint() {
 }
 
 #[test]
-fn wire_describe_remains_available_without_a_shell_command() {
+fn wire_keeps_describe_and_sample_diagnostics() {
     let case = Case::new();
     let mut host = case.start();
     let help = case.run(&["--help"]);
@@ -788,6 +788,14 @@ fn wire_describe_remains_available_without_a_shell_command() {
     assert_eq!(
         reply(case.request(&["describe"]))["stdout"],
         String::from_utf8(help.stdout).unwrap()
+    );
+    assert_eq!(
+        reply(case.request(&["sample", "650"])),
+        json!({"code": 1, "error": "sample tick: expected an integer in [0, 650)"})
+    );
+    assert_eq!(
+        reply(case.request(&["sample", "-1"])),
+        json!({"code": 1, "error": "sample tick: expected a nonnegative integer"})
     );
     case.stop(&mut host);
 }

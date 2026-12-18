@@ -170,6 +170,10 @@ for input in docs/cli-contract.md tests/cli-contract.ts tests/cli-contract-resul
     previous=$next
 done
 cli_only=$previous
+put src/authoring/shape-definitions.ts
+shape_definitions=$(commit)
+expect 'benchmark kernel native-cli view-wasm application gpu browser' "$previous" "$shape_definitions"
+previous=$shape_definitions
 for input in src/authoring/straight.ride.json src/authoring/manual.ride.json; do
     put "$input"
     next=$(commit)
