@@ -3,13 +3,13 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createSavedRideReader, type SolvedRide } from "../../src/authoring/view-wasm";
-import { TICK_FLOATS, laneOf } from "../../src/trajectory/trajectory";
+import { TICK_FLOATS, TICK_LANES, laneOf } from "../../src/trajectory/trajectory";
 import { POSE_FLOATS } from "../../src/path/path";
 
 const root = resolve(import.meta.dir, "../..");
 const authoring = "src/authoring/rust";
 const kernel = "src/trajectory/kernel";
-const wide = process.env.KEX_VIEW_WASM_WIDE === "1";
+const controls = process.env.KEX_VIEW_WASM_MUTATION === "1";
 
 type Patch = [number, number | "-0"][];
 interface MotionPin {
@@ -90,8 +90,14 @@ function verify(actual: SolvedRide, pin: MotionPin) {
     } else expect(actual.path, `${label} initial-only path`).toBeUndefined();
 }
 
-if (!wide) test("release reader: complete and initial-only refusal, with a corrupted lane control", () => scratch(dir => {
-    const read = createSavedRideReader(build(root, join(dir, "clean"), 13_000));
+function replaceOnce(file: string, needle: string, replacement: string) {
+    const original = readFileSync(file, "utf8");
+    expect(original.split(needle), file).toHaveLength(2);
+    writeFileSync(file, original.replace(needle, replacement));
+}
+
+if (controls) test("release reader selects execution ticks, falling back only for initial refusal", () => scratch(dir => {
+    const read = createSavedRideReader(build(root, join(dir, "clean"), 9_000));
     const complete = pick(legacy, "endpoint"), refused = pick(legacy, "stalled");
     verify(read(complete.text), complete);
     verify(read(refused.text), refused);
@@ -104,16 +110,27 @@ if (!wide) test("release reader: complete and initial-only refusal, with a corru
     for (const file of ["legacy_keys.rs", "legacy_regions.rs"]) {
         cpSync(join(root, "src/authoring", file), join(source, "src/authoring", file));
     }
-    const file = join(source, kernel, "publication.rs"), original = readFileSync(file, "utf8");
-    const needle = "speed: state.speed as f32,";
-    expect(original.split(needle)).toHaveLength(2);
-    // Leave the header, underlying motion and validity intact, but corrupt one packed lane.
-    writeFileSync(file, original.replace(needle, "speed: state.speed as f32 + 1.0,"));
-    const bad = createSavedRideReader(build(source, join(dir, "bad"), 13_000));
-    rejects(() => verify(bad(complete.text), complete), "v1 endpoint ticks row 0 speed: expected 15, got 16");
+    // The published policy and execution rows agree in the release pins.
+    // Mark only the execution's first packed speed; the path and header stay intact.
+    const pack = "*slot = Row::pack(state, self.inputs[tick.saturating_sub(1)]);";
+    replaceOnce(join(source, kernel, "execution.rs"), pack,
+        `${pack}\n                if tick == 0 { slot.speed = 16.0; }`);
+    const rows = complete.rows.slice();
+    rows[TICK_LANES.speed] = 16;
+    const marked = { ...complete, rows };
+    const sentinel = createSavedRideReader(build(source, join(dir, "sentinel"), 9_000));
+    verify(sentinel(complete.text), marked);
+    verify(sentinel(refused.text), refused);
+
+    replaceOnce(join(source, authoring, "src/bin/kexedit_view.rs"),
+        "|execution| execution.execution().ticks(),",
+        "|_| self.solved.prefix.trajectory.rows.as_slice(),");
+    const policy = createSavedRideReader(build(source, join(dir, "policy"), 9_000));
+    rejects(() => verify(policy(complete.text), marked), "v1 endpoint ticks row 0 speed: expected 16, got 15");
+    verify(policy(refused.text), refused);
 }), 30_000);
 
-if (wide) test("release reader: v1–v6 exact streams, diagnostics, retention and instance isolation", () => scratch(dir => {
+if (!controls) test("release reader: v1–v6 exact streams, diagnostics, retention and instance isolation", () => scratch(dir => {
     const module = build(root, join(dir, "target"), 52_000);
     const memory = new WebAssembly.Instance(module).exports.memory as WebAssembly.Memory;
     expect(memory.buffer).toBeInstanceOf(ArrayBuffer);
