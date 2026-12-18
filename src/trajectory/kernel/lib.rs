@@ -13,6 +13,9 @@ mod spatial;
 #[cfg(feature = "policy-test")]
 mod spatial_oracle;
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
+pub mod placement;
+
 #[cfg(feature = "policy-test")]
 pub mod execution;
 

@@ -2,15 +2,14 @@
 
 use super::{
     execution::Execution,
-    spatial::{prepare_detailed, PreparationFailure, PrepareError},
+    spatial::{prepare_detailed, PackedPose, PreparationFailure, PrepareError},
 };
 
 /// One complete published path. Base poses have no auxiliary lanes.
 pub struct PublishedPath {
     pub generation: u64,
     pub header: PathHeader,
-    /// Rows are position xyz, a reserved zero, then quaternion xyzw.
-    pub poses: Vec<[f32; 8]>,
+    pub poses: Vec<PackedPose>,
 }
 
 pub struct PathHeader {

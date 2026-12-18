@@ -3,6 +3,10 @@
 use super::{rotate, Quat, Vec3, FORWARD};
 use libm::{acos, sin, sqrt};
 
+/// A published pose row: position xyz, a reserved zero, then quaternion xyzw.
+#[cfg(any(not(target_arch = "wasm32"), feature = "policy-test"))]
+pub type PackedPose = [f32; 8];
+
 /// Fill cumulative travel by tick and record the starting tick of each moving span.
 /// The caller provides one sigma slot per tick and one span slot per interval.
 #[inline]
@@ -25,7 +29,7 @@ pub(crate) fn station(i: usize, spacing: f64, length: f64) -> f64 {
     (i as f64 * spacing).min(length)
 }
 
-fn slerp(p: Quat, q: Quat, u: f64) -> Quat {
+pub(crate) fn slerp(p: Quat, q: Quat, u: f64) -> Quat {
     let mut dot = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3];
     let sign = if dot < 0.0 { -1.0 } else { 1.0 };
     dot *= sign;
