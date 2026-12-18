@@ -1,0 +1,82 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.release.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Validate release selection
+        id: release
+        run: |
+          bash tests/release-mode.sh
+          version=$(bun -p 'require("./package.json").version')
+          mode=$(bash scripts/release-mode.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$version")
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+  qualify:
+    needs: select
+    uses: ./.github/workflows/test.yml
+    with:
+      full: true
+
+  package:
+    needs: qualify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Build and check the Blender extension
+        run: bash scripts/package-release.sh release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kexedit-release
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: [select, package]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && (needs.select.outputs.mode == 'prerelease' || needs.select.outputs.mode == 'stable')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: kexedit-release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MODE: ${{ needs.select.outputs.mode }}
+        run: |
+          sha256sum -c SHA256SUMS
+          case "$MODE" in
+            prerelease) flags=(--prerelease --latest=false) ;;
+            stable) flags=(--latest) ;;
+            *) exit 1 ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${flags[@]}" \
+            kexedit_path.zip SHA256SUMS

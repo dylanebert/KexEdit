@@ -1,5 +1,18 @@
 name: test
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
   editor:
@@ -13,8 +26,13 @@ jobs:
         id: checks
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL: ${{ inputs.full || github.event_name == 'workflow_dispatch' }}
         run: |
-          plan=$(bash checks.sh plan "$BASE" HEAD)
+          if [[ "$FULL" == true ]]; then
+            plan=$(bash checks.sh plan)
+          else
+            plan=$(bash checks.sh plan "$BASE" HEAD)
+          fi
           echo "Checks: $plan"
           if [[ $plan = *[![:space:]]* ]]; then
             echo 'any=true' >> "$GITHUB_OUTPUT"

@@ -1,5 +1,6 @@
 {
     "name": "kexedit",
+    "version": "1.0.0-next.0",
     "private": true,
     "type": "module",
     "packageManager": "bun@1.4.3",

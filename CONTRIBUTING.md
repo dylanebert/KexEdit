@@ -68,9 +68,27 @@ Run `bun run kexedit capture "$ride" --output "$dir/drop.png"`, or replace `"$ri
 - Run cheap checks alone with `bun run test --path-ignore-patterns '**/*.gpu.test.ts'`, or Dawn checks with `bun test src/view.gpu.test.ts src/authoring/capture.gpu.test.ts`; missing adapters fail rather than skip
 - After `bunx playwright install chromium`, `bunx playwright test --workers=1` builds the page and checks stepped presentation, interaction and lifecycle
 - Run `bash pre-land.sh BASE` to check the committed changes since the merge base with the branch you intend to land on. With no argument it uses the configured upstream; with no usable base it runs all tiers.
-- Before release, require a green full run on the release candidate: `bash pre-land.sh --full` locally or run the `test` workflow manually on that ref. A selective green is not release qualification.
 - Rust checks need Cargo and `wasm32-unknown-unknown` for the default toolchain. The kernel tier also needs the nightly in `src/trajectory/kernel/nightly` with `rust-src` and the WASM target. It compares the shipped WASM to a release build without regenerating it.
 - `checks.sh` selects the same tiers locally and in CI. Kernel Rust changes check the shipped bytes and run focused trajectory and oracle tests. A shipped WASM update also solves a saved ride in the built Chromium page. Changes to trajectory or path code used by the editor run the project typechecks, application and CLI contracts, Dawn, and the full browser interaction suite. The train fixture helper is used only by Bun tests, so its changes run the application tier alone.
+
+## Releases
+
+`main` carries the next unpublished version in `package.json`. A push of the matching `v<version>` tag runs the full checks and packages the Blender extension for Linux x64 before creating a GitHub Release. `-next.N` releases are prereleases and never Latest; stable releases are Latest. Advance the version on `main` after publishing. The release attaches `kexedit_path.zip` and `SHA256SUMS`; it does not publish to npm or package the editor separately.
+
+To rehearse on GitHub, run the `release` workflow manually on the candidate ref. It runs the same qualification and packaging as a tag push but uploads only a workflow artifact, even when dispatched on a tag. A selective `test` run does not qualify a release.
+
+For a local rehearsal, install the test prerequisites and project dependencies, plus Python 3, `zip`, and `unzip` on Linux x64. Packaging checks the compiled solver without launching Blender.
+
+```bash
+bash tests/release-mode.sh && bash pre-land.sh --full && (
+    dir=$(mktemp -d)
+    trap 'rm -rf "$dir"' EXIT
+    bash scripts/package-release.sh "$dir/release" &&
+        (cd "$dir/release" && sha256sum -c SHA256SUMS)
+)
+```
+
+For in-Blender checks of the packaged extension, see [Blender build and check](blender/README.md#build-and-check-from-the-repository-root).
 
 ## Shallot
 
